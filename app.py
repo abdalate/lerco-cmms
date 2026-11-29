@@ -1794,8 +1794,6 @@ def page_planning_home():
         show_df(rows, {"doc_no": "No.", "doc_date": "Date", "requesting_dept": "Requester",
                        "exec_dept": "Executor", "equip": "Equipment", "description": "Description",
                        "priority": "Priority", "status": "Status", "age": "Age (days)"}, 280)
-        if new_count:
-            st.warning(f"{new_count} new request(s) — open Work Request Review to process them.")
     with t2:
         rows = job_rows(ov["open_wo"])
         for r in rows:
