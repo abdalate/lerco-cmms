@@ -115,7 +115,25 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
     _box(ws, r, 4, r + 1, 5 + len(heads) - 1)
     ws.row_dimensions[r].height = 32
 
-    ws.cell(r + 4, 1, "Approved by: Division Head").font = Font(bold=True)
+    shift_hours = float(db.get_setting("shift_hours") or 5)
+    capacity_heads = ["Available Technician Hours", "Available Contractor Hours",
+                      "Supervisor Administrative Hours"]
+    capacity_values = [
+        int(manpower.get("technicians", 0) or 0) * shift_hours,
+        int(manpower.get("contract", 0) or 0) * shift_hours,
+        int(manpower.get("supervisors", 0) or 0) * shift_hours,
+    ]
+    ws.cell(r + 3, 4, "Available Daily Hours").font = Font(bold=True)
+    ws.cell(r + 3, 4).fill = HEAD_FILL
+    for i, (label, value) in enumerate(zip(capacity_heads, capacity_values), 5):
+        ws.cell(r + 3, i, label).font = Font(bold=True)
+        ws.cell(r + 3, i).fill = HEAD_FILL
+        ws.cell(r + 4, i, value)
+        ws.cell(r + 4, i).number_format = '0.0 "h"'
+        ws.cell(r + 4, i).alignment = CENTER
+    _box(ws, r + 3, 4, r + 4, 7)
+
+    ws.cell(r + 7, 1, "Approved by: Division Head").font = Font(bold=True)
     ws.cell(r + 6, 1, "Maintenance Planning Division").font = Font(size=9)
 
     ws.page_setup.orientation = "landscape"
