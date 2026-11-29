@@ -2258,6 +2258,20 @@ def page_daily():
                  hide_index=True, width="stretch")
     st.caption("Manpower and work hours are entered on the Daily Work Hours page.")
 
+    capacity = db.get_daily_labor_capacity(d, dept)
+    st.subheader("Available Daily Work Hours")
+    cap = st.columns(3)
+    cap[0].metric("Technicians Available",
+                  f"{capacity['capacity']:g} h",
+                  f"{capacity['technicians']} × {capacity['shift_hours']:g} h")
+    cap[1].metric("Contractors Available",
+                  f"{capacity['contractor_capacity']:g} h",
+                  f"{capacity['contractors']} × {capacity['shift_hours']:g} h")
+    cap[2].metric("Supervisors — Administrative",
+                  f"{capacity['supervisor_capacity']:g} h",
+                  f"{capacity['supervisors']} × {capacity['shift_hours']:g} h")
+    st.caption("Supervisor hours are administrative capacity and are not included in technician execution capacity.")
+
     rows = db.daily_report(dept, d)
     st.subheader(f"Jobs — {db.dept_en(dept)} on {d.isoformat()}")
     view = [dict(r, cat_pm="*" if r["category"] == "PM" else "",
