@@ -1312,6 +1312,8 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
             new_progress = int(progress)
             if not 0 <= new_progress <= 99:
                 raise ValueError("Progress must be between 0 and 99 until the service is completed")
+            if new_progress > 0 and status == "P":
+                raise ValueError("Set the Service Request to In Progress before recording progress")
         conn.execute("UPDATE service_requests SET status=?, progress=?, remarks=COALESCE(?,remarks)"
                      " WHERE doc_no=?", (status, new_progress, remarks, doc_no))
         if status != sr["status"]:
@@ -1326,7 +1328,7 @@ def accept_sr(doc_no, actor=None, accept=True, note=None):
     """Requester accepts a completed Service Request or returns it with a mandatory reason."""
     with tx() as conn:
         sr = conn.execute(
-            "SELECT status, progress, accepted_date FROM service_requests WHERE doc_no=?",
+            "SELECT status, progress, accepted_date, requesting_dept FROM service_requests WHERE doc_no=?",
             (doc_no,)).fetchone()
         if not sr:
             raise ValueError("Service Request does not exist")
@@ -1334,7 +1336,9 @@ def accept_sr(doc_no, actor=None, accept=True, note=None):
             raise ValueError("Service Request is already accepted and finally closed")
         if sr["status"] != "C":
             raise ValueError("Service Request is not yet complete")
-        who = actor or "REQUESTER"
+        who = actor or sr["requesting_dept"]
+        if who != sr["requesting_dept"]:
+            raise ValueError("Only the requesting department can accept or return this Service Request")
         if accept:
             conn.execute("UPDATE service_requests SET accepted_date=?, accepted_by=? WHERE doc_no=?",
                          (_today(), who, doc_no))
