@@ -52,3 +52,22 @@ def test_report_and_single_send(today):
 def test_validation_requires_verdict_and_inspector():
     errs, _ = tf.validate({"summary": "x"})
     assert any("verdict" in e.lower() for e in errs) and any("inspector" in e.lower() for e in errs)
+
+
+
+def test_needs_action_and_in_progress_views_are_role_correct():
+    # The current owner of the next action sees Needs my action; the other party sees In progress.
+    assert db.tir_view("STUDY", "INSP") == "ACT"
+    assert db.tir_view("STUDY", "PLN") == "WAIT"
+    assert db.tir_view("ISSUE", "PLN") == "ACT"
+    assert db.tir_view("ISSUE", "INSP") == "WAIT"
+    assert db.tir_view("PREP", "PLN") == "WAIT"
+    assert db.tir_view("PREP", "INSP") == "WAIT"
+    assert db.tir_view("READY", "INSP") == "ACT"
+    assert db.tir_view("READY", "PLN") == "WAIT"
+    assert db.tir_view("INSP", "INSP") == "ACT"
+    assert db.tir_view("INSP", "PLN") == "WAIT"
+    assert db.tir_view("SEND", "PLN") == "ACT"
+    assert db.tir_view("SEND", "INSP") == "WAIT"
+    assert db.tir_view("SENT", "PLN") == "DONE"
+    assert db.tir_view("SENT", "INSP") == "DONE"
