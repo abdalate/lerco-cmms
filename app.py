@@ -5,6 +5,7 @@ Run: streamlit run app.py --server.address 0.0.0.0 --server.port 8501
 """
 from datetime import date
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -298,13 +299,10 @@ def done(msg):
     st.rerun()
 
 
-def pick_equipment(key):
-    """Select registered equipment (optional) to populate fields automatically; called outside the form."""
-    items = {str(e["id"]): e for e in db.list_equipment()}
-    sel = st.selectbox("Select registered equipment (optional)", [""] + list(items), key=f"pick_{key}",
-                       format_func=lambda x: "— Manual entry / new equipment —" if not x
-                       else items[x]["label"])
-    return items.get(sel, {})
+def phone_is_valid(value):
+    """Phone/contact field accepts digits only; an empty optional value is valid."""
+    value = (value or "").strip()
+    return not value or value.isdigit()
 
 
 def equip_inputs(base):
@@ -423,8 +421,8 @@ def dlg_wr(parent=None, from_tir=None, from_jc=None):
     else:
         st.caption("For equipment maintenance or assistance. Planning issues a Work Order and/or Service Request "
                    "(crane, scaffolding, transport, contractor, etc.) as required.")
-        eq = pick_equipment("wr")
-        base = eq
+        eq = {}
+        base = {}
     with st.form(f"wr_form_{eq.get('id', 0)}_{(parent or {}).get('doc_no', '')}"
                  f"_{(from_tir or {}).get('doc_no', '')}_{(from_jc or {}).get('doc_no', '')}", border=False):
         c1, c2, c3 = st.columns(3)
@@ -435,7 +433,6 @@ def dlg_wr(parent=None, from_tir=None, from_jc=None):
         else:
             req = c2.selectbox("Requesting Department", PROD + ["PLN", "INSP"], format_func=db.dept_label)
         contact = c3.text_input("Contact / Phone")
-        need = st.text_input("Requested")
         ex = seg("Executing Party", [""] + [m for m in MAINT if m != ROLE], "wr_ex",
                  lambda x: "Not specified" if not x else db.dept_label(x))
         prio = seg("Priority", list(db.PRIORITY), "wr_prio", fmt_prio)
@@ -453,9 +450,12 @@ def dlg_wr(parent=None, from_tir=None, from_jc=None):
         legacy = st.text_input("Legacy Reference (optional)")
         if st.form_submit_button("Save & Submit to Planning", type="primary"):
             try:
+                if not phone_is_valid(contact):
+                    st.error("Contact / Phone must contain digits only.")
+                    return
                 no = db.create_wr(d, req, ex, desc, tag, prio, contact, legacy or None,
                                   equipment_name=ename, location=eloc, actor=ROLE,
-                                  parent_job=(parent or {}).get("doc_no"), need=need or None,
+                                  parent_job=(parent or {}).get("doc_no"),
                                   cost_center=cc, materials=mats, special_equip=spec)
                 if from_jc:
                     db.link_wr_to_jc(no, from_jc["doc_no"], ROLE)
@@ -470,7 +470,7 @@ def dlg_wr(parent=None, from_tir=None, from_jc=None):
 def dlg_jc():
     st.caption("For minor jobs completed on the same day without complex spare parts or contractors. "
                "It goes directly to Maintenance, bypasses Planning, and is excluded from Planning reports.")
-    eq = pick_equipment("jc")
+    eq = {}
     with st.form(f"jc_form_{eq.get('id', 0)}", border=False):
         c1, c2, c3 = st.columns(3)
         d = c1.date_input("Issue Date", value=date.today(), disabled=True)
@@ -489,6 +489,9 @@ def dlg_jc():
         desc = st.text_area("Work Description", height=80)
         if st.form_submit_button("Issue Job Card", type="primary"):
             try:
+                if not phone_is_valid(contact):
+                    st.error("Contact / Phone must contain digits only.")
+                    return
                 no = db.create_job("JC", d, ex, desc, requesting_dept=req, actor=ROLE,
                                    tag_no=tag, equipment_name=ename, cost_center=cc,
                                    location=loc, priority=prio, contact=contact,
@@ -520,9 +523,8 @@ def dlg_wo(wr=None):
         d = c1.date_input("Issue Date", value=date.today(), disabled=True)
         est = c2.number_input("Estimated Duration (hours)", min_value=0.0, step=1.0)
         cc = c3.text_input("Cost Center", value=wr.get("cost_center") or "")
-        req_opts = PROD + MAINT + ["PLN", "INSP"]
-        req = seg("Requesting Department", req_opts, "wo_req", db.dept_en,
-                  default=wr.get("requesting_dept"))
+        req = wr.get("requesting_dept")
+        st.markdown(f"**Requesting Department:** {db.dept_label(req)}")
         ex = seg("Executing Party", MAINT, "wo_ex", db.dept_label, default=wr.get("exec_dept"))
         cat = seg("Maintenance Category (set by Planning)", list(db.CATEGORY), "wo_cat", fmt_cat,
                   default="PM" if "Scheduled" in (wr.get("need") or "") else "CM")
@@ -594,8 +596,8 @@ def dlg_sr(wr=None, job_no=None):
             job = c3.selectbox("Related Work Order (optional)", [""] + jobs,
                                index=(jobs.index(job_no) + 1) if job_no in jobs else 0,
                                format_func=lambda x: "—" if not x else x)
-        req_opts = MAINT + PROD
-        req = seg("Requesting Department", req_opts, "sr_req", db.dept_en, default=wr.get("requesting_dept"))
+        req = wr.get("requesting_dept")
+        st.markdown(f"**Requesting Department:** {db.dept_label(req)}")
         stype = seg("Service Type", list(db.SERVICE_TYPES), "sr_type", lambda x: db.SERVICE_TYPES[x],
                     default="OTHER" if pinfo and "OTH" in pinfo["depts"] else None)
         tag, ename, eloc = equip_inputs({"tag_no": wr.get("tag_no"),
@@ -612,6 +614,9 @@ def dlg_sr(wr=None, job_no=None):
                                format_func=lambda k: "—" if not k else _reqs[k]) if _reqs else ""
         if st.form_submit_button("Issue Service Request", type="primary"):
             try:
+                if not phone_is_valid(contact):
+                    st.error("Contact / Phone must contain digits only.")
+                    return
                 no = db.create_sr(d, stype, desc, req, job or None, tag, fd, td,
                                   est or None, None, contact, note,
                                   equipment_name=ename, location=eloc, actor=ROLE,
@@ -854,27 +859,253 @@ def dlg_spare(job_no):
 # لوحة المتابعة
 # ----------------------------------------------------------------------------
 def page_dashboard():
-    rows = db.stats("WO")
-    tot = {"P": 0, "O": 0, "C": 0}
-    for r in rows:
-        tot[r["status"]] += r["n"]
-    wr_new = db.query("SELECT COUNT(*) n FROM work_requests WHERE status='NEW'")[0]["n"]
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("New Work Requests (WR)", wr_new)
-    c2.metric("Pending", tot["P"])
-    c3.metric("In Progress", tot["O"])
-    c4.metric("Completed", tot["C"])
-    if rows:
-        df = pd.DataFrame(rows)
-        df["Department"] = df["exec_dept"].map(db.dept_en)
-        df["Status"] = df["status"].map(fmt_status)
-        pivot = df.pivot_table(index="Department", columns="Status", values="n",
-                               aggfunc="sum", fill_value=0)
-        st.bar_chart(pivot, height=300)
+    """Detailed Planning & Programming dashboard. Home remains KPI-only."""
+    today = date.today()
+    ov = cdb("planning_overview")
+    groups = cdb("list_groups", False)
+
+    wr_counts = {r["status"]: int(r["n"] or 0) for r in db.query(
+        "SELECT status, COUNT(*) n FROM work_requests GROUP BY status")}
+    wr_pending = wr_counts.get("NEW", 0)
+    wr_study = wr_counts.get("STUDY", 0)
+    wr_converted = wr_counts.get("CONVERTED", 0) + wr_counts.get("SERVICE", 0)
+    wr_rejected = wr_counts.get("REJECTED", 0)
+    wr_total = sum(wr_counts.values())
+
+    wo_rows = db.query(
+        """SELECT exec_dept, status, COUNT(*) AS n FROM jobs
+           WHERE doc_type='WO' GROUP BY exec_dept, status
+           ORDER BY exec_dept, status""")
+    wo_total = sum(int(r["n"] or 0) for r in wo_rows)
+    wo_open = sum(int(r["n"] or 0) for r in wo_rows if r["status"] != "C")
+    wo_completed = sum(int(r["n"] or 0) for r in wo_rows if r["status"] == "C")
+
+    sr_rows = db.query("SELECT status, COUNT(*) n FROM service_requests GROUP BY status")
+    sr_counts = {r["status"]: int(r["n"] or 0) for r in sr_rows}
+    sr_total = sum(sr_counts.values())
+    sr_open = sum(n for status, n in sr_counts.items() if status != "C")
+    sr_completed = sr_counts.get("C", 0)
+
+    group_total = len(groups)
+    group_in_progress = sum(1 for g in groups if g["status"] == "O")
+    group_pending = sum(1 for g in groups if g["status"] == "P")
+    group_progress = (sum(float(g.get("progress") or 0) for g in groups) / group_total
+                      if group_total else 0)
+
+    st.header("Planning & Programming — Overview Dashboard")
+    st.caption(f"Detailed operational analysis · {today.isoformat()}")
+
+    st.subheader("Work Request Pipeline")
+    m = st.columns(5)
+    for col, label, value in zip(m, ["Total Work Requests", "New / Pending Review",
+            "Under Study", "Converted to WO / SR", "Rejected"],
+            [wr_total, wr_pending, wr_study, wr_converted, wr_rejected]):
+        col.metric(label, value)
+
+    st.subheader("Execution Documents")
+    m = st.columns(4)
+    for col, label, value in zip(m, ["Total Work Orders", "Open Work Orders",
+            "Total Service Requests", "Open Service Requests"],
+            [wo_total, wo_open, sr_total, sr_open]):
+        col.metric(label, value)
+
+    st.subheader("Work Groups — Overall Progress")
+    m = st.columns(4)
+    for col, label, value in zip(m, ["Active Work Groups", "Not Started",
+            "In Progress", "Average Progress"],
+            [group_total, group_pending, group_in_progress,
+             f"{group_progress:.1f}%" if group_total else "—"]):
+        col.metric(label, value)
+
+    t1, t2, t3, t4 = st.tabs([
+        "Work Request Status", "Work Orders by Department",
+        "Service Request Status", "Work Group Progress"
+    ])
+    with t1:
+        rows = [{"Status": label, "Count": count} for label, count in [
+            ("New", wr_pending), ("Under Study", wr_study),
+            ("Converted", wr_converted), ("Rejected", wr_rejected)] if count]
+        if rows:
+            st.bar_chart(pd.DataFrame(rows).set_index("Status"), height=260)
+        else:
+            st.info("No Work Requests recorded.")
+    with t2:
+        if wo_rows:
+            df = pd.DataFrame([{"Department": db.dept_en(r["exec_dept"]),
+                "Status": fmt_status(r["status"]), "Work Orders": int(r["n"])}
+                for r in wo_rows])
+            pivot = df.pivot_table(index="Department", columns="Status",
+                values="Work Orders", aggfunc="sum", fill_value=0)
+            st.bar_chart(pivot, height=300)
+        else:
+            st.info("No Work Orders recorded.")
+        st.caption(f"Completed Work Orders: {wo_completed} · Open Work Orders: {wo_open} · "
+            f"Average response time: {ov['avg_response_h'] if ov['avg_response_h'] is not None else '—'} hours")
+    with t3:
+        rows = [{"Status": fmt_status(status), "Count": count}
+                for status, count in sorted(sr_counts.items()) if count]
+        if rows:
+            st.bar_chart(pd.DataFrame(rows).set_index("Status"), height=260)
+        else:
+            st.info("No Service Requests recorded.")
+        st.caption(f"Completed Service Requests: {sr_completed} · Open: {sr_open}")
+    with t4:
+        if groups:
+            group_rows = [{"Work Group": g["group_no"], "Work Description": g["title"],
+                "Status": fmt_status(g["status"]),
+                "Overall Progress (%)": float(g.get("progress") or 0),
+                "Work Requests": len(g.get("wrs", [])), "Documents": len(g.get("docs", []))}
+                for g in groups]
+            group_df = pd.DataFrame(group_rows).sort_values(
+                ["Overall Progress (%)", "Work Group"], ascending=[True, True])
+            st.dataframe(group_df, hide_index=True, width="stretch",
+                height=_h(len(group_df), 460),
+                column_config={"Overall Progress (%)": st.column_config.ProgressColumn(
+                    min_value=0, max_value=100, format="%.1f%%")})
+            st.caption("Overall progress is weighted by estimated document duration. "
+                "Individual document progress is available in Work Groups and the Daily Report.")
+        else:
+            st.info("No active Work Groups recorded.")
+
+    st.divider()
+    st.subheader("Current Planning Follow-up")
+    follow = st.columns(3)
+    follow[0].metric("Work Requests Awaiting Review", wr_pending + wr_study)
+    follow[1].metric("Open Work Orders", wo_open)
+    follow[2].metric("Open Service Requests", sr_open)
+    if ov["open_wo"]:
+        st.caption(f"Open Work Order backlog: {ov['backlog_hours']:g} estimated hours · "
+                   f"{ov['aged']} Work Orders older than 14 days.")
+
+
+
+
+def page_department_dashboard():
+    """Detailed KPI dashboard scoped to the signed-in maintenance department role."""
+    dept = ROLE
+    today = date.today()
+    st.header(f"{db.dept_en(dept)} — Department Dashboard")
+    st.caption("Department KPIs include Work Orders and direct Job Cards assigned to this department.")
+
+    doc_counts = db.query(
+        """SELECT doc_type, status, COUNT(*) AS n FROM jobs
+           WHERE exec_dept=? AND doc_type IN ('WO','JC')
+           GROUP BY doc_type, status""", (dept,))
+    summary = {"WO": {}, "JC": {}}
+    for row in doc_counts:
+        summary.setdefault(row["doc_type"], {})[row["status"]] = int(row["n"] or 0)
+
+    def doc_total(kind):
+        return sum(summary.get(kind, {}).values())
+
+    def doc_open(kind):
+        return sum(n for status, n in summary.get(kind, {}).items() if status != "C")
+
+    wo_total, jc_total = doc_total("WO"), doc_total("JC")
+    wo_completed = summary.get("WO", {}).get("C", 0)
+    wo_pending = summary.get("WO", {}).get("P", 0)
+    wo_progress = summary.get("WO", {}).get("O", 0)
+    wo_completion = (wo_completed / wo_total * 100) if wo_total else 0.0
+    jc_completed = summary.get("JC", {}).get("C", 0)
+    jc_completion = (jc_completed / jc_total * 100) if jc_total else 0.0
+
+    mp = db.get_manpower(today, dept)
+    labor = db.query(
+        """SELECT COALESCE(SUM(l.spv_hours),0) AS spv,
+                  COALESCE(SUM(l.tech_hours),0) AS tech,
+                  COALESCE(SUM(l.ot_hours),0) AS ot,
+                  COALESCE(SUM(l.cont_hours),0) AS cont
+           FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+           WHERE j.exec_dept=? AND l.work_date=?""", (dept, today.isoformat()))[0]
+    capacity = db.get_daily_labor_capacity(today, dept)
+
+    st.subheader("Work Orders")
+    wo_cards = st.columns(5)
+    wo_cards[0].metric("Total Work Orders", wo_total)
+    wo_cards[1].metric("Open Work Orders", doc_open("WO"))
+    wo_cards[2].metric("Completed", wo_completed)
+    wo_cards[3].metric("Pending", wo_pending)
+    wo_cards[4].metric("In Progress", wo_progress)
+    st.metric("Work Order Completion Rate", f"{wo_completion:.1f}%")
+    if wo_total:
+        st.progress(wo_completion / 100)
+
+    st.subheader("Job Cards")
+    jc_cards = st.columns(4)
+    jc_cards[0].metric("Total Job Cards", jc_total)
+    jc_cards[1].metric("Open Job Cards", doc_open("JC"))
+    jc_cards[2].metric("Completed Job Cards", jc_completed)
+    jc_cards[3].metric("Job Card Completion Rate", f"{jc_completion:.1f}%")
+
+    st.subheader("Completion Rate by Document Type")
+    chart_rows = []
+    for label, total, completed_count in (
+        ("Work Orders", wo_total, wo_completed),
+        ("Job Cards", jc_total, jc_completed),
+    ):
+        if total:
+            completed_pct = completed_count / total * 100
+            chart_rows.extend([
+                {"Document Type": label, "Status": "Completed",
+                 "Percentage": completed_pct, "Count": completed_count, "Total": total},
+                {"Document Type": label, "Status": "Remaining",
+                 "Percentage": 100 - completed_pct, "Count": total - completed_count, "Total": total},
+            ])
+    if chart_rows:
+        chart_data = pd.DataFrame(chart_rows)
+        bars = alt.Chart(chart_data).mark_bar(size=34).encode(
+            y=alt.Y("Document Type:N", sort=["Work Orders", "Job Cards"],
+                    title=None, axis=alt.Axis(labelFontSize=13, labelPadding=12)),
+            x=alt.X("Percentage:Q", stack="zero", scale=alt.Scale(domain=[0, 100]),
+                    title="Completion (%)",
+                    axis=alt.Axis(values=[0, 20, 40, 60, 80, 100],
+                                  labelExpr="datum.value + '%'")),
+            color=alt.Color("Status:N",
+                            scale=alt.Scale(domain=["Completed", "Remaining"],
+                                            range=["#1685D8", "#D9E2F2"]),
+                            legend=alt.Legend(title=None, orient="top")),
+            order=alt.Order("Status:N", sort="ascending"),
+            tooltip=["Document Type:N", "Status:N", "Count:Q", "Total:Q",
+                     alt.Tooltip("Percentage:Q", format=".1f", title="Percentage")],
+        )
+        labels = alt.Chart(chart_data).mark_text(fontSize=12, fontWeight="bold").encode(
+            y=alt.Y("Document Type:N", sort=["Work Orders", "Job Cards"], title=None),
+            x=alt.X("Percentage:Q", stack="center"),
+            detail="Status:N",
+            text=alt.Text("Percentage:Q", format=".1f"),
+            color=alt.condition(alt.datum.Status == "Completed",
+                                alt.value("#FFFFFF"), alt.value("#263238")),
+        )
+        st.altair_chart((bars + labels).properties(
+            height=150
+        ).configure_view(strokeOpacity=0).configure_axis(gridColor="#80808033"),
+            use_container_width=True)
     else:
-        st.info("No Work Orders have been recorded yet.")
-    jc = db.query("SELECT COUNT(*) n FROM jobs WHERE doc_type='JC'")[0]["n"]
-    st.caption(f"Job Cards ({jc}) go directly to Maintenance and are excluded from general Planning reports.")
+        st.info("No Work Orders or Job Cards are assigned to this department yet.")
+
+    st.subheader(f"Manpower & Hours — {today.isoformat()}")
+    manpower_cards = st.columns(4)
+    manpower_cards[0].metric("Approved Technicians", mp.get("approved", 0))
+    manpower_cards[1].metric("Technicians Present", mp.get("technicians", 0))
+    manpower_cards[2].metric("Regular Hours Capacity", f'{capacity["capacity"]:g} h')
+    manpower_cards[3].metric("Regular Technician Hours Used", f'{capacity["used"]:g} h')
+    if int(mp.get("technicians", 0) or 0) < int(mp.get("approved", 0) or 0):
+        st.warning(f'Technician attendance is below approved strength by {int(mp.get("approved",0))-int(mp.get("technicians",0))} technician(s).')
+    hours_cards = st.columns(5)
+    hours_cards[0].metric("Supervisor Hours", f'{labor["spv"]:g} h')
+    hours_cards[1].metric("Technician Hours", f'{labor["tech"]:g} h')
+    hours_cards[2].metric("Overtime Hours", f'{labor["ot"]:g} h')
+    hours_cards[3].metric("Contractor Hours", f'{labor["cont"]:g} h')
+    hours_cards[4].metric("Total Hours Today", f'{sum(float(labor[k] or 0) for k in ("spv","tech","ot","cont")):g} h')
+
+    st.subheader("Open Work Orders & Job Cards")
+    open_rows = db.query(
+        """SELECT doc_no, doc_type, doc_date, description, status, progress, est_hours
+           FROM jobs WHERE exec_dept=? AND doc_type IN ('WO','JC') AND status!='C'
+           ORDER BY doc_type, doc_date, doc_no""", (dept,))
+    show_df(open_rows, {"doc_no":"Document No.","doc_type":"Type","doc_date":"Issue Date",
+                        "description":"Description","status":"Status","progress":"Progress %",
+                        "est_hours":"Estimated Hours"})
 
 
 # ----------------------------------------------------------------------------
@@ -1102,6 +1333,344 @@ def _sent_reports(wr_no):
                     dlg_wr(from_tir=t)
 
 
+def page_production_home():
+    """Concise home indicators for the selected Production department."""
+    dept = ROLE
+    counts = {r["status"]: int(r["n"] or 0) for r in db.query(
+        "SELECT status, COUNT(*) n FROM work_requests WHERE requesting_dept=? GROUP BY status",
+        (dept,))}
+    wr_nos = [r["doc_no"] for r in db.query(
+        "SELECT doc_no FROM work_requests WHERE requesting_dept=?", (dept,))]
+    if wr_nos:
+        marks = ",".join("?" for _ in wr_nos)
+        wo = db.query(
+            f"SELECT COUNT(*) n FROM jobs WHERE doc_type='WO' AND status!='C' "
+            f"AND (requesting_dept=? OR wr_no IN ({marks}))", [dept] + wr_nos)[0]["n"]
+        sr = db.query(
+            f"SELECT COUNT(*) n FROM service_requests WHERE status!='C' "
+            f"AND (requesting_dept=? OR wr_no IN ({marks}))", [dept] + wr_nos)[0]["n"]
+    else:
+        wo = db.query("SELECT COUNT(*) n FROM jobs WHERE doc_type='WO' AND status!='C' "
+                      "AND requesting_dept=?", (dept,))[0]["n"]
+        sr = db.query("SELECT COUNT(*) n FROM service_requests WHERE status!='C' "
+                      "AND requesting_dept=?", (dept,))[0]["n"]
+
+    st.header(f"{db.dept_en(dept)} — Home")
+    st.caption(f"Key operational indicators · {date.today().isoformat()}")
+    k = st.columns(5)
+    k[0].metric("Total Work Requests", sum(counts.values()))
+    k[1].metric("New Requests", counts.get("NEW", 0))
+    k[2].metric("Under Review", counts.get("STUDY", 0))
+    k[3].metric("Open Work Orders", int(wo or 0))
+    k[4].metric("Open Service Requests", int(sr or 0))
+    st.info("Open **Department Dashboard** for detailed status charts, Work Orders and Work Group progress.")
+    st.divider()
+    page_my_requests()
+
+
+def page_inspection_home():
+    """Concise operational indicators for the Inspection department."""
+    rows = db.list_tirs()
+    today = date.today().isoformat()
+    open_rows = [r for r in rows if r["status"] != "C"]
+    overdue = [r for r in open_rows if r.get("due_date") and r["due_date"] < today]
+    counts = {k: sum(1 for r in rows if r["status"] == k) for k in ("P", "O", "C")}
+    st.header("Technical Inspection — Home")
+    st.caption(f"Key operational indicators · {today}")
+    k = st.columns(5)
+    k[0].metric("Total Inspection Requests", len(rows))
+    k[1].metric("Awaiting Inspection", counts["P"])
+    k[2].metric("Inspection in Progress", counts["O"])
+    k[3].metric("Reports Issued", counts["C"])
+    k[4].metric("Overdue Requests", len(overdue))
+    st.info("Use **Inspection Dashboard** for detailed analysis and the daily/monthly reports for activity records.")
+    st.divider()
+    page_tir()
+
+
+def page_inspection_dashboard():
+    """Read-only overview of Inspection requests, stages, and preparation requirements."""
+    rows = db.list_tirs()
+    today = date.today().isoformat()
+    open_rows = [r for r in rows if r["status"] != "C"]
+    overdue = [r for r in open_rows if r.get("due_date") and r["due_date"] < today]
+    stages = {}
+    types = {}
+    req_total = req_waiting = req_done = 0
+    for r in rows:
+        stages[r["stage_ar"]] = stages.get(r["stage_ar"], 0) + 1
+        for typ in r.get("types", []):
+            label = db.INSP_TYPES.get(typ, typ)
+            types[label] = types.get(label, 0) + 1
+        for req in r.get("reqs", []):
+            req_total += 1
+            if not req.get("doc_no"):
+                req_waiting += 1
+            elif req.get("done"):
+                req_done += 1
+
+    st.header("Technical Inspection — Dashboard")
+    st.caption("Read-only overview of inspection workload, request stages and preparation requirements.")
+    k = st.columns(5)
+    k[0].metric("Total Requests", len(rows))
+    k[1].metric("Open Requests", len(open_rows))
+    k[2].metric("Overdue Requests", len(overdue))
+    k[3].metric("Requirements", req_total)
+    k[4].metric("Requirements Awaiting Planning Document", req_waiting)
+
+    left, right = st.columns(2)
+    with left:
+        st.subheader("Requests by Stage")
+        if stages:
+            st.bar_chart(pd.DataFrame([{"Stage": x, "Requests": n} for x, n in stages.items()])
+                         .set_index("Stage"))
+        else:
+            st.info("No inspection requests available.")
+    with right:
+        st.subheader("Requested Inspection Types")
+        if types:
+            st.bar_chart(pd.DataFrame([{"Inspection Type": x, "Requests": n} for x, n in types.items()])
+                         .set_index("Inspection Type"))
+        else:
+            st.info("No inspection types recorded.")
+
+    st.subheader("Preparation Requirements")
+    st.dataframe(pd.DataFrame([
+        {"Metric": "Total requirements", "Count": req_total},
+        {"Metric": "Awaiting Planning document", "Count": req_waiting},
+        {"Metric": "Completed linked documents", "Count": req_done},
+        {"Metric": "Linked but not completed", "Count": req_total - req_waiting - req_done},
+    ]), hide_index=True, width="stretch")
+    if overdue:
+        st.subheader("Overdue Inspection Requests")
+        show_df(overdue, {"doc_no": "No.", "doc_date": "Issue Date", "due_date": "Required By",
+                          "equip": "Equipment", "types_ar": "Inspection Types", "stage_ar": "Stage"})
+
+
+def page_inspection_daily():
+    """Daily Inspection activity report based on existing inspection lifecycle dates."""
+    st.header("Technical Inspection — Daily Report")
+    d = st.date_input("Report Date", date.today(), key="insp_daily_date")
+    day = d.isoformat()
+    rows = db.list_tirs()
+    issued = [r for r in rows if (r.get("doc_date") or "")[:10] == day]
+    studied = [r for r in rows if (r.get("studied_at") or "")[:10] == day]
+    submitted = [r for r in rows if (r.get("submitted_at") or "")[:10] == day]
+    sent = [r for r in rows if (r.get("sent_at") or "")[:10] == day]
+
+    k = st.columns(4)
+    k[0].metric("Requests Issued", len(issued))
+    k[1].metric("Requests Studied", len(studied))
+    k[2].metric("Reports Submitted", len(submitted))
+    k[3].metric("Reports Sent to Requester", len(sent))
+
+    activity = {}
+    for event, subset in (("Request Issued", issued), ("Request Studied", studied),
+                          ("Report Submitted", submitted), ("Report Sent", sent)):
+        for r in subset:
+            item = activity.setdefault(r["doc_no"], {
+                "No.": r["doc_no"], "Equipment": r.get("equip") or "",
+                "Work Request": r.get("wr_no") or "", "Issue Date": r.get("doc_date") or "",
+                "Stage": r.get("stage_ar") or "", "Activities": []})
+            item["Activities"].append(event)
+    report_rows = [dict(x, Activities="; ".join(x["Activities"])) for x in activity.values()]
+    st.subheader(f"Inspection activity on {day}")
+    if report_rows:
+        df = pd.DataFrame(report_rows)
+        st.dataframe(df, hide_index=True, width="stretch")
+        st.download_button("Download Daily Activity (CSV)", df.to_csv(index=False).encode("utf-8-sig"),
+                           file_name=f"Inspection_Daily_Activity_{day}.csv", mime="text/csv")
+    else:
+        st.info("No new Inspection activity was recorded for this date.")
+
+    # Daily report must also show the live open workload, even when requests were issued earlier.
+    open_rows = [r for r in rows if r["status"] != "C"]
+    st.divider()
+    st.subheader(f"Current Open Inspection Requests ({len(open_rows)})")
+    if open_rows:
+        backlog = [{
+            "No.": r["doc_no"], "Issue Date": r["doc_date"], "Work Request": r.get("wr_no") or "—",
+            "Equipment": r.get("equip") or "—", "Inspection Types": r.get("types_ar") or "—",
+            "Priority": db.PRIORITY.get(r.get("priority"), r.get("priority") or "—"),
+            "Required By": r.get("due_date") or "—", "Stage": r.get("stage_ar") or "—"
+        } for r in open_rows]
+        df_open = pd.DataFrame(backlog)
+        st.dataframe(df_open, hide_index=True, width="stretch")
+        st.download_button("Download Open Requests (CSV)", df_open.to_csv(index=False).encode("utf-8-sig"),
+                           file_name=f"Inspection_Open_Requests_{day}.csv", mime="text/csv")
+    else:
+        st.success("There are no open Inspection Requests.")
+
+
+def page_production_dashboard():
+    """Read-only dashboard scoped to the signed-in Production department."""
+    dept = ROLE
+    dept_name = db.dept_en(dept)
+    wrs = db.query(
+        "SELECT * FROM work_requests WHERE requesting_dept=? ORDER BY doc_date DESC, doc_no DESC",
+        (dept,))
+    wr_nos = [w["doc_no"] for w in wrs]
+    wr_counts = {r["status"]: int(r["n"] or 0) for r in db.query(
+        "SELECT status, COUNT(*) n FROM work_requests WHERE requesting_dept=? GROUP BY status",
+        (dept,))}
+    wr_total = sum(wr_counts.values())
+    new_count = wr_counts.get("NEW", 0)
+    study_count = wr_counts.get("STUDY", 0)
+
+    if wr_nos:
+        marks = ",".join("?" for _ in wr_nos)
+        jobs = db.query(
+            f"SELECT * FROM jobs WHERE doc_type='WO' AND (requesting_dept=? OR wr_no IN ({marks})) "
+            "ORDER BY doc_date DESC, doc_no DESC", [dept] + wr_nos)
+        srs = db.query(
+            f"SELECT * FROM service_requests WHERE (requesting_dept=? OR wr_no IN ({marks})) "
+            "ORDER BY doc_date DESC, doc_no DESC", [dept] + wr_nos)
+    else:
+        jobs = db.query(
+            "SELECT * FROM jobs WHERE doc_type='WO' AND requesting_dept=? ORDER BY doc_date DESC, doc_no DESC",
+            (dept,))
+        srs = db.query(
+            "SELECT * FROM service_requests WHERE requesting_dept=? ORDER BY doc_date DESC, doc_no DESC",
+            (dept,))
+
+    wo_open = sum(1 for j in jobs if j["status"] != "C")
+    wo_done = sum(1 for j in jobs if j["status"] == "C")
+    sr_open = sum(1 for x in srs if x["status"] != "C")
+    sr_done = sum(1 for x in srs if x["status"] == "C")
+
+    st.header(f"{dept_name} — Department Dashboard")
+    st.caption(f"Read-only operational overview for {dept_name}. Data is restricted to this requesting department.")
+    k = st.columns(5)
+    k[0].metric("Work Requests", wr_total)
+    k[1].metric("New / Under Review", new_count + study_count)
+    k[2].metric("Open Work Orders", wo_open)
+    k[3].metric("Open Service Requests", sr_open)
+    all_groups_for_dept = cdb("list_groups", True)
+    dept_groups_for_kpi = [
+        g for g in all_groups_for_dept
+        if g.get("requesting_dept") == dept
+        or any(w.get("requesting_dept") == dept for w in g.get("wrs", []))
+    ]
+    k[4].metric("Active Work Groups",
+                sum(1 for g in dept_groups_for_kpi if g.get("status") != "C"))
+
+    st.divider()
+    left, right = st.columns(2)
+    with left:
+        st.subheader("Work Request Status")
+        wr_labels = {"NEW": "New", "STUDY": "Under Review", "CONVERTED": "Converted to WO",
+                     "SERVICE": "Converted to Service", "REJECTED": "Rejected"}
+        wr_data = [{"Status": wr_labels.get(code, code), "Requests": wr_counts.get(code, 0)}
+                   for code in wr_labels]
+        show_df(wr_data, height=220)
+        if wr_total:
+            st.bar_chart(pd.DataFrame(wr_data).set_index("Status"), height=220)
+    with right:
+        st.subheader("Work Orders by Maintenance Department")
+        wo_by_dept = {}
+        for j in jobs:
+            code = j.get("exec_dept") or "Other"
+            wo_by_dept.setdefault(code, {"Open": 0, "Completed": 0})
+            wo_by_dept[code]["Completed" if j["status"] == "C" else "Open"] += 1
+        wo_data = [{"Maintenance Department": db.dept_en(code),
+                    "Open": vals["Open"], "Completed": vals["Completed"]}
+                   for code, vals in sorted(wo_by_dept.items())]
+        if wo_data:
+            st.bar_chart(pd.DataFrame(wo_data).set_index("Maintenance Department"), height=280)
+        else:
+            st.info("No Work Orders have been issued for this department.")
+
+    st.divider()
+    left, right = st.columns(2)
+    with left:
+        st.subheader("External Service Requests")
+        sr_counts = {}
+        for service in srs:
+            sr_counts[service["status"]] = sr_counts.get(service["status"], 0) + 1
+        sr_labels = {"P": "Pending", "O": "In Progress", "C": "Completed"}
+        sr_data = [{"Status": sr_labels.get(code, code), "Requests": sr_counts.get(code, 0)}
+                   for code in ("P", "O", "C")]
+        show_df(sr_data, height=180)
+        if srs:
+            st.bar_chart(pd.DataFrame(sr_data).set_index("Status"), height=200)
+        else:
+            st.info("No external Service Requests have been recorded.")
+    with right:
+        st.subheader("Work Order Summary")
+        wo_data_status = [
+            {"Status": "Pending", "Work Orders": sum(1 for j in jobs if j["status"] == "P")},
+            {"Status": "In Progress", "Work Orders": sum(1 for j in jobs if j["status"] == "O")},
+            {"Status": "Completed", "Work Orders": wo_done}]
+        show_df(wo_data_status, height=180)
+
+    st.divider()
+    st.subheader("Work Groups & Overall Progress")
+    all_groups = all_groups_for_dept
+    dept_groups = []
+    for group in all_groups:
+        group_wrs = [w for w in group.get("wrs", [])
+                     if w.get("requesting_dept") == dept]
+        if group.get("requesting_dept") == dept or group_wrs:
+            docs = [doc for w in group_wrs for doc in w.get("children", [])]
+            group_view = dict(group)
+            group_view["department_wrs"] = group_wrs
+            group_view["department_docs"] = docs
+            group_view["department_progress"] = db.calc_progress(docs) if docs else 0
+            dept_groups.append(group_view)
+
+    active_groups = [g for g in dept_groups if g.get("status") != "C"]
+    if dept_groups:
+        group_rows = [{
+            "Work Group": g["group_no"], "Title": g["title"],
+            "Status": fmt_status(g.get("status")),
+            "Group Overall Progress %": g.get("progress", 0),
+            "Department Progress %": g["department_progress"],
+            "Work Requests": len(g["department_wrs"]),
+            "Documents": len(g["department_docs"])
+        } for g in dept_groups]
+        show_df(group_rows, height=_h(len(group_rows), 360))
+        if active_groups:
+            st.metric("Active Work Groups", len(active_groups))
+        for group in dept_groups:
+            with st.expander(
+                f"{group['group_no']} — {group['title']} · "
+                f"Department {group['department_progress']}% / Overall {group.get('progress', 0)}%"
+            ):
+                st.caption(
+                    f"Department progress: {group['department_progress']}% · "
+                    f"Overall Work Group progress: {group.get('progress', 0)}%"
+                )
+                docs = group["department_docs"]
+                if docs:
+                    doc_rows = [{
+                        "Document": d.get("doc_no"), "Type": d.get("kind"),
+                        "Executing Department": d.get("party") or
+                            (db.dept_en(d.get("dept")) if d.get("dept") else "External Service"),
+                        "Status": fmt_status(d.get("status")),
+                        "Progress %": 100 if d.get("status") == "C" else (d.get("progress") or 0),
+                        "Estimated Hours": d.get("est_hours") or 0
+                    } for d in docs]
+                    show_df(doc_rows, height=_h(len(doc_rows), 260))
+                    st.progress(max(0, min(100, group["department_progress"])) / 100)
+                else:
+                    st.info("No execution documents have been issued for this Work Group yet.")
+    else:
+        st.info("No Work Groups are currently linked to this department.")
+
+    st.divider()
+    st.subheader("Recent Work Requests")
+    if wrs:
+        request_rows = [{
+            "Request": w["doc_no"], "Date": w["doc_date"],
+            "Description": w["description"],
+            "Requested Executor": db.dept_en(w["exec_dept"]),
+            "Status": db.WR_STATUS.get(w["status"], w["status"])
+        } for w in wrs[:30]]
+        show_df(request_rows, height=_h(len(request_rows), 360))
+    else:
+        st.info("No Work Requests have been submitted by this department.")
+
+
 def page_my_requests():
     items = db.my_items(ROLE)
     is_maint = ROLE in MAINT
@@ -1163,20 +1732,26 @@ def page_my_requests():
 # التخطيط: الرئيسية + مراجعة الطلبات
 # ----------------------------------------------------------------------------
 def page_planning_home():
+    """Planning home: KPI summary followed by the operational tables previously available."""
     ov = cdb("planning_overview")
     today = date.today()
-    new = [w for w in ov["new_wr"] if w["status"] == "NEW"]
+    new_count = sum(1 for w in ov["new_wr"] if w["status"] == "NEW")
+    study_count = sum(1 for w in ov["new_wr"] if w["status"] == "STUDY")
+    groups_open = len(cdb("list_groups", False))
+
+    st.header("Planning & Programming — Home")
+    st.caption(f"Key operational indicators · {today.isoformat()}")
     c = st.columns(5)
-    c[0].metric("New Work Requests", len(new))
-    c[1].metric("Open Work Orders", len(ov["open_wo"]))
-    c[2].metric("Open Service Requests", len(ov["open_sr"]))
-    c[3].metric("Response Time (hours)",
-                "—" if ov["avg_response_h"] is None else ov["avg_response_h"])
-    c[4].metric("Planned Work % (PM+PD)", "—" if ov["planned_pct"] is None else f"{ov['planned_pct']}%")
-    t1, t2, t3, t4 = st.tabs([
+    c[0].metric("New Work Requests", new_count)
+    c[1].metric("Under Study", study_count)
+    c[2].metric("Open Work Orders", len(ov["open_wo"]))
+    c[3].metric("Open Service Requests", len(ov["open_sr"]))
+    c[4].metric("Active Work Groups", groups_open)
+
+    t1, t2, t3 = st.tabs([
         f"📨 Requests Awaiting Review ({len(ov['new_wr'])})",
         f"📋 Open Work Orders ({len(ov['open_wo'])})",
-        f"🚧 Open Service Requests ({len(ov['open_sr'])})", "📊 KPIs"])
+        f"🚧 Open Service Requests ({len(ov['open_sr'])})"])
     with t1:
         rows = with_equip([dict(w) for w in ov["new_wr"]])
         for w in rows:
@@ -1187,8 +1762,8 @@ def page_planning_home():
         show_df(rows, {"doc_no": "No.", "doc_date": "Date", "requesting_dept": "Requester",
                        "exec_dept": "Executor", "equip": "Equipment", "description": "Description",
                        "priority": "Priority", "status": "Status", "age": "Age (days)"}, 280)
-        if new:
-            st.warning(f"{len(new)} new request(s) — open Work Request Review to issue a Work Order or Service Request.")
+        if new_count:
+            st.warning(f"{new_count} new request(s) — open Work Request Review to process them.")
     with t2:
         rows = job_rows(ov["open_wo"])
         for r in rows:
@@ -1198,30 +1773,20 @@ def page_planning_home():
                                      progress="Progress %")
         if sel:
             with detail:
-                job = db.get_job(sel["doc_no"])
-                _job_readonly(job)
+                _job_readonly(db.get_job(sel["doc_no"]))
     with t3:
-        rows = with_equip([dict(s) for s in ov["open_sr"]])
-        for s in rows:
-            s["service_type"] = db.SERVICE_TYPES.get(s["service_type"], s["service_type"])
-            s["status"] = fmt_status(s["status"])
+        rows = with_equip([dict(x) for x in ov["open_sr"]])
+        for x in rows:
+            x["service_type"] = db.SERVICE_TYPES.get(x["service_type"], x["service_type"])
+            x["status"] = fmt_status(x["status"])
         show_df(rows, {"doc_no": "No.", "doc_date": "Date", "service_type": "Service",
-                       "executor": "Executing Party",
-                       "job_no": "Work Order", "wr_no": "Work Request", "equip": "Equipment",
-                       "description": "Description", "from_date": "From", "to_date": "To",
-                       "status": "Status"}, 280)
-    with t4:
-        st.caption("General Planning reports include Work Orders only; Job Cards "
-                   "go directly to Maintenance and are excluded.")
-        m1, m2 = st.columns(2)
-        m1.metric("Estimated Backlog Hours in Open Work Orders", f"{ov['backlog_hours']:g}")
-        m2.metric("Open Work Orders Older than 14 Days", ov["aged"])
-        if ov["open_wo"]:
-            df = pd.DataFrame(ov["open_wo"])
-            df["Department"] = df["exec_dept"].map(db.dept_en)
-            df["Stage"] = df["stage"]
-            st.bar_chart(df.pivot_table(index="Department", columns="Stage", values="doc_no",
-                                        aggfunc="count", fill_value=0), height=230)
+                       "executor": "Executing Party", "job_no": "Work Order", "wr_no": "Work Request",
+                       "equip": "Equipment", "description": "Description", "from_date": "From",
+                       "to_date": "To", "status": "Status"}, 280)
+
+    st.info("For charts, department comparisons, status analysis and detailed Work Group progress, open **Overview Dashboard**.")
+
+
 
 
 REVIEW_VIEWS = {"pending": ("Pending Review", ("NEW", "STUDY")),
@@ -1412,6 +1977,12 @@ def page_wr_review():
 # ----------------------------------------------------------------------------
 def page_maint_home():
     g = db.maint_overview(ROLE)
+    all_open = sum(len(g[k]) for k in ("new", "ready", "waiting_sr", "in_progress", "awaiting"))
+    summary = st.columns(4)
+    summary[0].metric("Open Work Orders", all_open)
+    summary[1].metric("Awaiting Inspection / Stock Check", len(g["new"]))
+    summary[2].metric("Ready / In Progress", len(g["ready"]) + len(g["in_progress"]))
+    summary[3].metric("Awaiting Requester Acceptance", len(g["awaiting"]))
     t1, t2 = st.tabs(["📋 Work Orders", "⏱️ Daily Hours Entry"])
     with t1:
         names = {"all": "All", "new": "New (Awaiting Inspection)", "ready": "Ready for Execution",
@@ -1475,9 +2046,10 @@ def page_hours(embedded=False):
     d = date.today()
     st.caption(f"Work Date: {d.isoformat()} (set automatically)")
 
+    approved_technicians = db.get_department_approved(dept)
     with st.expander("Manpower (Headcount)", expanded=False):
         mp = db.get_manpower(d, dept)
-        st.caption(f"Approved Technicians (administrator-controlled): {db.get_department_approved(dept)}")
+        st.caption(f"Approved Technicians (administrator-controlled): {approved_technicians}")
         with st.form(f"mp_{dept}_{d}"):
             cols = st.columns(6)
             daily_fields = [k for k in db.MANPOWER_FIELDS if k != "approved"]
@@ -1499,6 +2071,12 @@ def page_hours(embedded=False):
         m2.metric("Regular Hours Capacity", f'{capacity["capacity"]:g} h')
         m3.metric("Regular TECH Hours Used", f'{capacity["used"]:g} h')
         m4.metric("Remaining Capacity", f'{capacity["remaining"]:g} h')
+        if capacity["technicians"] < approved_technicians:
+            shortage = approved_technicians - capacity["technicians"]
+            st.warning(
+                f"Available technicians ({capacity['technicians']}) are below the "
+                f"approved strength ({approved_technicians}) by {shortage} technician(s)."
+            )
     else:
         st.warning("Daily manpower has not been entered. Save technician attendance before recording regular TECH hours.")
 
@@ -1529,10 +2107,19 @@ def page_hours(embedded=False):
             "Workers": st.column_config.NumberColumn(min_value=0, step=1),
             "SPV": hrs, "TECH": hrs, "OV.T": hrs, "CONT": hrs,
             "Remarks": st.column_config.TextColumn()})
-    total = sum(_num(edited[c].sum()) for c in ("SPV", "TECH", "OV.T", "CONT"))
-    m1, m2 = st.columns(2)
-    m1.metric("Total Daily Hours", f"{total:g}")
-    m2.metric("Number of Jobs", len(edited))
+    # Daily labor summary by workforce category; keep supervisors and overtime separate.
+    spv_total = _num(edited["SPV"].sum())
+    tech_total = _num(edited["TECH"].sum())
+    ot_total = _num(edited["OV.T"].sum())
+    cont_total = _num(edited["CONT"].sum())
+    total = spv_total + tech_total + ot_total + cont_total
+    summary = st.columns(5)
+    summary[0].metric("Supervisor Hours", f"{spv_total:g} h")
+    summary[1].metric("Technician Hours", f"{tech_total:g} h")
+    summary[2].metric("Overtime Hours", f"{ot_total:g} h")
+    summary[3].metric("Contractor Hours", f"{cont_total:g} h")
+    summary[4].metric("Total Hours", f"{total:g} h")
+    st.caption(f"Number of jobs in this report: {len(edited)}")
 
     if st.button("Save Daily Hours", type="primary", key=f"save_{dept}_{d}"):
         saved, errors, warns = 0, [], []
@@ -1681,9 +2268,18 @@ def page_daily():
                    "progress": "Progress %", "spv": "SPV", "tech": "TECH", "ot": "OV.T",
                    "cont": "CONT", "cat_pm": "PM", "cat_cm": "CM", "cat_pd": "PD",
                    "remarks": "Remarks"})
-    total = sum((r["spv"] or 0) + (r["tech"] or 0) + (r["ot"] or 0) + (r["cont"] or 0)
-                for r in rows)
-    st.metric("Total Consumed Man-Hours", f"{total:g}")
+    spv_total = sum((r["spv"] or 0) for r in rows)
+    tech_total = sum((r["tech"] or 0) for r in rows)
+    ot_total = sum((r["ot"] or 0) for r in rows)
+    cont_total = sum((r["cont"] or 0) for r in rows)
+    total = spv_total + tech_total + ot_total + cont_total
+    st.subheader("Consumed Man-Hours Breakdown")
+    summary = st.columns(5)
+    summary[0].metric("Supervisor Hours", f"{spv_total:g} h")
+    summary[1].metric("Technician Hours", f"{tech_total:g} h")
+    summary[2].metric("Overtime Hours", f"{ot_total:g} h")
+    summary[3].metric("Contractor Hours", f"{cont_total:g} h")
+    summary[4].metric("Total Hours", f"{total:g} h")
     xlsx = report.build_daily_xlsx(dept, d, rows, mp)
     st.download_button("Download Report (Excel)", xlsx,
                        file_name=f"Daily_Report_{db.dept_en(dept)}_{d.isoformat()}.xlsx",
@@ -2498,7 +3094,9 @@ def _badges():
 
 
 if ROLE in PROD:
-    MENU = [("my", "📊 My Requests", page_my_requests),
+    MENU = [("home", "🏠 Home", page_production_home),
+            ("my", "📊 My Requests", page_my_requests),
+            ("dash", "📈 Department Dashboard", page_production_dashboard),
             ("pm", "🗓️ Maintenance Plan", page_pm_plan),
             ("monthly", "📅 Monthly Report", page_monthly)]
 elif ROLE == "PLN":
@@ -2514,10 +3112,14 @@ elif ROLE == "PLN":
             ("dash", "📈 Overview Dashboard", page_dashboard),
             ("master", "🗂️ Master Data", page_master)]
 elif ROLE == "INSP":
-    MENU = [("tir", "🔬 Technical Inspection Reports", page_tir),
+    MENU = [("home", "🏠 Home", page_inspection_home),
+            ("tir", "🔬 Technical Inspection Reports", page_tir),
+            ("dash", "📈 Inspection Dashboard", page_inspection_dashboard),
+            ("daily", "📄 Daily Report", page_inspection_daily),
             ("monthly", "📅 Monthly Report", page_monthly)]
 else:
     MENU = [("home", "🏠 Work Orders & Today's Hours", page_maint_home),
+            ("dash", "📈 Department Dashboard", page_department_dashboard),
             ("track", "🧰 Work Order Tracking", page_tracking),
             ("my", "📨 My Requests", page_my_requests),
             ("pm", "🗓️ Maintenance Plan", page_pm_plan),
