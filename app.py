@@ -1810,7 +1810,9 @@ def page_planning_home():
         rows = with_equip([dict(x) for x in ov["open_sr"]])
         for x in rows:
             x["service_type"] = db.SERVICE_TYPES.get(x["service_type"], x["service_type"])
-            x["status"] = fmt_status(x["status"])
+            x["status"] = ("Awaiting Requester Acceptance"
+                           if x["status"] == "C" and not x.get("accepted_date")
+                           else fmt_status(x["status"]))
         show_df(rows, {"doc_no": "No.", "doc_date": "Date", "service_type": "Service",
                        "executor": "Executing Party", "job_no": "Work Order", "wr_no": "Work Request",
                        "equip": "Equipment", "description": "Description", "from_date": "From",
@@ -2205,7 +2207,9 @@ def page_sr():
         + " ORDER BY doc_date DESC, doc_no DESC"))
     for r in rows:
         r["service_ar"] = db.SERVICE_TYPES.get(r["service_type"], r["service_type"])
-        r["status_ar"] = fmt_status(r["status"])
+        r["status_ar"] = ("Awaiting Requester Acceptance"
+                          if r["status"] == "C" and not r.get("accepted_date")
+                          else fmt_status(r["status"]))
     sel, detail = record_browser(rows, {"doc_no": "No.", "plan_code": "Plan Code", "service_ar": "Service",
                                         "executor": "Executing Party", "status_ar": "Status",
                                         "progress": "Progress %", "doc_date": "Date",
