@@ -149,3 +149,11 @@ def test_daily_report_available_hours_breakdown(today):
     assert cap["capacity"] == 2 * shift
     assert cap["contractor_capacity"] == 3 * shift
     assert cap["supervisor_capacity"] == 1 * shift
+
+
+
+def test_work_group_remains_open_until_requester_accepts_service():
+    pending_acceptance = [{"status": "C", "closed": False, "progress": 100}]
+    accepted = [{"status": "C", "closed": True, "progress": 100}]
+    assert db.suggest_group_status(pending_acceptance) == "O"
+    assert db.suggest_group_status(accepted) == "C"
