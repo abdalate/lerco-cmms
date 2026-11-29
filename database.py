@@ -1312,8 +1312,10 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
             new_progress = int(progress)
             if not 0 <= new_progress <= 99:
                 raise ValueError("Progress must be between 0 and 99 until the service is completed")
-            if new_progress > 0 and status == "P":
-                raise ValueError("Set the Service Request to In Progress before recording progress")
+        if status == "P" and new_progress > 0:
+            raise ValueError("A pending Service Request cannot have a completion percentage above zero")
+        if new_progress > 0 and status == "P":
+            raise ValueError("Set the Service Request to In Progress before recording progress")
         conn.execute("UPDATE service_requests SET status=?, progress=?, remarks=COALESCE(?,remarks)"
                      " WHERE doc_no=?", (status, new_progress, remarks, doc_no))
         if status != sr["status"]:
@@ -1978,12 +1980,12 @@ def _wr_docs(upto=None, today=None):
             "kind": "SR", "doc_no": s["doc_no"], "description": s["description"],
             "dept": None, "party": SERVICE_TYPES.get(s["service_type"], s["service_type"])
                      + (f" — {s['executor']}" if s.get("executor") else ""),
-            "status": s["status"], "progress": _STEP_PCT.get(s["status"], 0),
+            "status": s["status"], "progress": 100 if s["status"] == "C" else (s.get("progress") or 0),
             "est_hours": s["est_hours"], "start_date": s["from_date"],
-            "end_date": s["to_date"] if s["status"] == "C" else None,
+            "end_date": s["to_date"] if s["status"] == "C" and s.get("accepted_date") else None,
             "mh_today": sr_hrs.get(s["doc_no"], 0) or 0, "remarks": s["remarks"] or "",
-            "closed": s["status"] == "C",
-            "done_date": sr_done.get(s["doc_no"]) if s["status"] == "C" else None})
+            "closed": bool(s.get("accepted_date")),
+            "done_date": s.get("accepted_date") if s["status"] == "C" else None})
     for t in query("SELECT * FROM inspection_reports WHERE wr_no IS NOT NULL"
                    + cond + " ORDER BY doc_no", par):
         sub = (t["submitted_at"] or "")[:10]
@@ -2030,7 +2032,7 @@ def suggest_group_status(docs, wrs=()):
     اكتملت كل المستندات الصادرة على كل طلباته ولم يبقَ طلب لم يُعالَج. الطلبات المرفوضة
     لا تُحتسب."""
     pending = any(w["wr_status"] in ("NEW", "STUDY") for w in wrs)
-    if docs and not pending and all(x["status"] == "C" for x in docs):
+    if docs and not pending and all(x["status"] == "C" and x.get("closed", True) for x in docs):
         return "C"
     if any(x["status"] in ("O", "C") or (x.get("progress") or 0) > 0 for x in docs):
         return "O"
