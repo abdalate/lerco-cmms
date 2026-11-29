@@ -59,7 +59,8 @@ PRIORITY = {"Normal": "Normal", "Urgent": "Urgent",
             "Shut down": "Shutdown", "Emergency": "Emergency"}
 SERVICE_TYPES = {"CRANE": "Crane", "FORKLIFT": "Forklift",
                  "SCAFFOLD": "Scaffolding", "TRANSPORT": "Transport",
-                 "PAINT": "Painting", "WELD": "Welding", "OTHER": "Other"}
+                 "PAINT": "Painting", "WELD": "Welding",
+                 "INSUL": "Thermal Insulation", "OTHER": "Other"}
 WR_STATUS = {"NEW": "New", "STUDY": "Under Review", "CONVERTED": "Converted to Work Order",
              "SERVICE": "Converted to Service Request", "REJECTED": "Rejected"}
 TIR_SCOPE = {"VISUAL": "Visual Inspection", "THICKNESS": "Thickness Measurement",
@@ -194,6 +195,8 @@ CREATE TABLE IF NOT EXISTS service_requests(
     from_date TEXT, to_date TEXT, est_hours REAL, category TEXT,
     contact TEXT, planning_note TEXT,
     status TEXT NOT NULL DEFAULT 'P' CHECK (status IN ('P','O','C')),
+    progress INTEGER NOT NULL DEFAULT 0,
+    accepted_date TEXT, accepted_by TEXT,
     remarks TEXT, legacy_no TEXT, wr_no TEXT, plan_code TEXT, executor TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 
@@ -427,12 +430,15 @@ def _migrate(conn):
                                         "parent_job", "need", "plan_ref", "plan_code", "src_tir", "src_jc",
                                         "cost_center", "materials", "special_equip"]),
                          ("service_requests", ["equipment_name", "location", "wr_no", "plan_code",
-                              "executor"])):
+                              "executor", "accepted_date", "accepted_by"])):
         have = _cols(conn, table)
         if have:
             for c in extra:
                 if c not in have:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {c} TEXT")
+    have = _cols(conn, "service_requests")
+    if have and "progress" not in have:
+        conn.execute("ALTER TABLE service_requests ADD COLUMN progress INTEGER NOT NULL DEFAULT 0")
     have = _cols(conn, "jobs")
     if have and "cat_set" not in have:   # الموجود سابقاً يُعتبر مصنَّفاً
         conn.execute("ALTER TABLE jobs ADD COLUMN cat_set INTEGER DEFAULT 1")
@@ -1101,21 +1107,40 @@ def _validate_daily_contract_hours(conn, job_no, work_date, new_cont_hours,
 
 
 def get_daily_labor_capacity(report_date, dept):
-    """ملخص طاقة الفنيين اليومية والساعات العادية المسجلة للقسم."""
+    """Available and consumed daily hours for technicians, contractors and supervisors."""
     day = _iso(report_date)
     manpower = query(
-        "SELECT technicians FROM manpower_daily WHERE report_date=? AND dept=?",
+        "SELECT technicians, contract, supervisors FROM manpower_daily WHERE report_date=? AND dept=?",
         (day, dept))
-    technicians = int(manpower[0]["technicians"] or 0) if manpower else 0
+    mp = manpower[0] if manpower else {}
+    technicians = int(mp.get("technicians") or 0)
+    contractors = int(mp.get("contract") or 0)
+    supervisors = int(mp.get("supervisors") or 0)
     used = query(
-        """SELECT COALESCE(SUM(l.tech_hours), 0) AS used
+        """SELECT COALESCE(SUM(l.tech_hours), 0) AS tech_used,
+                  COALESCE(SUM(l.cont_hours), 0) AS contractor_used,
+                  COALESCE(SUM(l.spv_hours), 0) AS supervisor_used
            FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
            WHERE j.exec_dept=? AND l.work_date=?""", (dept, day))
-    recorded = float(used[0]["used"] or 0) if used else 0.0
-    capacity = technicians * _shift_hours_per_day()
-    return {"has_manpower": bool(manpower), "technicians": technicians,
-            "capacity": capacity, "used": recorded,
-            "remaining": capacity - recorded}
+    totals = used[0] if used else {}
+    shift = _shift_hours_per_day()
+    tech_capacity = technicians * shift
+    contractor_capacity = contractors * shift
+    supervisor_capacity = supervisors * shift
+    tech_used = float(totals.get("tech_used") or 0)
+    contractor_used = float(totals.get("contractor_used") or 0)
+    supervisor_used = float(totals.get("supervisor_used") or 0)
+    return {
+        "has_manpower": bool(manpower), "shift_hours": shift,
+        "technicians": technicians, "capacity": tech_capacity,
+        "used": tech_used, "remaining": tech_capacity - tech_used,
+        "contractors": contractors, "contractor_capacity": contractor_capacity,
+        "contractor_used": contractor_used,
+        "contractor_remaining": contractor_capacity - contractor_used,
+        "supervisors": supervisors, "supervisor_capacity": supervisor_capacity,
+        "supervisor_used": supervisor_used,
+        "supervisor_remaining": supervisor_capacity - supervisor_used
+    }
 
 
 def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
@@ -1267,18 +1292,60 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
     return no
 
 
-def set_sr_status(doc_no, status, remarks=None, actor=None):
+def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
     if status not in STATUS:
         raise ValueError("Invalid status")
     with tx() as conn:
-        sr = conn.execute("SELECT status FROM service_requests WHERE doc_no=?", (doc_no,)).fetchone()
+        sr = conn.execute("SELECT status, progress, accepted_date FROM service_requests WHERE doc_no=?",
+                          (doc_no,)).fetchone()
         if not sr:
             raise ValueError("Service Request does not exist")
+        if sr["accepted_date"]:
+            raise ValueError("Service Request has been accepted and finally closed")
         if sr["status"] == "C":
-            raise ValueError("Service Request is complete and closed; it cannot be modified")
-        conn.execute("UPDATE service_requests SET status=?, remarks=COALESCE(?,remarks)"
-                     " WHERE doc_no=?", (status, remarks, doc_no))
-        log_event(conn, doc_no, "SR_STATUS", actor or "PLN", STATUS[status])
+            raise ValueError("Service Request is complete and awaiting requester acceptance")
+        if status == "C":
+            new_progress = 100
+        elif progress is None:
+            new_progress = int(sr["progress"] or 0)
+        else:
+            new_progress = int(progress)
+            if not 0 <= new_progress <= 99:
+                raise ValueError("Progress must be between 0 and 99 until the service is completed")
+        conn.execute("UPDATE service_requests SET status=?, progress=?, remarks=COALESCE(?,remarks)"
+                     " WHERE doc_no=?", (status, new_progress, remarks, doc_no))
+        if status != sr["status"]:
+            log_event(conn, doc_no, "SR_COMPLETED" if status == "C" else "SR_STATUS",
+                      actor or "PLN", STATUS[status])
+        elif new_progress != int(sr["progress"] or 0):
+            log_event(conn, doc_no, "SR_PROGRESS", actor or "PLN", f"{new_progress}%")
+
+
+
+def accept_sr(doc_no, actor=None, accept=True, note=None):
+    """Requester accepts a completed Service Request or returns it with a mandatory reason."""
+    with tx() as conn:
+        sr = conn.execute(
+            "SELECT status, progress, accepted_date FROM service_requests WHERE doc_no=?",
+            (doc_no,)).fetchone()
+        if not sr:
+            raise ValueError("Service Request does not exist")
+        if sr["accepted_date"]:
+            raise ValueError("Service Request is already accepted and finally closed")
+        if sr["status"] != "C":
+            raise ValueError("Service Request is not yet complete")
+        who = actor or "REQUESTER"
+        if accept:
+            conn.execute("UPDATE service_requests SET accepted_date=?, accepted_by=? WHERE doc_no=?",
+                         (_today(), who, doc_no))
+            log_event(conn, doc_no, "SR_ACCEPTED", who, note)
+        else:
+            reason = (note or "").strip()
+            if not reason:
+                raise ValueError("Enter a reason for returning the Service Request")
+            conn.execute("UPDATE service_requests SET status='O', progress=MIN(COALESCE(progress,0),90),"
+                         " accepted_date=NULL, accepted_by=NULL WHERE doc_no=?", (doc_no,))
+            log_event(conn, doc_no, "SR_RETURNED", who, reason)
 
 
 def set_sr_daily_hours(sr_no, work_date, workers=0, hours=0, note=None):
@@ -1598,7 +1665,9 @@ def wr_stage(w, job=None, open_sr=0, sr=None):
 
 def _sr_step(sr):
     if sr["status"] == "C":
-        return 6, f"Service completed ({sr['doc_no']})"
+        if not sr.get("accepted_date"):
+            return 5, f"Service completed — awaiting requester acceptance ({sr['doc_no']})"
+        return 6, f"Service accepted ({sr['doc_no']})"
     if sr["status"] == "O":
         return 4, f"Service in progress ({sr['doc_no']})"
     return 3, f"Service Request awaiting execution ({sr['doc_no']})"
@@ -1647,19 +1716,21 @@ def my_items(dept, only=None):
             if len(cands) > 1:
                 label += f" — (+{len(cands) - 1} additional document(s))"
             parts = [100 if j["status"] == "C" else (j["progress"] or 0) for j in jobs] + \
-                    [{"C": 100, "O": 50}.get(s_["status"], 0) for s_ in srs]
+                    [100 if s_["status"] == "C" else (s_.get("progress") or 0) for s_ in srs]
             progress = round(sum(parts) / len(parts))
             awaiting = [j["doc_no"] for j in jobs if job_stage(j)[0] == 5]
+            awaiting_sr = [s_["doc_no"] for s_ in srs if _sr_step(s_)[0] == 5]
             docs = [j["doc_no"] for j in jobs] + [s_["doc_no"] for s_ in srs]
         else:
             step, label = wr_stage(w)
-            progress, awaiting, docs = 0, [], []
+            progress, awaiting, awaiting_sr, docs = 0, [], [], []
         out.append({"kind": "WR", "doc_no": w["doc_no"], "doc_date": w["doc_date"],
                     "tag_no": w["tag_no"], "equipment_name": w["equipment_name"],
                     "location": w["location"], "description": w["description"],
                     "exec_dept": w["exec_dept"], "job_no": ", ".join(docs) or None,
                     "step": step, "stage": label, "progress": progress,
-                    "awaiting": awaiting, "parent_job": w["parent_job"],
+                    "awaiting": awaiting, "awaiting_sr": awaiting_sr,
+                    "parent_job": w["parent_job"],
                     "need": w["need"], "plan_code": w["plan_code"]})
     if only:
         return out
@@ -1671,7 +1742,8 @@ def my_items(dept, only=None):
                     "location": j["location"], "description": j["description"],
                     "exec_dept": j["exec_dept"], "job_no": j["doc_no"],
                     "step": step, "stage": label, "progress": j["progress"] or 0,
-                    "awaiting": [j["doc_no"]] if step == 5 else [], "parent_job": None,
+                    "awaiting": [j["doc_no"]] if step == 5 else [], "awaiting_sr": [],
+                    "parent_job": None,
                     "need": None, "plan_code": None})
     out.sort(key=lambda r: (r["doc_date"], r["doc_no"]), reverse=True)
     return out
@@ -1685,7 +1757,11 @@ def awaiting_count(dept):
         "  ON w.doc_no=j.wr_no WHERE w.requesting_dept=? AND w.status IN ('CONVERTED','SERVICE')"
         "  AND j.status='C' AND j.accepted_date IS NULL AND j.auto_closed_at IS NULL)"
         " + (SELECT COUNT(*) FROM jobs WHERE doc_type='JC' AND requesting_dept=?"
-        "  AND status='C' AND accepted_date IS NULL AND auto_closed_at IS NULL) AS n", (dept, dept))[0]["n"]
+        "  AND status='C' AND accepted_date IS NULL AND auto_closed_at IS NULL)"
+        " + (SELECT COUNT(*) FROM service_requests s WHERE s.status='C' AND s.accepted_date IS NULL"
+        "  AND (s.requesting_dept=? OR s.wr_no IN"
+        "   (SELECT doc_no FROM work_requests WHERE requesting_dept=?))) AS n",
+        (dept, dept, dept, dept))[0]["n"]
 
 
 def new_wo_count(dept):
