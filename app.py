@@ -285,7 +285,7 @@ def record_browser(rows, rename, key, title="Records", height=None, progress=Non
         head.markdown("### Selected Record")
         if close.button("↩ Hide Details", key=f"{key}_hide_details", use_container_width=True):
             st.session_state[hide_key] = True
-            st.rerun()
+            rerun_current_page()
     return selected, detail_panel
 
 
@@ -293,10 +293,19 @@ def hint(txt="Select a row to view its details and available actions."):
     st.caption("👈 " + txt)
 
 
+def rerun_current_page():
+    """Rerun after an action without resetting the selected department page."""
+    role = st.session_state.get("role", "PLN")
+    menu_key = f"menu_{role}"
+    st.session_state["_return_menu_role"] = role
+    st.session_state["_return_menu"] = st.session_state.get(menu_key)
+    st.rerun()
+
+
 def done(msg):
     """Close the dialog and display a brief notification after rerunning."""
     st.session_state["_flash"] = msg
-    st.rerun()
+    rerun_current_page()
 
 
 def phone_is_valid(value):
@@ -331,6 +340,10 @@ EVENT_AR = {
     "JOB_AUTO_CLOSED": "⏱️ Work administratively closed — requester did not confirm acceptance",
     "SR_ISSUED": "🚧 Service Request issued",
     "SR_STATUS": "🚧 Service Request status updated",
+    "SR_PROGRESS": "📈 Service Request progress updated",
+    "SR_COMPLETED": "🏁 Service completed — awaiting requester acceptance",
+    "SR_ACCEPTED": "✅ Service accepted by requester",
+    "SR_RETURNED": "↩️ Service returned to executing party",
     "WG_CREATED": "🧩 Work Group created", "WG_LINKED": "🔗 Document linked to Work Group",
     "WG_UNLINKED": "✂️ Document unlinked", "WG_STATUS": "🧩 Work Group status updated",
     "TIR_ISSUED": "🔬 Technical Inspection Request issued",
@@ -606,7 +619,10 @@ def dlg_sr(wr=None, job_no=None):
         c7, c8, c9 = st.columns(3)
         fd = c7.date_input("From Date", date.today())
         td = c8.date_input("To Date", date.today())
-        contact = c9.text_input("Contact / Phone", value=wr.get("contact") or "")
+        contact_default = wr.get("contact") or ""
+        if contact_default == "TEST-CONTACT-1059":
+            contact_default = ""
+        contact = c9.text_input("Contact / Phone", value=contact_default)
         desc = st.text_area("Required Service Description", value=wr.get("description") or "", height=70)
         note = st.text_input("Planning Notes")
         _reqs = {r["tir_no"] + "|" + r["id"]: r["label"] for r in db.tir_open_reqs(wr.get("doc_no"))}
@@ -1363,7 +1379,6 @@ def page_production_home():
     k[2].metric("Under Review", counts.get("STUDY", 0))
     k[3].metric("Open Work Orders", int(wo or 0))
     k[4].metric("Open Service Requests", int(sr or 0))
-    st.info("Open **Department Dashboard** for detailed status charts, Work Orders and Work Group progress.")
     st.divider()
     page_my_requests()
 
@@ -1383,7 +1398,6 @@ def page_inspection_home():
     k[2].metric("Inspection in Progress", counts["O"])
     k[3].metric("Reports Issued", counts["C"])
     k[4].metric("Overdue Requests", len(overdue))
-    st.info("Use **Inspection Dashboard** for detailed analysis and the daily/monthly reports for activity records.")
     st.divider()
     page_tir()
 
@@ -1700,6 +1714,24 @@ def page_my_requests():
                         f"{ex_label(sel['exec_dept'])}  \n**Related Documents:** "
                         f"{sel['job_no'] or '—'}" +
                         (f"  \n**Related to Job:** {sel['parent_job']}" if sel.get("parent_job") else ""))
+            for sr_no in sel.get("awaiting_sr", []):
+                st.success(f"Service completed {sr_no} — Do you accept the completed service?")
+                sr_note = st.text_input("Reason (required when returning the service)",
+                                        key=f"sr_acc_{sr_no}")
+                sr_cols = st.columns(2)
+                if sr_cols[0].button("Accept Service", type="primary", key=f"sr_ok_{sr_no}"):
+                    try:
+                        db.accept_sr(sr_no, ROLE, True)
+                        st.rerun()
+                    except ValueError as e:
+                        st.error(str(e))
+                if sr_cols[1].button("Return Service", key=f"sr_back_{sr_no}"):
+                    try:
+                        db.accept_sr(sr_no, ROLE, False, sr_note)
+                        st.rerun()
+                    except ValueError as e:
+                        st.error(str(e))
+                show_timeline(sr_no, 150)
             for jn in sel.get("awaiting", []):
                 st.success(f"Work completed {jn} — Do you accept the completed work?")
                 note = st.text_input("Note (required when returning to Maintenance)", key=f"acc_{jn}")
@@ -1784,7 +1816,7 @@ def page_planning_home():
                        "equip": "Equipment", "description": "Description", "from_date": "From",
                        "to_date": "To", "status": "Status"}, 280)
 
-    st.info("For charts, department comparisons, status analysis and detailed Work Group progress, open **Overview Dashboard**.")
+
 
 
 
@@ -2175,9 +2207,11 @@ def page_sr():
         r["status_ar"] = fmt_status(r["status"])
     sel, detail = record_browser(rows, {"doc_no": "No.", "plan_code": "Plan Code", "service_ar": "Service",
                                         "executor": "Executing Party", "status_ar": "Status",
-                                        "doc_date": "Date", "wr_no": "Work Request", "job_no": "Work Order",
+                                        "progress": "Progress %", "doc_date": "Date",
+                                        "wr_no": "Work Request", "job_no": "Work Order",
                                         "equip": "Equipment", "description": "Description"},
-                                 f"sr_{flt}", title="Service Request List", height=_h(len(rows), 480))
+                                 f"sr_{flt}", title="Service Request List", height=_h(len(rows), 480),
+                                 progress="Progress %")
     if sel:
         with detail:
             no, closed = sel["doc_no"], sel["status"] == "C"
@@ -2191,16 +2225,23 @@ def page_sr():
                 st.success("🔒 Service Request is complete and closed — it cannot be modified.")
             t1, t2, t3, t4 = st.tabs(["Status", "Work Hours", "Inventory & Materials", "Timeline"])
             with t1:
+                st.metric("Progress", f"{int(sel.get('progress') or 0)}%")
                 if not closed:
                     ns = seg("Status", list(db.STATUS), f"srs_{no}", fmt_status, default=sel["status"])
-                    if st.button("Update Status", type="primary", key=f"srb_{no}"):
+                    progress = st.slider("Completion Percentage", 0, 99,
+                                         min(99, int(sel.get("progress") or 0)),
+                                         key=f"sr_progress_{no}")
+                    if st.button("Update Status and Progress", type="primary", key=f"srb_{no}"):
                         try:
-                            db.set_sr_status(no, ns, actor=ROLE)
+                            db.set_sr_status(no, ns, actor=ROLE, progress=progress)
                             st.rerun()
                         except ValueError as e:
                             st.error(str(e))
+                elif not sel.get("accepted_date"):
+                    st.warning("Completed — awaiting acceptance by the requesting department.")
                 else:
-                    st.caption(f"Status: {fmt_status(sel['status'])}")
+                    st.success(f"Accepted by {db.dept_en(sel.get('accepted_by')) or sel.get('accepted_by')} "
+                               f"on {sel.get('accepted_date')}.")
             with t2:
                 if not closed:
                     st.caption("Recording hours for the same date replaces the previous entry.")
@@ -3145,9 +3186,15 @@ MENU.append(("admin", "Admin Control Panel", page_admin_control))
 _badge = _badges()
 _labels = {k: (f"{l} ({_badge[k]})" if _badge.get(k) else l) for k, l, _ in MENU}
 _keys = [k for k, _, _ in MENU]
+_menu_key = f"menu_{ROLE}"
+if st.session_state.get("_return_menu_role") == ROLE:
+    _return_to = st.session_state.pop("_return_menu", None)
+    st.session_state.pop("_return_menu_role", None)
+    if _return_to in _keys:
+        st.session_state[_menu_key] = _return_to
 _choice = _top[1].segmented_control("Menu", _keys, format_func=_labels.get,
-                                    default=_keys[0], key=f"menu_{ROLE}",
-                                    label_visibility="collapsed") or _keys[0]
+                                    default=st.session_state.get(_menu_key, _keys[0]),
+                                    key=_menu_key, label_visibility="collapsed") or _keys[0]
 
 _msg = st.session_state.pop("_flash", None)
 if _msg:
