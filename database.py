@@ -1314,8 +1314,6 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
                 raise ValueError("Progress must be between 0 and 99 until the service is completed")
         if status == "P" and new_progress > 0:
             raise ValueError("A pending Service Request cannot have a completion percentage above zero")
-        if new_progress > 0 and status == "P":
-            raise ValueError("Set the Service Request to In Progress before recording progress")
         conn.execute("UPDATE service_requests SET status=?, progress=?, remarks=COALESCE(?,remarks)"
                      " WHERE doc_no=?", (status, new_progress, remarks, doc_no))
         if status != sr["status"]:
