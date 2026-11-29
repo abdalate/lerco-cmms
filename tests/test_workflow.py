@@ -141,9 +141,10 @@ def test_service_request_progress_acceptance_and_return(today):
 
 
 def test_daily_report_available_hours_breakdown(today):
+    work_day = today + timedelta(days=100)
     set_approved_headcount("M", 2)
-    db.save_manpower(today, "M", technicians=2, supervisors=1, contract=3)
-    cap = db.get_daily_labor_capacity(today, "M")
+    db.save_manpower(work_day, "M", technicians=2, supervisors=1, contract=3)
+    cap = db.get_daily_labor_capacity(work_day, "M")
     shift = db.get_setting("shift_hours")
     assert cap["capacity"] == 2 * shift
     assert cap["contractor_capacity"] == 3 * shift
