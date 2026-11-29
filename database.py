@@ -1821,7 +1821,7 @@ def planning_overview(today=None):
     today = today or NOW_FN().date()
     new_wr = query("SELECT * FROM work_requests WHERE status IN ('NEW','STUDY')"
                    " ORDER BY doc_date, doc_no")
-    open_sr = query("SELECT * FROM service_requests WHERE status!='C'"
+    open_sr = query("SELECT * FROM service_requests WHERE status!='C' OR accepted_date IS NULL"
                     " ORDER BY doc_date, doc_no")
     sr_by_job = {}
     for r in open_sr:
