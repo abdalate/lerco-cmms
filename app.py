@@ -1231,7 +1231,7 @@ def _job_editable(job):
                               key=f"chk_{no}")
             if chk != bool(job["stock_checked"]):
                 db.set_stock_checked(no, chk, ROLE)
-                st.rerun()
+                rerun_current_page()
         _jc_close_ui(job)
         new = seg("New Status", list(db.STATUS), f"st_{no}", fmt_status, default=job["status"])
         prog = st.slider("Progress %", 0, 100, int(job["progress"] or 0), key=f"pg_{no}")
@@ -1240,7 +1240,7 @@ def _job_editable(job):
             try:
                 db.set_job_status(no, new, prog, rem or None, actor=ROLE)
                 st.session_state["_flash"] = "Updated"
-                st.rerun()
+                rerun_current_page()
             except ValueError as e:
                 st.error(str(e))
     with t2:
@@ -1722,13 +1722,13 @@ def page_my_requests():
                 if sr_cols[0].button("Accept Service", type="primary", key=f"sr_ok_{sr_no}"):
                     try:
                         db.accept_sr(sr_no, ROLE, True)
-                        st.rerun()
+                        rerun_current_page()
                     except ValueError as e:
                         st.error(str(e))
                 if sr_cols[1].button("Return Service", key=f"sr_back_{sr_no}"):
                     try:
                         db.accept_sr(sr_no, ROLE, False, sr_note)
-                        st.rerun()
+                        rerun_current_page()
                     except ValueError as e:
                         st.error(str(e))
                 show_timeline(sr_no, 150)
@@ -1738,11 +1738,11 @@ def page_my_requests():
                 b1, b2 = st.columns(2)
                 if b1.button("✅ Confirm Acceptance", type="primary", key=f"ok_{jn}"):
                     db.accept_job(jn, ROLE, True, note or None)
-                    st.rerun()
+                    rerun_current_page()
                 if b2.button("↩️ Return to Maintenance", key=f"back_{jn}"):
                     try:
                         db.accept_job(jn, ROLE, False, note)
-                        st.rerun()
+                        rerun_current_page()
                     except ValueError as e:
                         st.error(str(e))
             if sel["kind"] == "JC":
@@ -1911,7 +1911,7 @@ def page_wr_review():
             head.markdown("### Request Details & Actions")
             if close.button("↩ Hide Details", key="rev_hide_details", use_container_width=True):
                 st.session_state["_rev_force_list"] = True
-                st.rerun()
+                rerun_current_page()
             w = selected
             st.markdown(f"**Request No.:** {ltr(w['doc_no'])}　·　**Status:** {db.WR_STATUS.get(w['status'], w['status'])}")
             info = db.my_items(w["requesting_dept"], only=w["doc_no"])
@@ -1972,7 +1972,7 @@ def page_wr_review():
                     if w["status"] == "NEW" and b2[0].button("🔎 Start Review", key=f"study_{w['doc_no']}",
                                                                use_container_width=True):
                         db.wr_review(w["doc_no"], "STUDY", ROLE)
-                        st.rerun()
+                        rerun_current_page()
                     if b2[1].button("⛔ Reject Request", key=f"rej_{w['doc_no']}",
                                     use_container_width=True):
                         dlg_reject(w["doc_no"])
@@ -2045,12 +2045,12 @@ def page_maint_home():
                 if job["doc_type"] == "WO" and not job["stock_checked"]:
                     if q[0].button("✅ Inspection and stock check completed", key=f"q_ins_{job['doc_no']}"):
                         db.set_stock_checked(job["doc_no"], True, ROLE)
-                        st.rerun()
+                        rerun_current_page()
                 if job["status"] == "P" and q[1].button("▶️ Start Execution", type="primary",
                                                         key=f"q_start_{job['doc_no']}"):
                     try:
                         db.set_job_status(job["doc_no"], "O", 0, actor=ROLE)
-                        st.rerun()
+                        rerun_current_page()
                     except ValueError as e:
                         st.error(str(e))
                 _jc_close_ui(job)
@@ -2092,7 +2092,7 @@ def page_hours(embedded=False):
                 try:
                     db.save_manpower(d, dept, **vals)
                     st.success("Saved")
-                    st.rerun()
+                    rerun_current_page()
                 except ValueError as e:
                     st.error(str(e))
 
@@ -2183,7 +2183,7 @@ def page_hours(embedded=False):
             st.session_state["hrs_v"] = st.session_state.get("hrs_v", 0) + 1
         if saved and not errors and not warns:
             st.success("Saved")
-            st.rerun()
+            rerun_current_page()
         elif saved and not errors:
             st.success("Saved")
         elif not saved and not errors:
@@ -2234,7 +2234,7 @@ def page_sr():
                     if st.button("Update Status and Progress", type="primary", key=f"srb_{no}"):
                         try:
                             db.set_sr_status(no, ns, actor=ROLE, progress=progress)
-                            st.rerun()
+                            rerun_current_page()
                         except ValueError as e:
                             st.error(str(e))
                 elif not sel.get("accepted_date"):
@@ -2255,7 +2255,7 @@ def page_sr():
                             try:
                                 db.set_sr_daily_hours(no, wd, wk, hr_, note or None)
                                 st.session_state["_flash"] = "Service hours recorded"
-                                st.rerun()
+                                rerun_current_page()
                             except ValueError as e:
                                 st.error(str(e))
                 hrs_rows = db.query("SELECT work_date, workers, hours, note FROM sr_labor_log"
@@ -2278,7 +2278,7 @@ def page_sr():
                             try:
                                 db.add_sr_material(no, stock, desc, unit, q, rt)
                                 st.session_state["_flash"] = "Material added"
-                                st.rerun()
+                                rerun_current_page()
                             except ValueError as e:
                                 st.error(str(e))
                 show_df(db.query("SELECT * FROM sr_materials WHERE sr_no=?", (no,)),
@@ -2361,7 +2361,7 @@ def page_admin_control():
             token = db.admin_login(username, password)
             if token:
                 st.session_state["admin_token"] = token
-                st.rerun()
+                rerun_current_page()
             else:
                 st.error("Invalid administrator username or password.")
         return
@@ -2371,7 +2371,7 @@ def page_admin_control():
     if head[1].button("Sign out", key="admin_signout"):
         db.admin_logout(token)
         st.session_state.pop("admin_token", None)
-        st.rerun()
+        rerun_current_page()
 
     st.subheader("Approved Technician Headcount")
     st.caption("Set the approved technician establishment for each maintenance department. Daily department users cannot change this value.")
@@ -2639,7 +2639,7 @@ def _tir_detail(tir):
         if tir["status"] == "P" and b[1].button("▶️ Start Inspection", key=f"tir_start_{no}",
                                                 use_container_width=True):
             db.set_tir_status(no, "O", actor=ROLE)
-            st.rerun()
+            rerun_current_page()
         if b[2].button("📋 Fill / Submit Report", type="primary", key=f"tir_sub_{no}",
                        use_container_width=True):
             dlg_tir_submit(tir)
