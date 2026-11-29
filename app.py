@@ -2200,7 +2200,8 @@ def page_sr():
     flt = st.segmented_control("View", ["Open", "All"], default="Open", key="sr_flt",
                                label_visibility="collapsed") or "Open"
     rows = with_equip(db.query(
-        "SELECT * FROM service_requests" + (" WHERE status!='C'" if flt == "Open" else "")
+        "SELECT * FROM service_requests" +
+        (" WHERE status!='C' OR accepted_date IS NULL" if flt == "Open" else "")
         + " ORDER BY doc_date DESC, doc_no DESC"))
     for r in rows:
         r["service_ar"] = db.SERVICE_TYPES.get(r["service_type"], r["service_type"])
