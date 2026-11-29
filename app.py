@@ -2221,8 +2221,10 @@ def page_sr():
                         f"**Equipment:** {sel['equip'] or '—'}")
             st.info(sel["description"])
             st.caption(f"From {ltr(sel['from_date'] or '—')} to {ltr(sel['to_date'] or '—')}")
-            if closed:
-                st.success("🔒 Service Request is complete and closed — it cannot be modified.")
+            if closed and not sel.get("accepted_date"):
+                st.warning("Service completed — awaiting acceptance by the requesting department.")
+            elif closed:
+                st.success("Service accepted by the requesting department — finally closed.")
             t1, t2, t3, t4 = st.tabs(["Status", "Work Hours", "Inventory & Materials", "Timeline"])
             with t1:
                 st.metric("Progress", f"{int(sel.get('progress') or 0)}%")
