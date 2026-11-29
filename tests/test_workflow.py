@@ -97,3 +97,54 @@ def test_settings_roundtrip():
     db.set_setting("shift_hours", 6, "PLN")
     assert db.get_setting("shift_hours") == 6
     db.set_setting("shift_hours", old, "PLN")
+
+
+
+def test_service_request_progress_acceptance_and_return(today):
+    wr = db.create_wr(today, "REF", "M", "Thermal insulation", tag_no="V-205", actor="REF")
+    sr = db.create_sr(today, "INSUL", "Apply thermal insulation", "REF",
+                      wr_no=wr, actor="PLN", executor="Insulation Contractor",
+                      tag_no="V-205")
+    assert db.query("SELECT service_type FROM service_requests WHERE doc_no=?", (sr,))[0]["service_type"] == "INSUL"
+
+    db.set_sr_status(sr, "O", actor="PLN", progress=45)
+    row = db.query("SELECT status, progress FROM service_requests WHERE doc_no=?", (sr,))[0]
+    assert row["status"] == "O" and row["progress"] == 45
+    assert "SR_PROGRESS" in [e["event"] for e in db.timeline(sr)]
+
+    with pytest.raises(ValueError):
+        db.set_sr_status(sr, "P", actor="PLN", progress=45)
+
+    db.set_sr_status(sr, "C", actor="PLN")
+    row = db.query("SELECT status, progress, accepted_date FROM service_requests WHERE doc_no=?", (sr,))[0]
+    assert row["status"] == "C" and row["progress"] == 100 and row["accepted_date"] is None
+    requester_item = next(x for x in db.my_items("REF") if x["doc_no"] == wr)
+    assert sr in requester_item["awaiting_sr"]
+
+    with pytest.raises(ValueError):
+        db.accept_sr(sr, "OM", True)
+    with pytest.raises(ValueError):
+        db.accept_sr(sr, "REF", False, "")
+
+    db.accept_sr(sr, "REF", False, "Insulation thickness is incomplete")
+    row = db.query("SELECT status, progress, accepted_date FROM service_requests WHERE doc_no=?", (sr,))[0]
+    assert row["status"] == "O" and row["progress"] == 90 and row["accepted_date"] is None
+    returned = [e for e in db.timeline(sr) if e["event"] == "SR_RETURNED"]
+    assert returned and returned[-1]["note"] == "Insulation thickness is incomplete"
+
+    db.set_sr_status(sr, "C", actor="PLN")
+    db.accept_sr(sr, "REF", True)
+    row = db.query("SELECT accepted_date, accepted_by FROM service_requests WHERE doc_no=?", (sr,))[0]
+    assert row["accepted_date"] and row["accepted_by"] == "REF"
+    with pytest.raises(ValueError):
+        db.set_sr_status(sr, "O", actor="PLN")
+
+
+def test_daily_report_available_hours_breakdown(today):
+    set_approved_headcount("M", 2)
+    db.save_manpower(today, "M", technicians=2, supervisors=1, contract=3)
+    cap = db.get_daily_labor_capacity(today, "M")
+    shift = db.get_setting("shift_hours")
+    assert cap["capacity"] == 2 * shift
+    assert cap["contractor_capacity"] == 3 * shift
+    assert cap["supervisor_capacity"] == 1 * shift
