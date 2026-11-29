@@ -423,6 +423,7 @@ def _migrate(conn):
                  ("op_dept", "TEXT")):
         if have and c not in have:
             conn.execute(f"ALTER TABLE equipment ADD COLUMN {c} {t}")
+    legacy_sr_acceptance = False
     for table, extra in (("jobs", ["equipment_name", "accepted_date", "accepted_by", "auto_closed_at", "completed_at", "group_no",
                                    "plan_code", "close_reason", "close_note"]),
                          ("work_requests", ["equipment_name", "location", "submitted_at",
@@ -432,6 +433,8 @@ def _migrate(conn):
                          ("service_requests", ["equipment_name", "location", "wr_no", "plan_code",
                               "executor", "accepted_date", "accepted_by"])):
         have = _cols(conn, table)
+        if table == "service_requests" and have and "accepted_date" not in have:
+            legacy_sr_acceptance = True
         if have:
             for c in extra:
                 if c not in have:
@@ -439,6 +442,10 @@ def _migrate(conn):
     have = _cols(conn, "service_requests")
     if have and "progress" not in have:
         conn.execute("ALTER TABLE service_requests ADD COLUMN progress INTEGER NOT NULL DEFAULT 0")
+        conn.execute("UPDATE service_requests SET progress=100 WHERE status='C'")
+    if legacy_sr_acceptance:
+        conn.execute("UPDATE service_requests SET accepted_date=COALESCE(accepted_date,doc_date),"
+                     " accepted_by=COALESCE(accepted_by,'LEGACY') WHERE status='C'")
     have = _cols(conn, "jobs")
     if have and "cat_set" not in have:   # الموجود سابقاً يُعتبر مصنَّفاً
         conn.execute("ALTER TABLE jobs ADD COLUMN cat_set INTEGER DEFAULT 1")
