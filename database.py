@@ -937,13 +937,13 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
             " updated_at=datetime('now') WHERE doc_no=?",
             (new_status, start, end, completed_at, prog, remarks, reopen, reopen, doc_no))
         who = actor or job["exec_dept"]
-        if new_status != old:
-            if new_status == "C":
-                log_event(conn, doc_no, "JOB_COMPLETED", who, remarks)
-            elif old == "P" and new_status == "O":
+        if new_status == "C" and old != "C":
+            log_event(conn, doc_no, "JOB_COMPLETED", who, reason or None)
+        elif new_status == "P" and (old != "P" or reason):
+            log_event(conn, doc_no, "JOB_PENDING", who, reason)
+        elif new_status == "O" and old != "O":
+            if old == "P":
                 log_event(conn, doc_no, "JOB_STARTED", who, f"{prog}%")
-            elif new_status == "P":
-                log_event(conn, doc_no, "JOB_PENDING", who, reason)
             else:
                 log_event(conn, doc_no, "JOB_REOPENED", who, reason or None)
         if prog != (job["progress"] or 0):
@@ -1364,13 +1364,14 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
             raise ValueError("A pending Service Request cannot have a completion percentage above zero")
         conn.execute("UPDATE service_requests SET status=?, progress=?, remarks=COALESCE(?,remarks)"
                      " WHERE doc_no=?", (status, new_progress, remarks, doc_no))
-        if status != sr["status"]:
-            event_note = STATUS[status]
-            if reason:
-                event_note = f"{event_note} — {reason}"
-            log_event(conn, doc_no, "SR_COMPLETED" if status == "C" else
-                      ("SR_PENDING" if status == "P" else "SR_STATUS"),
-                      actor or "PLN", event_note)
+        if status == "C" and sr["status"] != "C":
+            event_note = STATUS[status] + (f" — {reason}" if reason else "")
+            log_event(conn, doc_no, "SR_COMPLETED", actor or "PLN", event_note)
+        elif status == "P" and (sr["status"] != "P" or reason):
+            event_note = STATUS[status] + (f" — {reason}" if reason else "")
+            log_event(conn, doc_no, "SR_PENDING", actor or "PLN", event_note)
+        elif status != sr["status"]:
+            log_event(conn, doc_no, "SR_STATUS", actor or "PLN", STATUS[status])
         if new_progress != int(sr["progress"] or 0) and status != "C":
             log_event(conn, doc_no, "SR_PROGRESS", actor or "PLN", f"{new_progress}%")
 
