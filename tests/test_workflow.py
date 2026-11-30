@@ -168,7 +168,7 @@ def test_job_card_rejects_spare_parts(today):
 
 def test_job_card_rejects_service_request_link(today):
     jc = db.create_job("JC", today, "M", "Minor repair", tag_no="JC-TEST-01", requesting_dept="REF", actor="REF")
-    wr = db.create_wr(today, "REF", "M", "Additional service", actor="REF")
+    wr = db.create_wr(today, "REF", "M", "Additional service", tag_no="JC-TEST-01", actor="REF")
     with pytest.raises(ValueError, match="Service Request cannot be linked to a Job Card"):
         db.create_sr(today, "SCAFFOLD", "Scaffolding", "REF", job_no=jc,
                      wr_no=wr, actor="PLN", executor="Vendor A")
@@ -208,6 +208,6 @@ def test_job_card_rejects_contractor_hours(today):
 def test_work_order_progress_must_be_between_zero_and_one_hundred(today):
     wr = db.create_wr(today, "REF", "M", "Progress bounds", tag_no="WO-TEST-01", actor="REF")
     wo = db.create_job("WO", today, "M", "Progress bounds", wr_no=wr,
-                       actor="PLN", requesting_dept="REF")
+                       actor="PLN", requesting_dept="REF", tag_no="WO-TEST-01")
     with pytest.raises(ValueError, match="Progress must be between 0 and 100"):
         db.set_job_status(wo, "P", 120, actor="M")
