@@ -24,7 +24,8 @@ def test_stages_and_requirements(today):
         db.tir_study(t, [{"id": "R1", "kind": "OTHER", "detail": "x"}], "INSP")
     db.set_sr_status(sr, "C", remarks="Service completed; no separate labor hours were required", actor="PLN")
     db.set_stock_checked(wo, True, "M")
-    db.set_job_status(wo, "C", 100, actor="M")
+    db.set_job_status(wo, "C", 100,
+                      remarks="Work completed; no separate labor hours were recorded", actor="M")
     assert db.get_tir(t)["stage"] == "READY"
 
 
