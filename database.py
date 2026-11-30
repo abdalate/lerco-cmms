@@ -893,6 +893,8 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
                    actor=None):
     if new_status not in STATUS:
         raise ValueError("Invalid status")
+    if progress is not None and not 0 <= int(progress) <= 100:
+        raise ValueError("Progress must be between 0 and 100")
     on_date = _iso(on_date or date.today())
     with tx() as conn:
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
@@ -1167,6 +1169,8 @@ def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
             raise ValueError("Work Order is finally closed; hours cannot be recorded")
         if job["doc_type"] == "JC" and _iso(work_date) != job["doc_date"]:
             raise ValueError("A Job Card is valid for its issue date only. Raise a Work Request if execution must continue on another day.")
+        if job["doc_type"] == "JC" and float(cont_hours or 0) > 0:
+            raise ValueError("Contractor hours cannot be recorded against a Job Card. Raise a Work Request for a Work Order and Service Request.")
         _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
         _validate_daily_contract_hours(conn, job_no, work_date, cont_hours, replacing=True)
         # The legacy database has a non-unique index on (job_no, work_date),
