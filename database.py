@@ -272,6 +272,17 @@ CREATE TABLE IF NOT EXISTS executors(
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 
+-- Shared reference data maintained by departments and reviewed by administrators.
+CREATE TABLE IF NOT EXISTS master_data(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    category TEXT NOT NULL CHECK(category IN ('LOCATION','EQUIPMENT_NAME','TAG','EXECUTOR')),
+    value TEXT NOT NULL COLLATE NOCASE,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT, created_dept TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_by TEXT, updated_dept TEXT, updated_at TEXT,
+    UNIQUE(category,value));
+CREATE INDEX IF NOT EXISTS ix_master_data_category ON master_data(category,active,value);
+
 -- سجل زمني لكل إجراء على أي مستند (يظهر للجهة الطالبة)
 CREATE TABLE IF NOT EXISTS events(
     id INTEGER PRIMARY KEY AUTOINCREMENT, doc_no TEXT NOT NULL, ts TEXT NOT NULL,
@@ -1265,6 +1276,99 @@ def _executor_name(conn, name):
         return row["name"]
     conn.execute("INSERT INTO executors(name) VALUES(?)", (name,))
     return name
+
+
+
+def _master_clean(value):
+    value = " ".join((value or "").split())
+    if not value:
+        raise ValueError("Master data value is required")
+    if len(value) > 120:
+        raise ValueError("Master data value is too long (maximum 120 characters)")
+    return value
+
+
+def list_master_data(category=None, include_inactive=False):
+    allowed = {"LOCATION", "EQUIPMENT_NAME", "TAG", "EXECUTOR"}
+    if category is not None and category not in allowed:
+        raise ValueError("Invalid master data category")
+    sql = "SELECT * FROM master_data WHERE 1=1"
+    args = []
+    if category:
+        sql += " AND category=?"
+        args.append(category)
+    if not include_inactive:
+        sql += " AND active=1"
+    sql += " ORDER BY category,value COLLATE NOCASE"
+    return query(sql, tuple(args))
+
+
+def add_master_data(category, value, actor, dept):
+    allowed = {"LOCATION", "EQUIPMENT_NAME", "TAG", "EXECUTOR"}
+    if category not in allowed:
+        raise ValueError("Invalid master data category")
+    value = _master_clean(value)
+    if dept not in dept_codes():
+        raise ValueError("A valid department is required")
+    actor = (actor or "").strip()
+    if not actor:
+        raise ValueError("Authenticated username is required")
+    with tx() as conn:
+        row = conn.execute("SELECT id,active FROM master_data WHERE category=? AND value=?",
+                           (category, value)).fetchone()
+        if row:
+            if row["active"]:
+                raise ValueError("This value already exists in the shared list")
+            raise ValueError("This value is inactive; ask an administrator to reactivate it")
+        cur = conn.execute(
+            "INSERT INTO master_data(category,value,created_by,created_dept) VALUES(?,?,?,?)",
+            (category, value, actor, dept))
+        conn.execute(
+            "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) VALUES(?,?,?,?,?)",
+            (actor, "MASTER_DATA_ADDED", dept, None, f"{category}:{value}"))
+        return cur.lastrowid
+
+
+def admin_update_master_data(admin_token, record_id, value):
+    value = _master_clean(value)
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        row = conn.execute("SELECT category,value FROM master_data WHERE id=?", (int(record_id),)).fetchone()
+        if not row:
+            raise ValueError("Master data record does not exist")
+        duplicate = conn.execute(
+            "SELECT 1 FROM master_data WHERE category=? AND value=? AND id<>?",
+            (row["category"], value, int(record_id))).fetchone()
+        if duplicate:
+            raise ValueError("Another record with this value already exists in the same category")
+        if row["value"] != value:
+            conn.execute("UPDATE master_data SET value=?,updated_by=?,updated_dept='ADMIN',updated_at=? WHERE id=?",
+                         (value, admin["username"], NOW_FN().strftime("%Y-%m-%d %H:%M:%S"), int(record_id)))
+            conn.execute(
+                "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) VALUES(?,?,?,?,?)",
+                (admin["username"], "MASTER_DATA_CORRECTED", "ADMIN",
+                 f"{row['category']}:{row['value']}", f"{row['category']}:{value}"))
+
+
+def admin_set_master_data_active(admin_token, record_id, active):
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        row = conn.execute("SELECT category,value,active FROM master_data WHERE id=?", (int(record_id),)).fetchone()
+        if not row:
+            raise ValueError("Master data record does not exist")
+        active = 1 if active else 0
+        if int(row["active"]) != active:
+            conn.execute("UPDATE master_data SET active=?,updated_by=?,updated_dept='ADMIN',updated_at=? WHERE id=?",
+                         (active, admin["username"], NOW_FN().strftime("%Y-%m-%d %H:%M:%S"), int(record_id)))
+            conn.execute(
+                "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) VALUES(?,?,?,?,?)",
+                (admin["username"], "MASTER_DATA_STATUS_CHANGED", "ADMIN",
+                 f"{row['category']}:{row['value']}:{row['active']}",
+                 f"{row['category']}:{row['value']}:{active}"))
 
 
 def list_executors():
