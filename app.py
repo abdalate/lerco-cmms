@@ -160,11 +160,6 @@ def _render_master_data_admin(admin_token):
               "TAG": "Tag Numbers", "EXECUTOR": "Companies / Contractors"}
     category = st.selectbox("Data Category", list(labels), format_func=labels.get,
                             key="admin_master_category")
-    with st.form("admin_master_add_form", clear_on_submit=True):
-        value = st.text_input("Add shared value")
-        submitted = st.form_submit_button("Add Master Data")
-    if submitted:
-        st.error("New master data is added by an authenticated department during its workflow.")
     rows = db.list_master_data(category, include_inactive=True)
     if not rows:
         st.info("No records in this category yet.")
