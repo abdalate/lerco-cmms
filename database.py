@@ -1200,6 +1200,8 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
             raise ValueError("Work Order is finally closed; its hours cannot be modified")
         if job["doc_type"] == "JC" and _iso(work_date) != job["doc_date"]:
             raise ValueError("A Job Card is valid for its issue date only. Raise a Work Request if execution must continue on another day.")
+        if job["doc_type"] == "JC" and float(cont_hours or 0) > 0:
+            raise ValueError("Contractor hours cannot be recorded against a Job Card. Raise a Work Request for a Work Order and Service Request.")
         _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
         conn.execute("DELETE FROM labor_log WHERE job_no=? AND work_date=?",
                      (job_no, _iso(work_date)))
