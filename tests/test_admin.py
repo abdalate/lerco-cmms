@@ -112,3 +112,18 @@ def test_master_data_requires_department_identity():
         db.add_master_data("TAG", "P-1001", "", "REF")
     with pytest.raises(ValueError):
         db.add_master_data("INVALID", "anything", "user", "REF")
+
+
+def test_legacy_equipment_and_executor_values_are_backfilled_to_shared_catalog():
+    with db.tx() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO equipment(tag_no,name,location) VALUES(?,?,?)",
+            ("MIG-TEST-9001", "Legacy Pump", "Old Tank Farm"))
+        conn.execute("INSERT OR IGNORE INTO executors(name) VALUES(?)",
+                     ("Legacy Workshop 9001",))
+    db.init_db()
+    values = {(r["category"], r["value"]) for r in db.list_master_data()}
+    assert ("TAG", "MIG-TEST-9001") in values
+    assert ("EQUIPMENT_NAME", "Legacy Pump") in values
+    assert ("LOCATION", "Old Tank Farm") in values
+    assert ("EXECUTOR", "Legacy Workshop 9001") in values
