@@ -8,7 +8,7 @@ import database as db
 
 APP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py")
 
-PAGES = {"PLN": ["home", "review", "sr", "track", "groups", "pm", "tir", "daily", "monthly", "dash", "master"],
+PAGES = {"PLN": ["home", "review", "sr", "track", "groups", "pm", "tir", "daily", "monthly", "dash", "settings"],
          "REF": ["my", "pm", "monthly"], "OM": ["my", "pm", "monthly"],
          "M": ["home", "track", "my", "pm", "daily", "monthly"], "E": ["home", "monthly"],
          "I": ["home", "monthly"], "INSP": ["tir", "monthly"]}
