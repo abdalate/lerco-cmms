@@ -262,6 +262,7 @@ if not _dept_user:
     if _admin_token:
         st.success("Administrator session is active.")
         _render_department_user_admin(_admin_token)
+        _render_master_data_admin(_admin_token)
         _render_admin_operations(_admin_token)
         if st.button("Administrator Sign Out", key="admin_login_screen_signout"):
             db.admin_logout(_admin_token)
