@@ -115,7 +115,7 @@ def test_service_request_progress_acceptance_and_return(today):
     with pytest.raises(ValueError):
         db.set_sr_status(sr, "P", actor="PLN", progress=45)
 
-    db.set_sr_status(sr, "C", actor="PLN")
+    db.set_sr_status(sr, "C", remarks="Service completed; no separate labor hours were required", actor="PLN")
     row = db.query("SELECT status, progress, accepted_date FROM service_requests WHERE doc_no=?", (sr,))[0]
     assert row["status"] == "C" and row["progress"] == 100 and row["accepted_date"] is None
     requester_item = next(x for x in db.my_items("REF") if x["doc_no"] == wr)
@@ -132,7 +132,7 @@ def test_service_request_progress_acceptance_and_return(today):
     returned = [e for e in db.timeline(sr) if e["event"] == "SR_RETURNED"]
     assert returned and returned[-1]["note"] == "Insulation thickness is incomplete"
 
-    db.set_sr_status(sr, "C", actor="PLN")
+    db.set_sr_status(sr, "C", remarks="Service completed; no separate labor hours were required", actor="PLN")
     db.accept_sr(sr, "REF", True)
     row = db.query("SELECT accepted_date, accepted_by FROM service_requests WHERE doc_no=?", (sr,))[0]
     assert row["accepted_date"] and row["accepted_by"] == "REF"
@@ -241,7 +241,7 @@ def test_service_request_requires_reason_when_pending_or_completed_without_hours
     pending_events = [e for e in db.timeline(sr) if e["event"] == "SR_PENDING"]
     assert pending_events and "Worksite not yet released" in pending_events[-1]["note"]
     with pytest.raises(ValueError, match="completing a Service Request without recorded work hours"):
-        db.set_sr_status(sr, "C", actor="PLN")
+        db.set_sr_status(sr, "C", remarks="Service completed; no separate labor hours were required", actor="PLN")
     db.set_sr_status(sr, "C", remarks="Service cancelled by requester; no work performed", actor="PLN")
     row = db.query("SELECT status, progress, remarks FROM service_requests WHERE doc_no=?", (sr,))[0]
     assert row["status"] == "C" and row["progress"] == 100
