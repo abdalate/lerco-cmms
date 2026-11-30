@@ -599,7 +599,7 @@ EVENT_AR = {
     "SR_PROGRESS": "📈 Service Request progress updated",
     "SR_COMPLETED": "🏁 Service completed — awaiting requester acceptance",
     "SR_ACCEPTED": "✅ Service accepted by requester",
-    "SR_RETURNED": "↩️ Service returned to executing party",
+    "SR_RETURNED": "↩️ Service returned to executing company / contractor",
     "WG_CREATED": "🧩 Work Group created", "WG_LINKED": "🔗 Document linked to Work Group",
     "WG_UNLINKED": "✂️ Document unlinked", "WG_STATUS": "🧩 Work Group status updated",
     "TIR_ISSUED": "🔬 Technical Inspection Request issued",
@@ -845,8 +845,8 @@ def dlg_sr(wr=None, job_no=None):
                 + (f" — Plan Notes (company): {pinfo['notes']}" if pinfo["notes"] else ""))
     jobs = [j["doc_no"] for j in db.query(
         "SELECT doc_no FROM jobs WHERE doc_type='WO' AND status!='C' ORDER BY doc_no")]
-    # Executing Party: من قائمة الجهات السابقة المحفوظة , وإلا تُكتب جهة جديدة فتُضاف في آخر القائمة
-    ex_sel = _master_select("EXECUTOR", "Executing Party *", None,
+    # Executing Company / Contractor: choose an existing company or enter a new one
+    ex_sel = _master_select("EXECUTOR", "Executing Company / Contractor *", None,
                             f"sr_exec_{wr.get('doc_no', '')}")
     with st.form(f"sr_form_{wr.get('doc_no', '')}_{job_no or ''}", border=False):
         c1, c2, c3 = st.columns(3)
@@ -884,7 +884,7 @@ def dlg_sr(wr=None, job_no=None):
                     st.error("Contact / Phone must contain digits only.")
                     return
                 if not ex_sel:
-                    st.error("Executing Party is required.")
+                    st.error("Executing Company / Contractor is required.")
                     return
                 _register_equipment_master_values(tag, ename, eloc)
                 db.add_master_data("EXECUTOR", ex_sel, _dept_user["username"], ROLE) if not any(
