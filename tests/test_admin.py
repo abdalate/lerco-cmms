@@ -49,3 +49,30 @@ def test_expired_admin_session_is_rejected():
     assert not db.admin_session_valid(token)
     with pytest.raises(PermissionError):
         db.set_department_approved("E", 5, token)
+
+
+def test_department_user_authentication_is_bound_to_one_department():
+    try:
+        db.create_admin_account("account_admin", "AccountAdminPassword2026")
+    except ValueError:
+        pass
+    admin = db.admin_login("account_admin", "AccountAdminPassword2026")
+    assert admin
+    db.create_department_user(admin, "mechanical_user", "DepartmentPassword2026",
+                              "M", "Mechanical User")
+    assert db.department_user_login("mechanical_user", "incorrect-password") is None
+    token = db.department_user_login("mechanical_user", "DepartmentPassword2026")
+    assert token
+    session = db.department_user_session(token)
+    assert session["dept"] == "M"
+    assert session["username"] == "mechanical_user"
+    db.set_department_user_active(admin, "mechanical_user", False)
+    assert db.department_user_session(token) is None
+    assert db.department_user_login("mechanical_user", "DepartmentPassword2026") is None
+    db.admin_logout(admin)
+
+
+def test_department_user_creation_requires_admin_session():
+    with pytest.raises(PermissionError):
+        db.create_department_user(None, "unauthorized", "DepartmentPassword2026",
+                                  "M", "Unauthorized User")
