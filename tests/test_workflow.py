@@ -252,3 +252,27 @@ def test_service_request_requires_reason_when_pending_or_completed_without_hours
     assert row["remarks"] == "Service cancelled by requester; no work performed"
     completed_events = [e for e in db.timeline(sr) if e["event"] == "SR_COMPLETED"]
     assert completed_events and "Service cancelled by requester; no work performed" in completed_events[-1]["note"]
+
+
+
+def test_work_order_completion_checks_hours_on_completion_date_only(today):
+    previous_day = today - timedelta(days=1)
+    wr = db.create_wr(today, "REF", "M", "Completion day hours", tag_no="WO-DAY-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Completion day hours", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="WO-DAY-01")
+    db.set_stock_checked(wo, True, "M")
+    db.add_labor(wo, previous_day, spv_hours=2)
+    with pytest.raises(ValueError, match="completion date"):
+        db.set_job_status(wo, "C", 100, on_date=today, actor="M")
+    db.set_job_status(wo, "C", 100, remarks="No work was performed today", on_date=today, actor="M")
+
+
+def test_service_request_completion_checks_hours_on_completion_date_only(today):
+    previous_day = today - timedelta(days=1)
+    wr = db.create_wr(today, "REF", "M", "Service completion day hours", tag_no="SR-DAY-01", actor="REF")
+    sr = db.create_sr(today, "PAINT", "Painting", "REF", wr_no=wr,
+                      actor="PLN", executor="Painting Contractor", tag_no="SR-DAY-01")
+    db.set_sr_daily_hours(sr, previous_day, workers=2, hours=6)
+    with pytest.raises(ValueError, match="completion date"):
+        db.set_sr_status(sr, "C", actor="PLN")
+    db.set_sr_status(sr, "C", remarks="No service hours were recorded today", actor="PLN")
