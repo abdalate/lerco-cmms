@@ -22,7 +22,7 @@ def test_stages_and_requirements(today):
     assert db.get_tir(t)["stage"] == "PREP"
     with pytest.raises(ValueError):                      # a linked requirement is locked
         db.tir_study(t, [{"id": "R1", "kind": "OTHER", "detail": "x"}], "INSP")
-    db.set_sr_status(sr, "C", actor="PLN")
+    db.set_sr_status(sr, "C", remarks="Service completed; no separate labor hours were required", actor="PLN")
     db.set_stock_checked(wo, True, "M")
     db.set_job_status(wo, "C", 100, actor="M")
     assert db.get_tir(t)["stage"] == "READY"
@@ -85,12 +85,12 @@ def test_started_inspection_waits_while_linked_service_requests_are_pending(toda
     db.tir_link_req(t, "R1", sr1, "PLN")
     db.tir_link_req(t, "R2", sr2, "PLN")
     db.set_tir_status(t, "O", actor="INSP")
-    db.set_sr_status(sr1, "C", actor="PLN")
+    db.set_sr_status(sr1, "C", remarks="Scaffolding provided; no separate labor entry", actor="PLN")
     # One service is complete, the other is still pending: the inspection request
     # remains in progress, not in Inspection's Needs My Action.
     assert db.get_tir(t)["stage"] == "PREP"
     assert db.tir_view(db.get_tir(t)["stage"], "INSP") == "WAIT"
     assert db.tir_view(db.get_tir(t)["stage"], "PLN") == "WAIT"
-    db.set_sr_status(sr2, "C", actor="PLN")
+    db.set_sr_status(sr2, "C", remarks="Insulation service completed; no separate labor entry", actor="PLN")
     assert db.get_tir(t)["stage"] == "INSP"
     assert db.tir_view(db.get_tir(t)["stage"], "INSP") == "ACT"
