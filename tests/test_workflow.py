@@ -196,3 +196,18 @@ def test_work_order_progress_change_is_recorded_in_timeline(today):
     db.set_job_status(wo, "O", 55, actor="M")
     events = [e for e in db.timeline(wo) if e["event"] == "JOB_PROGRESS"]
     assert events and events[-1]["note"] == "55%"
+
+
+
+def test_job_card_rejects_contractor_hours(today):
+    jc = db.create_job("JC", today, "M", "Minor repair", requesting_dept="REF", actor="REF")
+    with pytest.raises(ValueError, match="Contractor hours cannot be recorded against a Job Card"):
+        db.add_labor(jc, today, cont_hours=1)
+
+
+def test_work_order_progress_must_be_between_zero_and_one_hundred(today):
+    wr = db.create_wr(today, "REF", "M", "Progress bounds", actor="REF")
+    wo = db.create_job("WO", today, "M", "Progress bounds", wr_no=wr,
+                       actor="PLN", requesting_dept="REF")
+    with pytest.raises(ValueError, match="Progress must be between 0 and 100"):
+        db.set_job_status(wo, "P", 120, actor="M")
