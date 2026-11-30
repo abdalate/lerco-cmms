@@ -544,12 +544,15 @@ def _master_select(category, label, current, key):
 def equip_inputs(base, key="equipment"):
     """Equipment identification from shared searchable catalogs; new values are entered in-place."""
     c1, c2, c3 = st.columns(3)
-    tag = c1.selectbox("Equipment Tag No. (if available)",
-                       [""] + [r["value"] for r in db.list_master_data("TAG")]
-                       + (["__ADD_NEW_MASTER_VALUE__"]),
-                       index=None, placeholder="Search or select Tag No.",
-                       key=f"{key}_tag",
-                       format_func=lambda x: "➕ Add new Tag No.…" if x == "__ADD_NEW_MASTER_VALUE__" else x)
+    tag_values = [r["value"] for r in db.list_master_data("TAG")]
+    current_tag = (base.get("tag_no") or "").strip()
+    if current_tag and current_tag not in tag_values:
+        tag_values.append(current_tag)
+    tag_options = [""] + sorted(tag_values, key=str.casefold) + ["__ADD_NEW_MASTER_VALUE__"]
+    tag = c1.selectbox("Equipment Tag No. (if available)", tag_options,
+                       index=tag_options.index(current_tag) if current_tag in tag_options else 0,
+                       placeholder="Search or select Tag No.", key=f"{key}_tag",
+                       format_func=lambda x: "➕ Add new Tag No.…" if x == "__ADD_NEW_MASTER_VALUE__" else (x or "— Select —"))
     if tag == "__ADD_NEW_MASTER_VALUE__":
         tag = c1.text_input("New Tag No.", key=f"{key}_tag_new").strip()
     name = _master_select("EQUIPMENT_NAME", "Equipment Name", base.get("name") or base.get("equipment_name"), f"{key}_name")
@@ -698,7 +701,7 @@ def dlg_wr(parent=None, from_tir=None, from_jc=None):
         ex = seg("Executing Party", [""] + [m for m in MAINT if m != ROLE], "wr_ex",
                  lambda x: "Not specified" if not x else db.dept_label(x))
         prio = seg("Priority", list(db.PRIORITY), "wr_prio", fmt_prio)
-        tag, ename, eloc = equip_inputs(base)
+        tag, ename, eloc = equip_inputs(base, 'equip_wr')
         desc = st.text_area("Work or assistance description", height=80,
                             value=(f"Per Inspection Report {from_tir['doc_no']}:\n"
                                    + (from_tir.get("recommendations") or "")) if from_tir else
@@ -745,7 +748,7 @@ def dlg_jc():
         contact = c3.text_input("Contact / Phone")
         ex = seg("Executing Party", MAINT, "jc_ex", db.dept_label)
         prio = seg("Priority", list(db.PRIORITY), "jc_prio", fmt_prio)
-        tag, ename, loc = equip_inputs(eq)
+        tag, ename, loc = equip_inputs(eq, 'equip_jc')
         c4, c5 = st.columns(2)
         cc = c4.text_input("Cost Center", value=eq.get("cost_center") or "")
         legacy = c5.text_input("Legacy Reference (optional)")
@@ -793,7 +796,7 @@ def dlg_wo(wr=None):
         cat = seg("Maintenance Category (set by Planning)", list(db.CATEGORY), "wo_cat", fmt_cat,
                   default="PM" if "Scheduled" in (wr.get("need") or "") else "CM")
         prio = seg("Priority", list(db.PRIORITY), "wo_prio", fmt_prio, default=wr.get("priority"))
-        tag, ename, loc = equip_inputs(base)
+        tag, ename, loc = equip_inputs(base, f'equip_wo_{wr.get("doc_no", "")}')
         desc = st.text_area("Work Description", value=wr.get("description") or "", height=80)
         h1, h2, h3, h4 = st.columns(4)
         crane = h1.checkbox("Crane")
@@ -839,17 +842,8 @@ def dlg_sr(wr=None, job_no=None):
     jobs = [j["doc_no"] for j in db.query(
         "SELECT doc_no FROM jobs WHERE doc_type='WO' AND status!='C' ORDER BY doc_no")]
     # Executing Party: من قائمة الجهات السابقة المحفوظة , وإلا تُكتب جهة جديدة فتُضاف في آخر القائمة
-    new_key = "__new__"
-    saved = db.list_executors()
-    ex_sel = st.selectbox("Executing Party *", saved + [new_key], index=None,
-                          placeholder="Select the executing party from the list...",
-                          key=f"sr_exec_{wr.get('doc_no', '')}",
-                          format_func=lambda x: "➕ New party (not in the list)…"
-                          if x == new_key else x)
-    ex_new = ""
-    if ex_sel == new_key:
-        ex_new = st.text_input("New party name (will be added to the list)",
-                               key=f"sr_exec_new_{wr.get('doc_no', '')}")
+    ex_sel = _master_select("EXECUTOR", "Executing Party *", None,
+                            f"sr_exec_{wr.get('doc_no', '')}")
     with st.form(f"sr_form_{wr.get('doc_no', '')}_{job_no or ''}", border=False):
         c1, c2, c3 = st.columns(3)
         d = c1.date_input("Issue Date", value=date.today(), disabled=True)
@@ -867,7 +861,7 @@ def dlg_sr(wr=None, job_no=None):
                     default="OTHER" if pinfo and "OTH" in pinfo["depts"] else None)
         tag, ename, eloc = equip_inputs({"tag_no": wr.get("tag_no"),
                                          "name": wr.get("equipment_name"),
-                                         "location": wr.get("location")})
+                                         "location": wr.get("location")}, f'equip_sr_{wr.get("doc_no", "")}')
         c7, c8, c9 = st.columns(3)
         fd = c7.date_input("From Date", date.today())
         td = c8.date_input("To Date", date.today())
@@ -886,11 +880,17 @@ def dlg_sr(wr=None, job_no=None):
                 if not phone_is_valid(contact):
                     st.error("Contact / Phone must contain digits only.")
                     return
+                if not ex_sel:
+                    st.error("Executing Party is required.")
+                    return
+                _register_equipment_master_values(tag, ename, eloc)
+                db.add_master_data("EXECUTOR", ex_sel, _dept_user["username"], ROLE) if not any(
+                    x["value"].casefold() == ex_sel.casefold()
+                    for x in db.list_master_data("EXECUTOR", include_inactive=True)) else None
                 no = db.create_sr(d, stype, desc, req, job or None, tag, fd, td,
                                   est or None, None, contact, note,
                                   equipment_name=ename, location=eloc, actor=ROLE,
-                                  wr_no=wr.get("doc_no"),
-                                  executor=(ex_new if ex_sel == new_key else ex_sel))
+                                  wr_no=wr.get("doc_no"), executor=ex_sel)
                 done(f"Issued — Service Request No.: {no}" + _link_req(sel_req, no))
             except ValueError as e:
                 st.error(str(e))
@@ -928,7 +928,7 @@ def dlg_group():
         title = c2.text_input("Work Title")
         req = seg("Requesting Department", [""] + PROD, "wg_req",
                   lambda x: "—" if not x else db.dept_en(x))
-        tag, ename, loc = equip_inputs({})
+        tag, ename, loc = equip_inputs({}, 'equip_group')
         wrs = st.multiselect("Link Work Requests (WR)", list(names), format_func=names.get,
                              help="Only the Work Request is linked; its Work Orders, Services, and Inspections appear "
                                   "under the Work Group automatically.")
