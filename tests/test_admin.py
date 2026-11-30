@@ -76,3 +76,39 @@ def test_department_user_creation_requires_admin_session():
     with pytest.raises(PermissionError):
         db.create_department_user(None, "unauthorized", "DepartmentPassword2026",
                                   "M", "Unauthorized User")
+
+
+def test_shared_master_data_department_add_and_admin_review():
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    admin = db.admin_login("admin", "CorrectHorseBattery12")
+    assert admin
+    db.add_master_data("LOCATION", "North Tank Farm", "ref_user", "REF")
+    rows = db.list_master_data("LOCATION")
+    record = next(x for x in rows if x["value"] == "North Tank Farm")
+    assert record["created_by"] == "ref_user"
+    assert record["created_dept"] == "REF"
+    with pytest.raises(ValueError, match="already exists"):
+        db.add_master_data("LOCATION", "north tank farm", "om_user", "OM")
+    db.admin_update_master_data(admin, record["id"], "North Tank Area")
+    corrected = next(x for x in db.list_master_data("LOCATION") if x["id"] == record["id"])
+    assert corrected["value"] == "North Tank Area"
+    db.admin_set_master_data_active(admin, record["id"], False)
+    assert record["id"] not in [x["id"] for x in db.list_master_data("LOCATION")]
+    inactive = next(x for x in db.list_master_data("LOCATION", include_inactive=True)
+                    if x["id"] == record["id"])
+    assert inactive["active"] == 0
+    audit_actions = [x["action"] for x in db.admin_audit_log(20)]
+    assert "MASTER_DATA_ADDED" in audit_actions
+    assert "MASTER_DATA_CORRECTED" in audit_actions
+    assert "MASTER_DATA_STATUS_CHANGED" in audit_actions
+    db.admin_logout(admin)
+
+
+def test_master_data_requires_department_identity():
+    with pytest.raises(ValueError):
+        db.add_master_data("TAG", "P-1001", "", "REF")
+    with pytest.raises(ValueError):
+        db.add_master_data("INVALID", "anything", "user", "REF")
