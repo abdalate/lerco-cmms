@@ -1164,7 +1164,13 @@ def _job_readonly(job):
     st.markdown(f"**{job['doc_no']}** — "
                 f"{db.equipment_label(job['tag_no'], job['equipment_name'], job['location'])}")
     st.caption(job["description"])
-    t1, t2, t3, t4 = st.tabs(["Status", "Hours", "Spare Parts", "Timeline"])
+    tabs = ["Status", "Hours"] + (["Spare Parts"] if job["doc_type"] == "WO" else []) + ["Timeline"]
+    tab_items = st.tabs(tabs)
+    t1, t2 = tab_items[0], tab_items[1]
+    if job["doc_type"] == "WO":
+        t3, t4 = tab_items[2], tab_items[3]
+    else:
+        t4 = tab_items[2]
     with t1:
         _job_tir(job)
         c = st.columns(3)
@@ -1199,10 +1205,11 @@ def _job_readonly(job):
             " FROM labor_log WHERE job_no=? ORDER BY work_date DESC", (job["doc_no"],))
         show_df(rows, {"work_date": "Date", "workers": "Workers", "spv_hours": "SPV",
                        "tech_hours": "TECH", "ot_hours": "OV.T", "cont_hours": "CONT"}, 220)
-    with t3:
-        show_df(db.query("SELECT * FROM spare_parts WHERE job_no=?", (job["doc_no"],)),
-                {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
-                 "qty": "Quantity", "returned": "Returned"}, 220)
+    if job["doc_type"] == "WO":
+        with t3:
+            show_df(db.query("SELECT * FROM spare_parts WHERE job_no=?", (job["doc_no"],)),
+                    {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
+                     "qty": "Quantity", "returned": "Returned"}, 220)
     with t4:
         show_timeline(job["doc_no"], 230)
 
@@ -1223,7 +1230,13 @@ def _job_editable(job):
     st.markdown(f"**{no}** — "
                 f"{db.equipment_label(job['tag_no'], job['equipment_name'], job['location'])}")
     st.caption(job["description"])
-    t1, t2, t3, t4 = st.tabs(["Status & Inventory", "Work Hours", "Spare Parts", "Related Requests"])
+    tabs = ["Status & Inventory", "Work Hours"] + (["Spare Parts"] if job["doc_type"] == "WO" else []) + ["Related Requests"]
+    tab_items = st.tabs(tabs)
+    t1, t2 = tab_items[0], tab_items[1]
+    if job["doc_type"] == "WO":
+        t3, t4 = tab_items[2], tab_items[3]
+    else:
+        t4 = tab_items[2]
     with t1:
         _job_tir(job)
         if job["doc_type"] == "WO":
@@ -1250,12 +1263,13 @@ def _job_editable(job):
                 {"work_date": "Date", "workers": "Workers", "spv_hours": "SPV",
                  "tech_hours": "TECH", "ot_hours": "OV.T", "cont_hours": "CONT",
                  "note": "Note"}, 190)
-    with t3:
-        if st.button("➕ Spare Part", key=f"spbtn_{no}"):
-            dlg_spare(no)
-        show_df(db.query("SELECT * FROM spare_parts WHERE job_no=?", (no,)),
-                {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
-                 "qty": "Quantity", "returned": "Returned"}, 190)
+    if job["doc_type"] == "WO":
+        with t3:
+            if st.button("➕ Spare Part", key=f"spbtn_{no}"):
+                dlg_spare(no)
+            show_df(db.query("SELECT * FROM spare_parts WHERE job_no=?", (no,)),
+                    {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
+                     "qty": "Quantity", "returned": "Returned"}, 190)
     with t4:
         if job.get("plan_code"):
             st.warning(f"🔒 Work scheduled in the Annual Plan (item code {job['plan_code']}): Planning & Programming "
@@ -2010,6 +2024,9 @@ def page_wr_review():
 def page_maint_home():
     g = db.maint_overview(ROLE)
     all_open = sum(len(g[k]) for k in ("new", "ready", "waiting_sr", "in_progress", "awaiting"))
+    today_capacity = db.get_daily_labor_capacity(date.today(), ROLE)
+    if not today_capacity["has_manpower"]:
+        st.warning("Daily manpower has not been entered. Save technician attendance before recording regular TECH hours.")
     summary = st.columns(4)
     summary[0].metric("Open Work Orders", all_open)
     summary[1].metric("Awaiting Inspection / Stock Check", len(g["new"]))
@@ -2109,9 +2126,6 @@ def page_hours(embedded=False):
                 f"Available technicians ({capacity['technicians']}) are below the "
                 f"approved strength ({approved_technicians}) by {shortage} technician(s)."
             )
-    else:
-        st.warning("Daily manpower has not been entered. Save technician attendance before recording regular TECH hours.")
-
     rows = db.daily_report(dept, d)
     st.subheader(f"Jobs — {db.dept_en(dept)} on {d.isoformat()}")
     if not rows:
@@ -3197,8 +3211,10 @@ if st.session_state.get("_return_menu_role") == ROLE:
     st.session_state.pop("_return_menu_role", None)
     if _return_to in _keys:
         st.session_state[_menu_key] = _return_to
+# Initialize the widget value through Session State only, avoiding a conflicting default.
+if _menu_key not in st.session_state:
+    st.session_state[_menu_key] = _keys[0]
 _choice = _top[1].segmented_control("Menu", _keys, format_func=_labels.get,
-                                    default=st.session_state.get(_menu_key, _keys[0]),
                                     key=_menu_key, label_visibility="collapsed") or _keys[0]
 
 _msg = st.session_state.pop("_flash", None)
