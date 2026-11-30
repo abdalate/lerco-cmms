@@ -1325,7 +1325,9 @@ def page_tracking():
             sql += f" AND {col}=?"
             params.append(val)
     jobs = db.query(sql + " ORDER BY doc_date DESC, doc_no DESC", params)
-    view = [dict(j, status=fmt_status(j["status"]),
+    view = [dict(j,
+                 status="" if j["doc_type"] == "JC" else fmt_status(j["status"]),
+                 progress=None if j["doc_type"] == "JC" else j["progress"],
                  category=fmt_cat(j["category"] if j["cat_set"] else None),
                  exec_dept=db.dept_en(j["exec_dept"])) for j in with_equip(jobs)]
     tracking_columns = {"doc_no": "No.", "plan_code": "Plan Code", "exec_dept": "Department",
@@ -2082,6 +2084,9 @@ def page_maint_home():
             st.success("No open Work Orders.")
             return
         rows = job_rows(jobs)
+        for row in rows:
+            if row.get("doc_type") == "JC":
+                row["progress"] = None
         maintenance_columns = {"doc_no": "No.", "doc_type": "Type", "equip": "Equipment",
                                "description": "Description", "category": "Maintenance",
                                "stage": "Stage", "age": "Age"}
