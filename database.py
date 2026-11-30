@@ -492,7 +492,18 @@ def _migrate_admin(conn):
         id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL,
         action TEXT NOT NULL, dept TEXT, old_value TEXT, new_value TEXT,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS department_users(
+        username TEXT PRIMARY KEY, display_name TEXT NOT NULL,
+        dept TEXT NOT NULL REFERENCES departments(code),
+        salt BLOB NOT NULL, password_hash BLOB NOT NULL, iterations INTEGER NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS department_user_sessions(
+        token_hash TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES department_users(username),
+        expires_at TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        revoked_at TEXT);
     CREATE INDEX IF NOT EXISTS ix_admin_audit_created ON admin_audit_log(created_at);
+    CREATE INDEX IF NOT EXISTS ix_department_users_dept ON department_users(dept, active);
     """)
 
 
@@ -1554,6 +1565,140 @@ def set_department_approved(dept, approved, admin_token):
 def admin_audit_log(limit=100):
     return query("SELECT created_at, username, action, dept, old_value, new_value "
                  "FROM admin_audit_log ORDER BY id DESC LIMIT ?", (int(limit),))
+
+
+def create_department_user(admin_token, username, password, dept, display_name):
+    """Create a department-bound account; only a verified administrator may manage accounts."""
+    import secrets
+    username = (username or "").strip().lower()
+    display_name = (display_name or "").strip()
+    if not username or len(username) > 50 or not re.fullmatch(r"[a-z0-9._-]+", username):
+        raise ValueError("Username must use 1-50 characters: letters, numbers, dot, underscore or hyphen")
+    if not password or len(password) < 10:
+        raise ValueError("Password must contain at least 10 characters")
+    if dept not in dept_codes():
+        raise ValueError("Select a valid department")
+    if not display_name:
+        raise ValueError("Display name is required")
+    salt = secrets.token_bytes(32)
+    digest = _admin_password_hash(password, salt)
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        if conn.execute("SELECT 1 FROM department_users WHERE username=?", (username,)).fetchone():
+            raise ValueError("Username already exists")
+        conn.execute(
+            "INSERT INTO department_users(username,display_name,dept,salt,password_hash,iterations) "
+            "VALUES(?,?,?,?,?,?)",
+            (username, display_name, dept, salt, digest, ADMIN_PBKDF2_ITERATIONS))
+        conn.execute(
+            "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) VALUES(?,?,?,?,?)",
+            (admin["username"], "DEPARTMENT_USER_CREATED", dept, None, username))
+
+
+def department_user_login(username, password):
+    """Authenticate a department account and return an opaque session token."""
+    import hashlib, hmac, secrets
+    username = (username or "").strip().lower()
+    rows = query("SELECT * FROM department_users WHERE username=? AND active=1", (username,))
+    if not rows:
+        return None
+    account = rows[0]
+    candidate = _admin_password_hash(password or "", account["salt"], account["iterations"])
+    if not hmac.compare_digest(candidate, account["password_hash"]):
+        return None
+    token = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    expires = (NOW_FN() + timedelta(hours=ADMIN_SESSION_HOURS)).strftime("%Y-%m-%d %H:%M:%S")
+    with tx() as conn:
+        conn.execute("INSERT INTO department_user_sessions(token_hash,username,expires_at) VALUES(?,?,?)",
+                     (digest, username, expires))
+    return token
+
+
+def _department_user_session_row(conn, token):
+    import hashlib
+    if not token:
+        return None
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    return conn.execute(
+        "SELECT u.username,u.display_name,u.dept FROM department_user_sessions s "
+        "JOIN department_users u ON u.username=s.username "
+        "WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.active=1",
+        (digest, NOW_FN().strftime("%Y-%m-%d %H:%M:%S"))).fetchone()
+
+
+def department_user_session(token):
+    with get_conn() as conn:
+        row = _department_user_session_row(conn, token)
+        return dict(row) if row else None
+
+
+def department_user_logout(token):
+    import hashlib
+    if not token:
+        return
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with tx() as conn:
+        conn.execute("UPDATE department_user_sessions SET revoked_at=? "
+                     "WHERE token_hash=? AND revoked_at IS NULL",
+                     (NOW_FN().strftime("%Y-%m-%d %H:%M:%S"), digest))
+
+
+def list_department_users(admin_token):
+    with get_conn() as conn:
+        if not _admin_session_row(conn, admin_token):
+            raise PermissionError("A valid administrator session is required")
+        rows = conn.execute(
+            "SELECT username,display_name,dept,active,created_at,updated_at "
+            "FROM department_users ORDER BY dept,username").fetchall()
+        return [dict(r) for r in rows]
+
+
+def set_department_user_active(admin_token, username, active):
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        row = conn.execute("SELECT dept,active FROM department_users WHERE username=?",
+                           ((username or "").strip().lower(),)).fetchone()
+        if not row:
+            raise ValueError("Department user does not exist")
+        active = 1 if active else 0
+        conn.execute("UPDATE department_users SET active=?,updated_at=? WHERE username=?",
+                     (active, NOW_FN().strftime("%Y-%m-%d %H:%M:%S"), username.strip().lower()))
+        if int(row["active"]) != active:
+            conn.execute("INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) "
+                         "VALUES(?,?,?,?,?)",
+                         (admin["username"], "DEPARTMENT_USER_STATUS_CHANGED", row["dept"],
+                          str(row["active"]), str(active)))
+
+
+def reset_department_user_password(admin_token, username, password):
+    import secrets
+    if not password or len(password) < 10:
+        raise ValueError("Password must contain at least 10 characters")
+    salt = secrets.token_bytes(32)
+    digest = _admin_password_hash(password, salt)
+    username = (username or "").strip().lower()
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        row = conn.execute("SELECT dept FROM department_users WHERE username=?", (username,)).fetchone()
+        if not row:
+            raise ValueError("Department user does not exist")
+        conn.execute("UPDATE department_users SET salt=?,password_hash=?,iterations=?,updated_at=? "
+                     "WHERE username=?",
+                     (salt, digest, ADMIN_PBKDF2_ITERATIONS,
+                      NOW_FN().strftime("%Y-%m-%d %H:%M:%S"), username))
+        conn.execute("UPDATE department_user_sessions SET revoked_at=? "
+                     "WHERE username=? AND revoked_at IS NULL",
+                     (NOW_FN().strftime("%Y-%m-%d %H:%M:%S"), username))
+        conn.execute("INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) "
+                     "VALUES(?,?,?,?,?)",
+                     (admin["username"], "DEPARTMENT_USER_PASSWORD_RESET", row["dept"], None, username))
 
 
 # ----------------------------------------------------------------------------
