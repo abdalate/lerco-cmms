@@ -871,7 +871,6 @@ def dlg_sr(wr=None, job_no=None):
                                format_func=lambda k: "—" if not k else _reqs[k]) if _reqs else ""
         if st.form_submit_button("Issue Service Request", type="primary"):
             try:
-                _register_equipment_master_values(tag, ename, eloc)
                 if not phone_is_valid(contact):
                     st.error("Contact / Phone must contain digits only.")
                     return
