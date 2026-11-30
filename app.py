@@ -152,6 +152,36 @@ def _render_department_user_admin(admin_token):
         st.info("No department accounts have been created yet.")
 
 
+def _render_admin_operations(admin_token):
+    """Render administrator-only establishment controls and the audit log."""
+    st.subheader("Approved Technician Headcount")
+    st.caption("Set the approved technician establishment for each maintenance department. Daily department users cannot change this value.")
+    dept = st.selectbox("Maintenance Department", MAINT, format_func=db.dept_en,
+                        key="admin_approved_dept")
+    current = db.get_department_approved(dept)
+    with st.form("admin_approved_form"):
+        approved = st.number_input("Approved Technicians", min_value=0, step=1, value=current)
+        save = st.form_submit_button("Save Approved Headcount", type="primary")
+    if save:
+        try:
+            db.set_department_approved(dept, approved, admin_token)
+            st.success(f"Approved headcount for {db.dept_en(dept)} saved.")
+            st.rerun()
+        except (ValueError, PermissionError) as exc:
+            st.error(str(exc))
+
+    st.subheader("Administrative Audit Log")
+    audit = db.admin_audit_log()
+    if audit:
+        st.dataframe(pd.DataFrame(audit).rename(columns={
+            "created_at": "Date / Time", "username": "Administrator",
+            "action": "Action", "dept": "Department",
+            "old_value": "Previous Value", "new_value": "New Value"
+        }), hide_index=True, width="stretch", height=min(300, 42 + 35 * len(audit)))
+    else:
+        st.info("No administrative actions have been recorded yet.")
+
+
 def _admin_session():
     token = st.session_state.get("admin_token")
     if token and not db.admin_session_valid(token):
@@ -198,6 +228,7 @@ if not _dept_user:
     if _admin_token:
         st.success("Administrator session is active.")
         _render_department_user_admin(_admin_token)
+        _render_admin_operations(_admin_token)
         if st.button("Administrator Sign Out", key="admin_login_screen_signout"):
             db.admin_logout(_admin_token)
             st.session_state.pop("admin_token", None)
@@ -2612,26 +2643,7 @@ def page_admin_control():
         rerun_current_page()
 
     _render_department_user_admin(token)
-
-    st.subheader("Approved Technician Headcount")
-    st.caption("Set the approved technician establishment for each maintenance department. Daily department users cannot change this value.")
-    dept = st.selectbox("Maintenance Department", MAINT, format_func=db.dept_en, key="admin_approved_dept")
-    current = db.get_department_approved(dept)
-    with st.form("admin_approved_form"):
-        approved = st.number_input("Approved Technicians", min_value=0, step=1, value=current)
-        save = st.form_submit_button("Save Approved Headcount", type="primary")
-    if save:
-        try:
-            db.set_department_approved(dept, approved, token)
-            done(f"Approved headcount for {db.dept_en(dept)} saved")
-        except (ValueError, PermissionError) as e:
-            st.error(str(e))
-
-    st.subheader("Administrative Audit Log")
-    audit = db.admin_audit_log()
-    show_df(audit, {"created_at": "Date / Time", "username": "Administrator",
-                    "action": "Action", "dept": "Department",
-                    "old_value": "Previous Value", "new_value": "New Value"}, _h(len(audit), 300))
+    _render_admin_operations(token)
 
 
 def page_master():
