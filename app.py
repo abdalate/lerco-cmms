@@ -1022,8 +1022,13 @@ def page_department_dashboard():
     wo_pending = summary.get("WO", {}).get("P", 0)
     wo_progress = summary.get("WO", {}).get("O", 0)
     wo_completion = (wo_completed / wo_total * 100) if wo_total else 0.0
-    jc_completed = summary.get("JC", {}).get("C", 0)
-    jc_completion = (jc_completed / jc_total * 100) if jc_total else 0.0
+    jc_today = db.query(
+        "SELECT COUNT(*) AS issued, "
+        "SUM(CASE WHEN status='C' THEN 1 ELSE 0 END) AS completed "
+        "FROM jobs WHERE exec_dept=? AND doc_type='JC' AND doc_date=?",
+        (dept, today.isoformat()))[0]
+    jc_issued_today = int(jc_today["issued"] or 0)
+    jc_completed_today = int(jc_today["completed"] or 0)
 
     mp = db.get_manpower(today, dept)
     labor = db.query(
@@ -1046,18 +1051,15 @@ def page_department_dashboard():
     if wo_total:
         st.progress(wo_completion / 100)
 
-    st.subheader("Job Cards")
-    jc_cards = st.columns(4)
-    jc_cards[0].metric("Total Job Cards", jc_total)
-    jc_cards[1].metric("Open Job Cards", doc_open("JC"))
-    jc_cards[2].metric("Completed Job Cards", jc_completed)
-    jc_cards[3].metric("Job Card Completion Rate", f"{jc_completion:.1f}%")
+    st.subheader("Job Cards — Daily Activity")
+    jc_cards = st.columns(2)
+    jc_cards[0].metric("Job Cards Issued Today", jc_issued_today)
+    jc_cards[1].metric("Job Cards Completed Today", jc_completed_today)
 
-    st.subheader("Completion Rate by Document Type")
+    st.subheader("Work Order Completion Rate")
     chart_rows = []
     for label, total, completed_count in (
         ("Work Orders", wo_total, wo_completed),
-        ("Job Cards", jc_total, jc_completed),
     ):
         if total:
             completed_pct = completed_count / total * 100
@@ -1117,9 +1119,9 @@ def page_department_dashboard():
     st.subheader("Open Work Orders & Job Cards")
     open_rows = db.query(
         """SELECT doc_no, doc_type, doc_date, description, status, progress, est_hours
-           FROM jobs WHERE exec_dept=? AND doc_type IN ('WO','JC') AND status!='C'
-           ORDER BY doc_type, doc_date, doc_no""", (dept,))
-    show_df(open_rows, {"doc_no":"Document No.","doc_type":"Type","doc_date":"Issue Date",
+           FROM jobs WHERE exec_dept=? AND doc_type='WO' AND status!='C'
+           ORDER BY doc_date, doc_no""", (dept,))
+    show_df(open_rows, {"doc_no":"Document No.","doc_date":"Issue Date",
                         "description":"Description","status":"Status","progress":"Progress %",
                         "est_hours":"Estimated Hours"})
 
@@ -1246,16 +1248,19 @@ def _job_editable(job):
                 db.set_stock_checked(no, chk, ROLE)
                 rerun_current_page()
         _jc_close_ui(job)
-        new = seg("New Status", list(db.STATUS), f"st_{no}", fmt_status, default=job["status"])
-        prog = st.slider("Progress %", 0, 100, int(job["progress"] or 0), key=f"pg_{no}")
-        rem = st.text_input("Remarks", value=job["remarks"] or "", key=f"rm_{no}")
-        if st.button("Update Status", type="primary", key=f"up_{no}"):
-            try:
-                db.set_job_status(no, new, prog, rem or None, actor=ROLE)
-                st.session_state["_flash"] = "Updated"
-                rerun_current_page()
-            except ValueError as e:
-                st.error(str(e))
+        if job["doc_type"] == "WO":
+            new = seg("New Status", list(db.STATUS), f"st_{no}", fmt_status, default=job["status"])
+            st.metric("Current Progress", f'{100 if job["status"] == "C" else int(job["progress"] or 0)}%')
+            prog = st.slider("Completion Percentage", 0, 99,
+                             min(99, int(job["progress"] or 0)), key=f"pg_{no}")
+            rem = st.text_input("Remarks / Reason", value=job["remarks"] or "", key=f"rm_{no}")
+            if st.button("Update Status and Progress", type="primary", key=f"up_{no}"):
+                try:
+                    db.set_job_status(no, new, prog, rem or None, actor=ROLE)
+                    st.session_state["_flash"] = "Updated"
+                    rerun_current_page()
+                except ValueError as e:
+                    st.error(str(e))
     with t2:
         if st.button("➕ Record Hours", key=f"labbtn_{no}"):
             dlg_labor(no)
@@ -1320,9 +1325,12 @@ def page_tracking():
     view = [dict(j, status=fmt_status(j["status"]),
                  category=fmt_cat(j["category"] if j["cat_set"] else None),
                  exec_dept=db.dept_en(j["exec_dept"])) for j in with_equip(jobs)]
-    sel, detail = record_browser(view, {"doc_no": "No.", "plan_code": "Plan Code", "exec_dept": "Department", "equip": "Equipment",
-                                        "description": "Description", "category": "Type", "status": "Status",
-                                        "progress": "Progress %"},
+    tracking_columns = {"doc_no": "No.", "plan_code": "Plan Code", "exec_dept": "Department",
+                        "equip": "Equipment", "description": "Description", "category": "Type",
+                        "status": "Status"}
+    if typ != "JC":
+        tracking_columns["progress"] = "Progress %"
+    sel, detail = record_browser(view, tracking_columns,
                                  f"trk_{dept}_{stat}_{typ}", title="Work Order & Job Card List",
                                  height=_h(len(view), 520), progress="Progress %")
     if sel:
@@ -1385,14 +1393,30 @@ def page_production_home():
         sr = db.query("SELECT COUNT(*) n FROM service_requests WHERE status!='C' "
                       "AND requesting_dept=?", (dept,))[0]["n"]
 
+    wr_marks = ",".join("?" for _ in wr_nos)
+    if wr_nos:
+        jc_rows = db.query(
+            f"SELECT doc_no, doc_date, status FROM jobs WHERE doc_type='JC' "
+            f"AND (requesting_dept=? OR wr_no IN ({wr_marks}))", [dept] + wr_nos)
+    else:
+        jc_rows = db.query(
+            "SELECT doc_no, doc_date, status FROM jobs WHERE doc_type='JC' AND requesting_dept=?",
+            (dept,))
+    today_iso = date.today().isoformat()
+    jc_issued_today = sum(1 for j in jc_rows if j["doc_date"] == today_iso)
+    jc_completed_today = sum(1 for j in jc_rows if j["doc_date"] == today_iso and j["status"] == "C")
+
     st.header(f"{db.dept_en(dept)} — Home")
-    st.caption(f"Key operational indicators · {date.today().isoformat()}")
+    st.caption(f"Key operational indicators · {today_iso}")
     k = st.columns(5)
     k[0].metric("Total Work Requests", sum(counts.values()))
     k[1].metric("New Requests", counts.get("NEW", 0))
     k[2].metric("Under Review", counts.get("STUDY", 0))
     k[3].metric("Open Work Orders", int(wo or 0))
     k[4].metric("Open Service Requests", int(sr or 0))
+    jc_cards = st.columns(2)
+    jc_cards[0].metric("Job Cards Issued Today", jc_issued_today)
+    jc_cards[1].metric("Job Cards Completed Today", jc_completed_today)
     st.divider()
     page_my_requests()
 
@@ -2027,6 +2051,14 @@ def page_maint_home():
     today_capacity = db.get_daily_labor_capacity(date.today(), ROLE)
     if not today_capacity["has_manpower"]:
         st.warning("Daily manpower has not been entered. Save technician attendance before recording regular TECH hours.")
+    else:
+        cap = st.columns(4)
+        cap[0].metric("Available Technician Hours", f'{today_capacity["capacity"]:g} h')
+        cap[1].metric("Consumed Technician Hours", f'{today_capacity["used"]:g} h')
+        cap[2].metric("Remaining Technician Hours", f'{today_capacity["remaining"]:g} h')
+        cap[3].metric("Hours Utilization",
+                      f'{(today_capacity["used"] / today_capacity["capacity"] * 100):.1f}%'
+                      if today_capacity["capacity"] else "0.0%")
     summary = st.columns(4)
     summary[0].metric("Open Work Orders", all_open)
     summary[1].metric("Awaiting Inspection / Stock Check", len(g["new"]))
@@ -2250,9 +2282,12 @@ def page_sr():
                     progress = st.slider("Completion Percentage", 0, 99,
                                          min(99, int(sel.get("progress") or 0)),
                                          key=f"sr_progress_{no}")
+                    reason = st.text_input("Remarks / Reason (required for Pending or completion without hours)",
+                                           value=sel.get("remarks") or "", key=f"sr_reason_{no}")
                     if st.button("Update Status and Progress", type="primary", key=f"srb_{no}"):
                         try:
-                            db.set_sr_status(no, ns, actor=ROLE, progress=progress)
+                            db.set_sr_status(no, ns, remarks=reason or None,
+                                             actor=ROLE, progress=progress)
                             rerun_current_page()
                         except ValueError as e:
                             st.error(str(e))
