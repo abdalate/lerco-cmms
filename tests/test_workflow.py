@@ -184,3 +184,15 @@ def test_job_card_status_cannot_be_updated_after_issue_date(today):
     jc = db.create_job("JC", today, "M", "Minor repair", requesting_dept="REF", actor="REF")
     with pytest.raises(ValueError, match="Job Card can only be updated on its issue date"):
         db.set_job_status(jc, "O", 10, on_date=today + timedelta(days=1), actor="M")
+
+
+
+def test_work_order_progress_change_is_recorded_in_timeline(today):
+    wr = db.create_wr(today, "REF", "M", "Progress test", tag_no="P-900", actor="REF")
+    wo = db.create_job("WO", today, "M", "Progress test", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="P-900")
+    db.set_stock_checked(wo, True, "M")
+    db.set_job_status(wo, "O", 20, actor="M")
+    db.set_job_status(wo, "O", 55, actor="M")
+    events = [e for e in db.timeline(wo) if e["event"] == "JOB_PROGRESS"]
+    assert events and events[-1]["note"] == "55%"
