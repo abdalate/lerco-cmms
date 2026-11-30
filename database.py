@@ -2329,14 +2329,16 @@ def tir_stage(t, reqs):
         if t.get("sent_at"):
             return "SENT", TIR_STAGES["SENT"]
         return "SEND", TIR_STAGES["SEND"]
-    if t["status"] == "O":
-        return "INSP", TIR_STAGES["INSP"]
     if not t.get("studied_at"):
         return "STUDY", TIR_STAGES["STUDY"]
+    # Planning owns outstanding documents; neither party should see an action
+    # assigned to Inspection while linked service/work requirements are pending.
     if any(not r.get("doc_no") for r in reqs):
         return "ISSUE", TIR_STAGES["ISSUE"]
     if any(not r["done"] for r in reqs):
         return "PREP", TIR_STAGES["PREP"]
+    if t["status"] == "O":
+        return "INSP", TIR_STAGES["INSP"]
     return "READY", TIR_STAGES["READY"]
 
 
