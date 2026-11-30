@@ -216,6 +216,10 @@ if not _dept_user:
     if login_submit:
         token = db.department_user_login(login_user, login_pass)
         if token:
+            # Department and administrator sessions must never coexist in one browser session.
+            old_admin_token = st.session_state.pop("admin_token", None)
+            if old_admin_token:
+                db.admin_logout(old_admin_token)
             st.session_state["department_token"] = token
             st.rerun()
         else:
@@ -2569,6 +2573,13 @@ def page_daily():
 # ----------------------------------------------------------------------------
 def page_admin_control():
     st.header("Admin Control Panel")
+
+    # Defense in depth: a department account can never open administrator functions,
+    # even if an old menu selection or stale session state points to this page.
+    if _dept_user or st.session_state.get("department_token"):
+        st.error("Access denied. Sign out of the department account before administrator access.")
+        return
+
     token = _admin_session()
     if not token:
         st.caption("Administrator authentication is required.")
@@ -3402,7 +3413,8 @@ else:
             ("daily", "📄 Daily Report", page_daily),
             ("monthly", "📅 Monthly Report", page_monthly)]
 
-MENU.append(("admin", "Admin Control Panel", page_admin_control))
+# Administrator functions are available only from the dedicated administrator sign-in screen.
+# Never expose the administrator page in a department user's navigation menu.
 
 _badge = _badges()
 _labels = {k: (f"{l} ({_badge[k]})" if _badge.get(k) else l) for k, l, _ in MENU}
