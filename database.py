@@ -905,6 +905,15 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
         if job["doc_type"] == "JC" and on_date != job["doc_date"]:
             raise ValueError("A Job Card can only be updated on its issue date. Close it and raise a Work Request if more work is needed.")
         old = job["status"]
+        reason = (remarks or "").strip()
+        if new_status == "P" and not reason:
+            raise ValueError("Enter a reason when a Work Order is set to Pending")
+        if new_status == "C":
+            hours_row = conn.execute(
+                "SELECT COALESCE(SUM(spv_hours+tech_hours+ot_hours+cont_hours),0) AS total "
+                "FROM labor_log WHERE job_no=?", (doc_no,)).fetchone()
+            if not float(hours_row["total"] or 0) and not reason:
+                raise ValueError("Enter a reason when completing a Work Order without recorded work hours")
         if new_status == "O" and job["doc_type"] == "WO" and not job["stock_checked"]:
             raise ValueError("Execution cannot start before confirming the theoretical stock check")
         start = job["start_date"] or (on_date if new_status in ("O", "C") else None)
@@ -1333,7 +1342,15 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
             raise ValueError("Service Request has been accepted and finally closed")
         if sr["status"] == "C":
             raise ValueError("Service Request is complete and awaiting requester acceptance")
+        reason = (remarks or "").strip()
+        if status == "P" and not reason:
+            raise ValueError("Enter a reason when a Service Request is set to Pending")
         if status == "C":
+            hours_row = conn.execute(
+                "SELECT COALESCE(SUM(hours),0) AS total FROM sr_labor_log WHERE sr_no=?",
+                (doc_no,)).fetchone()
+            if not float(hours_row["total"] or 0) and not reason:
+                raise ValueError("Enter a reason when completing a Service Request without recorded work hours")
             new_progress = 100
         elif progress is None:
             new_progress = int(sr["progress"] or 0)
