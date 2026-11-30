@@ -942,8 +942,10 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
                 log_event(conn, doc_no, "JOB_COMPLETED", who, remarks)
             elif old == "P" and new_status == "O":
                 log_event(conn, doc_no, "JOB_STARTED", who, f"{prog}%")
+            elif new_status == "P":
+                log_event(conn, doc_no, "JOB_PENDING", who, reason)
             else:
-                log_event(conn, doc_no, "JOB_REOPENED", who)
+                log_event(conn, doc_no, "JOB_REOPENED", who, reason or None)
         if prog != (job["progress"] or 0):
             log_event(conn, doc_no, "JOB_PROGRESS", who, f"{prog}%")
 
@@ -1363,8 +1365,12 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
         conn.execute("UPDATE service_requests SET status=?, progress=?, remarks=COALESCE(?,remarks)"
                      " WHERE doc_no=?", (status, new_progress, remarks, doc_no))
         if status != sr["status"]:
-            log_event(conn, doc_no, "SR_COMPLETED" if status == "C" else "SR_STATUS",
-                      actor or "PLN", STATUS[status])
+            event_note = STATUS[status]
+            if reason:
+                event_note = f"{event_note} — {reason}"
+            log_event(conn, doc_no, "SR_COMPLETED" if status == "C" else
+                      ("SR_PENDING" if status == "P" else "SR_STATUS"),
+                      actor or "PLN", event_note)
         if new_progress != int(sr["progress"] or 0) and status != "C":
             log_event(conn, doc_no, "SR_PROGRESS", actor or "PLN", f"{new_progress}%")
 
