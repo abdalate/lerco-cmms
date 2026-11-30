@@ -524,14 +524,53 @@ def phone_is_valid(value):
     return not value or value.isdigit()
 
 
-def equip_inputs(base):
-    """Equipment identification fields: Tag No. or (name + location)."""
+def _master_select(category, label, current, key):
+    """Searchable shared catalog selector with an in-form option to add a new value."""
+    rows = db.list_master_data(category)
+    values = [r["value"] for r in rows]
+    current = (current or "").strip()
+    if current and current not in values:
+        values.append(current)
+    new_key = "__ADD_NEW_MASTER_VALUE__"
+    options = [""] + sorted(values, key=str.casefold) + [new_key]
+    selected = st.selectbox(label, options, index=(options.index(current) if current in options else 0),
+                            key=f"{key}_select",
+                            format_func=lambda x: "➕ Add new value…" if x == new_key else (x or "— Select —"))
+    if selected == new_key:
+        return st.text_input(f"New {label}", key=f"{key}_new").strip()
+    return selected
+
+
+def equip_inputs(base, key="equipment"):
+    """Equipment identification from shared searchable catalogs; new values are entered in-place."""
     c1, c2, c3 = st.columns(3)
-    tag = c1.text_input("Equipment Tag No. (if available)", value=base.get("tag_no") or "")
-    name = c2.text_input("Equipment name (engineering / industrial)",
-                         value=base.get("name") or base.get("equipment_name") or "")
-    loc = c3.text_input("Location", value=base.get("location") or "")
-    return tag, name, loc
+    tag = c1.selectbox("Equipment Tag No. (if available)",
+                       [""] + [r["value"] for r in db.list_master_data("TAG")]
+                       + (["__ADD_NEW_MASTER_VALUE__"]),
+                       index=None, placeholder="Search or select Tag No.",
+                       key=f"{key}_tag",
+                       format_func=lambda x: "➕ Add new Tag No.…" if x == "__ADD_NEW_MASTER_VALUE__" else x)
+    if tag == "__ADD_NEW_MASTER_VALUE__":
+        tag = c1.text_input("New Tag No.", key=f"{key}_tag_new").strip()
+    name = _master_select("EQUIPMENT_NAME", "Equipment Name", base.get("name") or base.get("equipment_name"), f"{key}_name")
+    loc = _master_select("LOCATION", "Location / Zone", base.get("location"), f"{key}_location")
+    return tag or "", name or "", loc or ""
+
+
+def _register_equipment_master_values(tag, name, location):
+    """Publish newly entered equipment identifiers to the shared catalog."""
+    actor = _dept_user["username"]
+    for category, value in (("TAG", tag), ("EQUIPMENT_NAME", name), ("LOCATION", location)):
+        value = (value or "").strip()
+        if not value:
+            continue
+        existing = [r for r in db.list_master_data(category, include_inactive=True)
+                    if r["value"].casefold() == value.casefold()]
+        if existing:
+            if not existing[0]["active"]:
+                raise ValueError(f"{category} '{value}' is inactive; contact the administrator.")
+            continue
+        db.add_master_data(category, value, actor, ROLE)
 
 
 # ----------------------------------------------------------------------------
@@ -673,6 +712,7 @@ def dlg_wr(parent=None, from_tir=None, from_jc=None):
         legacy = st.text_input("Legacy Reference (optional)")
         if st.form_submit_button("Save & Submit to Planning", type="primary"):
             try:
+                _register_equipment_master_values(tag, ename, eloc)
                 if not phone_is_valid(contact):
                     st.error("Contact / Phone must contain digits only.")
                     return
@@ -712,6 +752,7 @@ def dlg_jc():
         desc = st.text_area("Work Description", height=80)
         if st.form_submit_button("Issue Job Card", type="primary"):
             try:
+                _register_equipment_master_values(tag, ename, loc)
                 if not phone_is_valid(contact):
                     st.error("Contact / Phone must contain digits only.")
                     return
@@ -765,6 +806,7 @@ def dlg_wo(wr=None):
                                format_func=lambda k: "—" if not k else _reqs[k]) if _reqs else ""
         if st.form_submit_button("Issue Work Order", type="primary"):
             try:
+                _register_equipment_master_values(tag, ename, loc)
                 no = db.create_job("WO", d, ex, desc, wr_no=wr.get("doc_no"), actor=ROLE,
                                    requesting_dept=req, tag_no=tag, equipment_name=ename,
                                    location=loc, cost_center=cc, category=cat, priority=prio,
@@ -840,6 +882,7 @@ def dlg_sr(wr=None, job_no=None):
                                format_func=lambda k: "—" if not k else _reqs[k]) if _reqs else ""
         if st.form_submit_button("Issue Service Request", type="primary"):
             try:
+                _register_equipment_master_values(tag, ename, eloc)
                 if not phone_is_valid(contact):
                     st.error("Contact / Phone must contain digits only.")
                     return
@@ -891,6 +934,7 @@ def dlg_group():
                                   "under the Work Group automatically.")
         if st.form_submit_button("Create", type="primary"):
             try:
+                _register_equipment_master_values(tag, ename, loc)
                 no = db.create_group(d, title, req or None, tag, ename, loc, actor=ROLE,
                                      wr_nos=wrs)
                 done(f"Created — {no}" + (f" and linked {len(wrs)} Work Request(s)" if wrs else ""))
