@@ -526,6 +526,23 @@ def init_db():
         _migrate_plans(conn)
         _migrate_admin(conn)
         conn.executescript(SCHEMA)
+        # Backfill shared catalogs from existing records without altering or deleting legacy data.
+        conn.execute(
+            "INSERT OR IGNORE INTO master_data(category,value,created_by,created_dept) "
+            "SELECT 'TAG',tag_no,'MIGRATION','SYSTEM' FROM equipment "
+            "WHERE tag_no IS NOT NULL AND TRIM(tag_no)<>''")
+        conn.execute(
+            "INSERT OR IGNORE INTO master_data(category,value,created_by,created_dept) "
+            "SELECT 'EQUIPMENT_NAME',name,'MIGRATION','SYSTEM' FROM equipment "
+            "WHERE name IS NOT NULL AND TRIM(name)<>''")
+        conn.execute(
+            "INSERT OR IGNORE INTO master_data(category,value,created_by,created_dept) "
+            "SELECT 'LOCATION',location,'MIGRATION','SYSTEM' FROM equipment "
+            "WHERE location IS NOT NULL AND TRIM(location)<>''")
+        conn.execute(
+            "INSERT OR IGNORE INTO master_data(category,value,created_by,created_dept) "
+            "SELECT 'EXECUTOR',name,'MIGRATION','SYSTEM' FROM executors "
+            "WHERE name IS NOT NULL AND TRIM(name)<>''")
         # Preserve the latest legacy Approved value when migrating existing daily manpower records.
         if _cols(conn, "manpower_daily"):
             conn.execute(
