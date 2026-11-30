@@ -220,11 +220,15 @@ def test_work_order_requires_reason_when_pending_or_completed_without_hours(toda
     with pytest.raises(ValueError, match="reason when a Work Order is set to Pending"):
         db.set_job_status(wo, "P", 0, actor="M")
     db.set_job_status(wo, "P", 0, remarks="Awaiting isolation permit", actor="M")
+    pending_events = [e for e in db.timeline(wo) if e["event"] == "JOB_PENDING"]
+    assert pending_events and pending_events[-1]["note"] == "Awaiting isolation permit"
     db.set_stock_checked(wo, True, "M")
     with pytest.raises(ValueError, match="completing a Work Order without recorded work hours"):
         db.set_job_status(wo, "C", 100, actor="M")
     db.set_job_status(wo, "C", 100, remarks="Cancelled after field inspection; no work required", actor="M")
     assert db.get_job(wo)["status"] == "C"
+    completed_events = [e for e in db.timeline(wo) if e["event"] == "JOB_COMPLETED"]
+    assert completed_events and completed_events[-1]["note"] == "Cancelled after field inspection; no work required"
 
 
 def test_service_request_requires_reason_when_pending_or_completed_without_hours(today):
@@ -234,9 +238,13 @@ def test_service_request_requires_reason_when_pending_or_completed_without_hours
     with pytest.raises(ValueError, match="reason when a Service Request is set to Pending"):
         db.set_sr_status(sr, "P", actor="PLN", progress=0)
     db.set_sr_status(sr, "P", remarks="Worksite not yet released", actor="PLN", progress=0)
+    pending_events = [e for e in db.timeline(sr) if e["event"] == "SR_PENDING"]
+    assert pending_events and "Worksite not yet released" in pending_events[-1]["note"]
     with pytest.raises(ValueError, match="completing a Service Request without recorded work hours"):
         db.set_sr_status(sr, "C", actor="PLN")
     db.set_sr_status(sr, "C", remarks="Service cancelled by requester; no work performed", actor="PLN")
     row = db.query("SELECT status, progress, remarks FROM service_requests WHERE doc_no=?", (sr,))[0]
     assert row["status"] == "C" and row["progress"] == 100
     assert row["remarks"] == "Service cancelled by requester; no work performed"
+    completed_events = [e for e in db.timeline(sr) if e["event"] == "SR_COMPLETED"]
+    assert completed_events and "Service cancelled by requester; no work performed" in completed_events[-1]["note"]
