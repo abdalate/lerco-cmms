@@ -71,3 +71,26 @@ def test_needs_action_and_in_progress_views_are_role_correct():
     assert db.tir_view("SEND", "INSP") == "WAIT"
     assert db.tir_view("SENT", "PLN") == "DONE"
     assert db.tir_view("SENT", "INSP") == "DONE"
+
+
+
+def test_started_inspection_waits_while_linked_service_requests_are_pending(today):
+    wr, t = _new_tir(today, types=("VISUAL",))
+    db.tir_study(t, [{"kind": "SCAFFOLD", "detail": "access"},
+                     {"kind": "OTHER", "detail": "insulation support"}], "INSP")
+    sr1 = db.create_sr(today, "SCAFFOLD", "Provide scaffold", "REF",
+                       wr_no=wr, actor="PLN", executor="Vendor A")
+    sr2 = db.create_sr(today, "INSUL", "Provide insulation", "REF",
+                       wr_no=wr, actor="PLN", executor="Vendor B")
+    db.tir_link_req(t, "R1", sr1, "PLN")
+    db.tir_link_req(t, "R2", sr2, "PLN")
+    db.set_tir_status(t, "O", actor="INSP")
+    db.set_sr_status(sr1, "C", actor="PLN")
+    # One service is complete, the other is still pending: the inspection request
+    # remains in progress, not in Inspection's Needs My Action.
+    assert db.get_tir(t)["stage"] == "PREP"
+    assert db.tir_view(db.get_tir(t)["stage"], "INSP") == "WAIT"
+    assert db.tir_view(db.get_tir(t)["stage"], "PLN") == "WAIT"
+    db.set_sr_status(sr2, "C", actor="PLN")
+    assert db.get_tir(t)["stage"] == "INSP"
+    assert db.tir_view(db.get_tir(t)["stage"], "INSP") == "ACT"
