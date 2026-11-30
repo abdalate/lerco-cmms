@@ -1175,11 +1175,14 @@ def _job_readonly(job):
         t4 = tab_items[2]
     with t1:
         _job_tir(job)
-        c = st.columns(3)
-        c[0].metric("Status", fmt_status(job["status"]))
-        c[1].metric("Progress", f"{100 if job['status'] == 'C' else (job['progress'] or 0)}%")
-        c[2].metric("Executing Department", db.dept_en(job["exec_dept"]))
-        st.progress((100 if job["status"] == "C" else (job["progress"] or 0)) / 100)
+        if job["doc_type"] == "WO":
+            c = st.columns(3)
+            c[0].metric("Status", fmt_status(job["status"]))
+            c[1].metric("Progress", f"{100 if job['status'] == 'C' else (job['progress'] or 0)}%")
+            c[2].metric("Executing Department", db.dept_en(job["exec_dept"]))
+            st.progress((100 if job["status"] == "C" else (job["progress"] or 0)) / 100)
+        else:
+            st.metric("Executing Department", db.dept_en(job["exec_dept"]))
         info = [f"**Maintenance Category:** {fmt_cat(job['category'] if job['cat_set'] else None)}",
                 f"**Started:** {ltr(job['start_date'] or '—')}",
                 f"**End Date:** {ltr(job['end_date'] or '—')}",
@@ -2079,11 +2082,15 @@ def page_maint_home():
             st.success("No open Work Orders.")
             return
         rows = job_rows(jobs)
-        sel, detail = record_browser(rows, {"doc_no": "No.", "doc_type": "Type", "equip": "Equipment",
-                                            "description": "Description", "category": "Maintenance",
-                                            "stage": "Stage", "progress": "Progress %", "age": "Age"},
+        maintenance_columns = {"doc_no": "No.", "doc_type": "Type", "equip": "Equipment",
+                               "description": "Description", "category": "Maintenance",
+                               "stage": "Stage", "age": "Age"}
+        if any(j.get("doc_type") == "WO" for j in rows):
+            maintenance_columns["progress"] = "Progress %"
+        sel, detail = record_browser(rows, maintenance_columns,
                                      f"mh_{flt}", title="Work Order List",
-                                     height=_h(len(rows), 430), progress="Progress %")
+                                     height=_h(len(rows), 430),
+                                     progress="Progress %" if any(j.get("doc_type") == "WO" for j in rows) else None)
         if sel:
             with detail:
                 job = db.get_job(sel["doc_no"])
