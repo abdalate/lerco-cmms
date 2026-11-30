@@ -115,7 +115,7 @@ def test_service_request_progress_acceptance_and_return(today):
     with pytest.raises(ValueError):
         db.set_sr_status(sr, "P", actor="PLN", progress=45)
 
-    db.set_sr_status(sr, "C", remarks="Service completed; no separate labor hours were required", actor="PLN")
+    db.set_sr_status(sr, "C", actor="PLN")
     row = db.query("SELECT status, progress, accepted_date FROM service_requests WHERE doc_no=?", (sr,))[0]
     assert row["status"] == "C" and row["progress"] == 100 and row["accepted_date"] is None
     requester_item = next(x for x in db.my_items("REF") if x["doc_no"] == wr)
