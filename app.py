@@ -1337,7 +1337,8 @@ def page_tracking():
         tracking_columns["progress"] = "Progress %"
     sel, detail = record_browser(view, tracking_columns,
                                  f"trk_{dept}_{stat}_{typ}", title="Work Order & Job Card List",
-                                 height=_h(len(view), 520), progress="Progress %")
+                                 height=_h(len(view), 520),
+                                 progress="Progress %" if typ != "JC" else None)
     if sel:
         with detail:
             job = db.get_job(sel["doc_no"])
