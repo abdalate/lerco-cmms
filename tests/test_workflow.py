@@ -211,3 +211,32 @@ def test_work_order_progress_must_be_between_zero_and_one_hundred(today):
                        actor="PLN", requesting_dept="REF", tag_no="WO-TEST-01")
     with pytest.raises(ValueError, match="Progress must be between 0 and 100"):
         db.set_job_status(wo, "P", 120, actor="M")
+
+
+def test_work_order_requires_reason_when_pending_or_completed_without_hours(today):
+    wr = db.create_wr(today, "REF", "M", "Reason validation", tag_no="P-901", actor="REF")
+    wo = db.create_job("WO", today, "M", "Reason validation", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="P-901")
+    with pytest.raises(ValueError, match="reason when a Work Order is set to Pending"):
+        db.set_job_status(wo, "P", 0, actor="M")
+    db.set_job_status(wo, "P", 0, remarks="Awaiting isolation permit", actor="M")
+    db.set_stock_checked(wo, True, "M")
+    with pytest.raises(ValueError, match="completing a Work Order without recorded work hours"):
+        db.set_job_status(wo, "C", 100, actor="M")
+    db.set_job_status(wo, "C", 100, remarks="Cancelled after field inspection; no work required", actor="M")
+    assert db.get_job(wo)["status"] == "C"
+
+
+def test_service_request_requires_reason_when_pending_or_completed_without_hours(today):
+    wr = db.create_wr(today, "REF", "M", "Service reason validation", tag_no="V-901", actor="REF")
+    sr = db.create_sr(today, "SCAFFOLD", "Scaffolding", "REF", wr_no=wr,
+                      actor="PLN", executor="Vendor A", tag_no="V-901")
+    with pytest.raises(ValueError, match="reason when a Service Request is set to Pending"):
+        db.set_sr_status(sr, "P", actor="PLN", progress=0)
+    db.set_sr_status(sr, "P", remarks="Worksite not yet released", actor="PLN", progress=0)
+    with pytest.raises(ValueError, match="completing a Service Request without recorded work hours"):
+        db.set_sr_status(sr, "C", actor="PLN")
+    db.set_sr_status(sr, "C", remarks="Service cancelled by requester; no work performed", actor="PLN")
+    row = db.query("SELECT status, progress, remarks FROM service_requests WHERE doc_no=?", (sr,))[0]
+    assert row["status"] == "C" and row["progress"] == 100
+    assert row["remarks"] == "Service cancelled by requester; no work performed"
