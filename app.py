@@ -2692,6 +2692,27 @@ def page_daily():
                        type="primary")
 
 
+def page_planning_settings():
+    st.subheader("Planning Settings")
+    st.caption("Targets and limits used by the monthly reports and the Job Card automatic closure time.")
+    with st.form("planning_settings_form", border=False):
+        cur = {x["key"]: x for x in db.settings_all()}
+        vals = {k: st.text_input(x["label"], value=str(x["value"]), key=f"planning_set_{k}")
+                for k, x in cur.items()}
+        if st.form_submit_button("Save Settings", type="primary"):
+            errs, n = [], 0
+            for k, v in vals.items():
+                if v.strip() != str(cur[k]["value"]):
+                    try:
+                        db.set_setting(k, v, ROLE)
+                        n += 1
+                    except ValueError as e:
+                        errs.append(f"{cur[k]['label']}: {e}")
+            for e in errs:
+                st.error(e)
+            if n and not errs:
+                done(f"{n} setting(s) saved")
+
 # ----------------------------------------------------------------------------
 # Master Data
 # ----------------------------------------------------------------------------
@@ -3502,8 +3523,8 @@ elif ROLE == "PLN":
             ("tir", "🔬 Technical Inspection (TIR)", page_tir),
             ("daily", "📄 Daily Report", page_planning_daily),
             ("monthly", "📅 Monthly Report", page_monthly),
-            ("dash", "📈 Overview Dashboard", page_dashboard),
-            ("master", "🗂️ Master Data", page_master)]
+            ("settings", "⚙️ Planning Settings", page_planning_settings),
+            ("dash", "📈 Overview Dashboard", page_dashboard)]
 elif ROLE == "INSP":
     MENU = [("home", "🏠 Home", page_inspection_home),
             ("tir", "🔬 Technical Inspection Reports", page_tir),
