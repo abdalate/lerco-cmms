@@ -911,9 +911,9 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
         if new_status == "C":
             hours_row = conn.execute(
                 "SELECT COALESCE(SUM(spv_hours+tech_hours+ot_hours+cont_hours),0) AS total "
-                "FROM labor_log WHERE job_no=?", (doc_no,)).fetchone()
+                "FROM labor_log WHERE job_no=? AND work_date=?", (doc_no, on_date)).fetchone()
             if not float(hours_row["total"] or 0) and not reason:
-                raise ValueError("Enter a reason when completing a Work Order without recorded work hours")
+                raise ValueError("Enter a reason when completing a Work Order without recorded work hours on the completion date")
         if new_status == "O" and job["doc_type"] == "WO" and not job["stock_checked"]:
             raise ValueError("Execution cannot start before confirming the theoretical stock check")
         start = job["start_date"] or (on_date if new_status in ("O", "C") else None)
@@ -1348,11 +1348,12 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
         if status == "P" and not reason:
             raise ValueError("Enter a reason when a Service Request is set to Pending")
         if status == "C":
+            completion_day = _today().isoformat()
             hours_row = conn.execute(
-                "SELECT COALESCE(SUM(hours),0) AS total FROM sr_labor_log WHERE sr_no=?",
-                (doc_no,)).fetchone()
+                "SELECT COALESCE(SUM(hours),0) AS total FROM sr_labor_log "
+                "WHERE sr_no=? AND work_date=?", (doc_no, completion_day)).fetchone()
             if not float(hours_row["total"] or 0) and not reason:
-                raise ValueError("Enter a reason when completing a Service Request without recorded work hours")
+                raise ValueError("Enter a reason when completing a Service Request without recorded work hours on the completion date")
             new_progress = 100
         elif progress is None:
             new_progress = int(sr["progress"] or 0)
