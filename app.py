@@ -2171,32 +2171,57 @@ def page_hours(embedded=False):
         st.info("No pending or in-progress jobs for this department on this date. "
                 "Issue a Job Card or Work Order first.")
         return
-    st.caption("Edit the cells directly in the table, then click Save. You can also change job status and progress.")
+    st.caption("Record daily hours below. Work Order status and progress are editable separately; Job Cards have no status or progress fields.")
 
     code_of = {v: k for k, v in db.STATUS.items()}
     hcols = ("Workers", "SPV", "TECH", "OV.T", "CONT")
     base = pd.DataFrame([{
-        "No.": r["doc_no"], "Equipment": r["equip"], "Description": r["description"],
-        "Status": fmt_status(r["status"]), "Progress %": int(r["progress"] or 0),
+        "No.": r["doc_no"], "Type": r["doc_type"], "Equipment": r["equip"],
+        "Description": r["description"], "Status": fmt_status(r["status"]),
+        "Progress %": int(r["progress"] or 0),
         "Workers": int(r["workers"] or 0), "SPV": float(r["spv"] or 0),
         "TECH": float(r["tech"] or 0), "OV.T": float(r["ot"] or 0),
         "CONT": float(r["cont"] or 0), "Remarks": r["remarks"] or ""} for r in rows])
+    wo_base = base[base["Type"] == "WO"].drop(columns=["Type"]).reset_index(drop=True)
+    jc_base = base[base["Type"] == "JC"][
+        ["No.", "Equipment", "Description", *hcols]
+    ].reset_index(drop=True)
     hrs = st.column_config.NumberColumn(min_value=0.0, step=0.5, format="%.1f")
-    edited = st.data_editor(
-        base, hide_index=True, width="stretch", key=f"hrs_{dept}_{d}_{st.session_state.get('hrs_v', 0)}",
-        disabled=["No.", "Equipment", "Description"],
-        column_config={
-            "Status": st.column_config.SelectboxColumn(options=list(db.STATUS.values()),
-                                                      required=True),
-            "Progress %": st.column_config.NumberColumn(min_value=0, max_value=100, step=5),
-            "Workers": st.column_config.NumberColumn(min_value=0, step=1),
-            "SPV": hrs, "TECH": hrs, "OV.T": hrs, "CONT": hrs,
-            "Remarks": st.column_config.TextColumn()})
-    # Daily labor summary by workforce category; keep supervisors and overtime separate.
-    spv_total = _num(edited["SPV"].sum())
-    tech_total = _num(edited["TECH"].sum())
-    ot_total = _num(edited["OV.T"].sum())
-    cont_total = _num(edited["CONT"].sum())
+
+    st.subheader("Work Orders")
+    if not wo_base.empty:
+        wo_edited = st.data_editor(
+            wo_base, hide_index=True, width="stretch",
+            key=f"hrs_wo_{dept}_{d}_{st.session_state.get('hrs_v', 0)}",
+            disabled=["No.", "Equipment", "Description"],
+            column_config={
+                "Status": st.column_config.SelectboxColumn(options=list(db.STATUS.values()), required=True),
+                "Progress %": st.column_config.NumberColumn(min_value=0, max_value=100, step=5),
+                "Workers": st.column_config.NumberColumn(min_value=0, step=1),
+                "SPV": hrs, "TECH": hrs, "OV.T": hrs, "CONT": hrs,
+                "Remarks": st.column_config.TextColumn()})
+    else:
+        wo_edited = wo_base
+
+    st.subheader("Job Cards — Hours Only")
+    if not jc_base.empty:
+        jc_edited = st.data_editor(
+            jc_base, hide_index=True, width="stretch",
+            key=f"hrs_jc_{dept}_{d}_{st.session_state.get('hrs_v', 0)}",
+            disabled=["No.", "Equipment", "Description"],
+            column_config={
+                "Workers": st.column_config.NumberColumn(min_value=0, step=1),
+                "SPV": hrs, "TECH": hrs, "OV.T": hrs, "CONT": hrs})
+    else:
+        jc_edited = jc_base
+
+    # Daily labor summary includes both document types.
+    edited_hours = pd.concat(
+        [wo_edited[list(hcols)], jc_edited[list(hcols)]], ignore_index=True)
+    spv_total = _num(edited_hours["SPV"].sum())
+    tech_total = _num(edited_hours["TECH"].sum())
+    ot_total = _num(edited_hours["OV.T"].sum())
+    cont_total = _num(edited_hours["CONT"].sum())
     total = spv_total + tech_total + ot_total + cont_total
     summary = st.columns(5)
     summary[0].metric("Supervisor Hours", f"{spv_total:g} h")
@@ -2204,35 +2229,38 @@ def page_hours(embedded=False):
     summary[2].metric("Overtime Hours", f"{ot_total:g} h")
     summary[3].metric("Contractor Hours", f"{cont_total:g} h")
     summary[4].metric("Total Hours", f"{total:g} h")
-    st.caption(f"Number of jobs in this report: {len(edited)}")
+    st.caption(f"Work Orders: {len(wo_edited)} · Job Cards: {len(jc_edited)}")
 
     if st.button("Save Daily Hours", type="primary", key=f"save_{dept}_{d}"):
         saved, errors, warns = 0, [], []
-        for i in range(len(edited)):
-            new, old = edited.iloc[i], base.iloc[i]
-            job = new["No."]
-            try:
-                hours = [_num(new[c]) for c in hcols]
-                if hours != [_num(old[c]) for c in hcols]:
-                    db.set_daily_labor(job, d, int(hours[0]), *hours[1:])
-                    saved += 1
-                    if sum(hours[1:]) > 0 and new["Status"] == db.STATUS["P"]:
-                        warns.append(f"{job}: Hours were recorded for a job that is still Pending")
-                if (new["Status"] != old["Status"]
-                        or int(_num(new["Progress %"])) != int(old["Progress %"])
-                        or (new["Remarks"] or "") != (old["Remarks"] or "")):
-                    db.set_job_status(job, code_of[new["Status"]],
-                                      int(_num(new["Progress %"])),
-                                      new["Remarks"] or None, d, actor=ROLE)
-                    saved += 1
-            except ValueError as e:
-                errors.append(f"{job}: {e}")
+        for edited, original, is_wo in (
+            (wo_edited, wo_base, True), (jc_edited, jc_base, False)
+        ):
+            for i in range(len(edited)):
+                new, old = edited.iloc[i], original.iloc[i]
+                job = new["No."]
+                try:
+                    hours = [_num(new[c]) for c in hcols]
+                    if hours != [_num(old[c]) for c in hcols]:
+                        db.set_daily_labor(job, d, int(hours[0]), *hours[1:])
+                        saved += 1
+                    if is_wo:
+                        if sum(hours[1:]) > 0 and new["Status"] == db.STATUS["P"]:
+                            warns.append(f"{job}: Hours were recorded for a job that is still Pending")
+                        if (new["Status"] != old["Status"]
+                                or int(_num(new["Progress %"])) != int(old["Progress %"])
+                                or (new["Remarks"] or "") != (old["Remarks"] or "")):
+                            db.set_job_status(job, code_of[new["Status"]],
+                                              int(_num(new["Progress %"])),
+                                              new["Remarks"] or None, d, actor=ROLE)
+                            saved += 1
+                except ValueError as e:
+                    errors.append(f"{job}: {e}")
         for e in errors:
             st.error(e)
         for w in warns:
             st.warning(w)
         if saved:
-            # تصفير حالة الجدول حتى يُعاد بناؤه من القاعدة بعد الحفظ
             st.session_state["hrs_v"] = st.session_state.get("hrs_v", 0) + 1
         if saved and not errors and not warns:
             st.success("Saved")
@@ -2241,7 +2269,6 @@ def page_hours(embedded=False):
             st.success("Saved")
         elif not saved and not errors:
             st.info("No changes to save.")
-
 
 # ----------------------------------------------------------------------------
 # طلب الخدمة SR
