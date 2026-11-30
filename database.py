@@ -1348,7 +1348,7 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
         if status != sr["status"]:
             log_event(conn, doc_no, "SR_COMPLETED" if status == "C" else "SR_STATUS",
                       actor or "PLN", STATUS[status])
-        elif new_progress != int(sr["progress"] or 0):
+        if new_progress != int(sr["progress"] or 0) and status != "C":
             log_event(conn, doc_no, "SR_PROGRESS", actor or "PLN", f"{new_progress}%")
 
 
