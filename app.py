@@ -152,6 +152,45 @@ def _render_department_user_admin(admin_token):
         st.info("No department accounts have been created yet.")
 
 
+
+def _render_master_data_admin(admin_token):
+    st.subheader("Shared Master Data Review")
+    st.caption("All departments use the same reference lists. Departments add entries during their workflow; administrators can correct or deactivate records.")
+    labels = {"LOCATION": "Locations / Zones", "EQUIPMENT_NAME": "Equipment Names",
+              "TAG": "Tag Numbers", "EXECUTOR": "Companies / Contractors"}
+    category = st.selectbox("Data Category", list(labels), format_func=labels.get,
+                            key="admin_master_category")
+    with st.form("admin_master_add_form", clear_on_submit=True):
+        value = st.text_input("Add shared value")
+        submitted = st.form_submit_button("Add Master Data")
+    if submitted:
+        st.error("New master data is added by an authenticated department during its workflow.")
+    rows = db.list_master_data(category, include_inactive=True)
+    if not rows:
+        st.info("No records in this category yet.")
+        return
+    selected_id = st.selectbox("Select Record", [r["id"] for r in rows],
+                               format_func=lambda rid: next(
+                                   f"{r['value']} — {'Active' if r['active'] else 'Inactive'}"
+                                   for r in rows if r["id"] == rid),
+                               key=f"admin_master_record_{category}")
+    current = next(r for r in rows if r["id"] == selected_id)
+    with st.form(f"admin_master_edit_{selected_id}"):
+        corrected = st.text_input("Corrected Value", value=current["value"])
+        active = st.checkbox("Active", value=bool(current["active"]))
+        save = st.form_submit_button("Save Master Data Changes", type="primary")
+    st.caption(f"Created by: {current.get('created_by') or '—'} · Department: "
+               f"{current.get('created_dept') or '—'} · Date: {current.get('created_at') or '—'}")
+    if save:
+        try:
+            db.admin_update_master_data(admin_token, selected_id, corrected)
+            db.admin_set_master_data_active(admin_token, selected_id, active)
+            st.success("Master data record updated.")
+            st.rerun()
+        except (ValueError, PermissionError) as exc:
+            st.error(str(exc))
+
+
 def _render_admin_operations(admin_token):
     """Render administrator-only establishment controls and the audit log."""
     st.subheader("Approved Technician Headcount")
@@ -2643,6 +2682,7 @@ def page_admin_control():
         rerun_current_page()
 
     _render_department_user_admin(token)
+    _render_master_data_admin(token)
     _render_admin_operations(token)
 
 
