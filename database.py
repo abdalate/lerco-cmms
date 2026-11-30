@@ -933,7 +933,7 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
                 log_event(conn, doc_no, "JOB_STARTED", who, f"{prog}%")
             else:
                 log_event(conn, doc_no, "JOB_REOPENED", who)
-        elif prog != (job["progress"] or 0):
+        if prog != (job["progress"] or 0):
             log_event(conn, doc_no, "JOB_PROGRESS", who, f"{prog}%")
 
 
@@ -1189,11 +1189,13 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
     if any(v is None or v < 0 for v in vals):
         raise ValueError("Values cannot be negative")
     with tx() as conn:
-        job = conn.execute("SELECT accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
+        job = conn.execute("SELECT doc_type, doc_date, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("Work Order is finally closed; its hours cannot be modified")
+        if job["doc_type"] == "JC" and _iso(work_date) != job["doc_date"]:
+            raise ValueError("A Job Card is valid for its issue date only. Raise a Work Request if execution must continue on another day.")
         _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
         conn.execute("DELETE FROM labor_log WHERE job_no=? AND work_date=?",
                      (job_no, _iso(work_date)))
