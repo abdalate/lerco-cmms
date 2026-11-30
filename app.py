@@ -96,13 +96,141 @@ def seg(label, options, key, fmt=str, default=None):
 
 
 # ----------------------------------------------------------------------------
-# الشريط العلوي: Sign in as + القائمة (بدل الشريط الجانبي)
+# مصادقة المستخدم: كل حساب مرتبط بقسم واحد ولا يمكن اختيار قسم آخر
 # ----------------------------------------------------------------------------
-_top = st.columns([5, 9])
-_sel = _top[0].segmented_control("Sign in as", ROLES, format_func=db.dept_en, default="PLN",
-                                 key="role", label_visibility="collapsed")
-ROLE = _sel or st.session_state.get("_role", "PLN")
+def _render_department_user_admin(admin_token):
+    st.subheader("Department User Accounts")
+    with st.form("create_department_user_form"):
+        c1, c2 = st.columns(2)
+        username = c1.text_input("Username", key="new_dept_username")
+        display_name = c2.text_input("Employee / User Name", key="new_dept_display")
+        c3, c4, c5 = st.columns([2, 2, 3])
+        password = c3.text_input("Initial Password (10+ characters)", type="password",
+                                 key="new_dept_password")
+        dept = c4.selectbox("Assigned Department", ROLES, format_func=db.dept_en,
+                            key="new_dept_code")
+        create = c5.form_submit_button("Create Account", type="primary")
+    if create:
+        try:
+            db.create_department_user(admin_token, username, password, dept, display_name)
+            st.success(f"Account created for {db.dept_en(dept)}.")
+            st.rerun()
+        except (ValueError, PermissionError) as exc:
+            st.error(str(exc))
+
+    users = db.list_department_users(admin_token)
+    if users:
+        st.markdown("**Existing Accounts**")
+        st.dataframe(pd.DataFrame(users).rename(columns={
+            "username": "Username", "display_name": "User", "dept": "Department",
+            "active": "Active", "created_at": "Created", "updated_at": "Updated"
+        }), hide_index=True, width="stretch")
+        names = [u["username"] for u in users]
+        selected = st.selectbox("Select Account", names, key="admin_selected_dept_user")
+        current = next(u for u in users if u["username"] == selected)
+        with st.form("department_user_status_form"):
+            active = st.checkbox("Account enabled", value=bool(current["active"]))
+            save_status = st.form_submit_button("Save Account Status")
+        if save_status:
+            try:
+                db.set_department_user_active(admin_token, selected, active)
+                st.success("Account status updated.")
+                st.rerun()
+            except (ValueError, PermissionError) as exc:
+                st.error(str(exc))
+        with st.form("department_user_password_form"):
+            new_password = st.text_input("New Password (10+ characters)", type="password")
+            reset = st.form_submit_button("Reset Password")
+        if reset:
+            try:
+                db.reset_department_user_password(admin_token, selected, new_password)
+                st.success("Password reset; existing sessions for this account were revoked.")
+                st.rerun()
+            except (ValueError, PermissionError) as exc:
+                st.error(str(exc))
+    else:
+        st.info("No department accounts have been created yet.")
+
+
+def _admin_session():
+    token = st.session_state.get("admin_token")
+    if token and not db.admin_session_valid(token):
+        st.session_state.pop("admin_token", None)
+        token = None
+    return token
+
+
+_dept_token = st.session_state.get("department_token")
+_dept_user = db.department_user_session(_dept_token) if _dept_token else None
+if not _dept_user:
+    st.session_state.pop("department_token", None)
+    _dept_token = None
+    _admin_token = _admin_session()
+    st.title("LERCO CMMS — Sign In")
+
+    admin_count = db.query("SELECT COUNT(*) AS n FROM admin_accounts")[0]["n"]
+    if not admin_count:
+        st.warning("First-time setup: create the system administrator account.")
+        with st.form("first_admin_setup_form"):
+            setup_user = st.text_input("Administrator Username")
+            setup_pass = st.text_input("Administrator Password (12+ characters)", type="password")
+            setup_confirm = st.text_input("Confirm Administrator Password", type="password")
+            setup_submit = st.form_submit_button("Create Administrator", type="primary")
+        if setup_submit:
+            if setup_pass != setup_confirm:
+                st.error("Passwords do not match.")
+            else:
+                try:
+                    db.create_admin_account(setup_user, setup_pass)
+                    st.success("Administrator created. Sign in below.")
+                    st.rerun()
+                except ValueError as exc:
+                    st.error(str(exc))
+
+    if _admin_token:
+        st.success("Administrator session is active.")
+        _render_department_user_admin(_admin_token)
+        if st.button("Administrator Sign Out", key="admin_login_screen_signout"):
+            db.admin_logout(_admin_token)
+            st.session_state.pop("admin_token", None)
+            st.rerun()
+    else:
+        with st.form("admin_login_form_gate"):
+            admin_user = st.text_input("Administrator Username", key="gate_admin_user")
+            admin_pass = st.text_input("Administrator Password", type="password", key="gate_admin_pass")
+            admin_submit = st.form_submit_button("Administrator Sign In")
+        if admin_submit:
+            token = db.admin_login(admin_user, admin_pass)
+            if token:
+                st.session_state["admin_token"] = token
+                st.rerun()
+            else:
+                st.error("Invalid administrator username or password.")
+
+    st.divider()
+    st.subheader("Department Sign In")
+    with st.form("department_login_form"):
+        login_user = st.text_input("Username", key="department_login_user")
+        login_pass = st.text_input("Password", type="password", key="department_login_pass")
+        login_submit = st.form_submit_button("Sign In", type="primary")
+    if login_submit:
+        token = db.department_user_login(login_user, login_pass)
+        if token:
+            st.session_state["department_token"] = token
+            st.rerun()
+        else:
+            st.error("Invalid username or password, or the account is disabled.")
+    st.stop()
+
+ROLE = _dept_user["dept"]
 st.session_state["_role"] = ROLE
+_top = st.columns([5, 9])
+_top[0].markdown(f"**{_dept_user['display_name']}** · {db.dept_en(ROLE)}")
+if _top[0].button("Sign Out", key="department_signout"):
+    db.department_user_logout(_dept_token)
+    st.session_state.pop("department_token", None)
+    st.session_state.pop("_role", None)
+    st.rerun()
 
 
 def fmt_status(c): return db.STATUS.get(c, c)
@@ -2441,14 +2569,11 @@ def page_daily():
 # ----------------------------------------------------------------------------
 def page_admin_control():
     st.header("Admin Control Panel")
-    token = st.session_state.get("admin_token")
-    if token and not db.admin_session_valid(token):
-        st.session_state.pop("admin_token", None)
-        token = None
+    token = _admin_session()
     if not token:
-        st.caption("Administrator access is separate from the department role selector.")
+        st.caption("Administrator authentication is required.")
         with st.form("admin_login_form"):
-            username = st.text_input("Administrator username", value="admin")
+            username = st.text_input("Administrator username")
             password = st.text_input("Password", type="password")
             submitted = st.form_submit_button("Sign in", type="primary")
         if submitted:
@@ -2466,6 +2591,8 @@ def page_admin_control():
         db.admin_logout(token)
         st.session_state.pop("admin_token", None)
         rerun_current_page()
+
+    _render_department_user_admin(token)
 
     st.subheader("Approved Technician Headcount")
     st.caption("Set the approved technician establishment for each maintenance department. Daily department users cannot change this value.")
