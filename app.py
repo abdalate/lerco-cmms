@@ -162,6 +162,14 @@ def _admin_session():
 
 _dept_token = st.session_state.get("department_token")
 _dept_user = db.department_user_session(_dept_token) if _dept_token else None
+
+# Repair any mixed session left by an earlier application version or browser state.
+# A valid department session always takes precedence and revokes administrator access.
+if _dept_user:
+    stale_admin_token = st.session_state.pop("admin_token", None)
+    if stale_admin_token:
+        db.admin_logout(stale_admin_token)
+
 if not _dept_user:
     st.session_state.pop("department_token", None)
     _dept_token = None
