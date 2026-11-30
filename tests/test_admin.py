@@ -53,10 +53,10 @@ def test_expired_admin_session_is_rejected():
 
 def test_department_user_authentication_is_bound_to_one_department():
     try:
-        db.create_admin_account("account_admin", "AccountAdminPassword2026")
+        db.create_admin_account("admin", "CorrectHorseBattery12")
     except ValueError:
         pass
-    admin = db.admin_login("account_admin", "AccountAdminPassword2026")
+    admin = db.admin_login("admin", "CorrectHorseBattery12")
     assert admin
     db.create_department_user(admin, "mechanical_user", "DepartmentPassword2026",
                               "M", "Mechanical User")
