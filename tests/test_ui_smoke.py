@@ -16,10 +16,10 @@ PAGES = {"PLN": ["home", "review", "sr", "track", "groups", "pm", "tir", "daily"
 
 def _department_token(role):
     try:
-        db.create_admin_account("smoke_admin", "SmokeAdminPassword2026")
+        db.create_admin_account("admin", "CorrectHorseBattery12")
     except ValueError:
         pass
-    admin = db.admin_login("smoke_admin", "SmokeAdminPassword2026")
+    admin = db.admin_login("admin", "CorrectHorseBattery12")
     assert admin, "Smoke-test administrator must authenticate"
     username = f"smoke_{role.lower()}"
     existing = {u["username"] for u in db.list_department_users(admin)}
