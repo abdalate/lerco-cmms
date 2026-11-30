@@ -788,6 +788,8 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
         raise ValueError("Type must be JC or WO")
     if doc_type == "WO" and not data.get("wr_no"):
         raise ValueError("Cannot issue a Work Order without a Work Request")
+    if doc_type == "JC" and data.get("wr_no"):
+        raise ValueError("A Job Card cannot be linked directly to a Work Request; close it and raise a new Work Request if more work is needed")
     if exec_dept not in dept_codes("MAINTENANCE"):
         raise ValueError("Executing department must be M, E, or I")
     if not (description or "").strip():
@@ -898,6 +900,8 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
             raise ValueError("Document does not exist")
         if job["status"] == "C" and (job["accepted_date"] or job["auto_closed_at"]):
             raise ValueError("Work Order is finally closed; its status cannot be changed or reopened")
+        if job["doc_type"] == "JC" and on_date != job["doc_date"]:
+            raise ValueError("A Job Card can only be updated on its issue date. Close it and raise a Work Request if more work is needed.")
         old = job["status"]
         if new_status == "O" and job["doc_type"] == "WO" and not job["stock_checked"]:
             raise ValueError("Execution cannot start before confirming the theoretical stock check")
@@ -1156,11 +1160,13 @@ def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
         if v is None or v < 0:
             raise ValueError("Values cannot be negative")
     with tx() as conn:
-        job = conn.execute("SELECT accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
+        job = conn.execute("SELECT doc_type, doc_date, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("Work Order is finally closed; hours cannot be recorded")
+        if job["doc_type"] == "JC" and _iso(work_date) != job["doc_date"]:
+            raise ValueError("A Job Card is valid for its issue date only. Raise a Work Request if execution must continue on another day.")
         _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
         _validate_daily_contract_hours(conn, job_no, work_date, cont_hours, replacing=True)
         # The legacy database has a non-unique index on (job_no, work_date),
@@ -1201,9 +1207,11 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
 
 def add_spare(job_no, stock_no, description, unit, qty, returned=0):
     with tx() as conn:
-        job = conn.execute("SELECT accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
+        job = conn.execute("SELECT doc_type, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
+        if job["doc_type"] == "JC":
+            raise ValueError("Spare parts cannot be recorded against a Job Card. Close it and raise a Work Request for a Work Order.")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("Work Order is finally closed; spare parts cannot be added")
         conn.execute(
@@ -1256,6 +1264,12 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
         raise ValueError("Cannot issue a Service Request without a Work Request")
     if service_type not in SERVICE_TYPES:
         raise ValueError("Invalid service type")
+    if job_no:
+        linked_job = get_job(job_no)
+        if not linked_job:
+            raise ValueError("Linked Work Order or Job Card does not exist")
+        if linked_job["doc_type"] == "JC":
+            raise ValueError("A Service Request cannot be linked to a Job Card. Raise a Work Request and issue a Work Order instead.")
     if not (description or "").strip():
         raise ValueError("Description is required")
     if not _clean(executor):
