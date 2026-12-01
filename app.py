@@ -26,7 +26,8 @@ st.markdown("""
 html, body, [data-testid="stAppViewContainer"], .stMarkdown, label,
 .stTextInput, .stTextArea, .stSelectbox, [data-testid="stDialog"] {
     direction: ltr; text-align: left;
-    font-family: Tahoma, "Segoe UI", Arial, sans-serif;
+    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+    font-size: 15px;
 }
 /* No sidebar: tables use the full screen width. */
 [data-testid="stSidebar"], [data-testid="collapsedControl"],
@@ -50,11 +51,14 @@ button[data-testid^="stBaseButton-segmented_control"] {
     border-radius: .5rem !important; margin: 0 !important; }
 
 /* Application header and navigation */
-.lerco-header-company { font-size:1.18rem; font-weight:850; color:#075c3a; line-height:1.5; }
-.lerco-header-en { font-size:.78rem; font-weight:800; letter-spacing:.11em; color:#6b5734; margin-top:2px; }
-.lerco-header-sub { color:#597366; font-size:.73rem; margin-top:4px; }
-.lerco-header-dept { text-align:right; color:#075c3a; font-size:1.28rem; font-weight:850; }
-.lerco-header-user { text-align:right; color:#597366; font-size:.77rem; margin-top:6px; }
+.lerco-header-company { font-size:1.08rem; font-weight:850; color:#075c3a; line-height:1.45; text-align:right; }
+.lerco-header-en { font-size:.82rem; font-weight:800; letter-spacing:.055em; color:#5b4a2d; margin-top:4px; text-align:right; }
+.lerco-header-sub { color:#405c4d; font-size:.82rem; margin-top:5px; text-align:right; }
+.lerco-header-dept { text-align:left; color:#075c3a; font-size:1.38rem; font-weight:850; line-height:1.25; }
+.lerco-header-user { text-align:left; color:#405c4d; font-size:.86rem; margin-top:7px; }
+.lerco-header-dept-col { border-left:3px solid #8dc63f; padding-left:16px; }
+.lerco-header-company-col { padding-right:8px; }
+.lerco-header-signout { display:flex; justify-content:flex-end; }
 .st-key-lerco_header {
     background:linear-gradient(105deg,#e2eee5 0%,#edf4ef 52%,#dcebe1 100%) !important;
     border:1px solid #b8d0c0 !important;
@@ -80,7 +84,7 @@ div[data-testid="stSegmentedControl"] button {
     min-height:39px !important; padding:7px 11px !important;
     border:1px solid #cbdcd1 !important; border-radius:9px !important;
     background:#f9fcfa !important; color:#365747 !important;
-    font-size:.78rem !important; font-weight:750 !important;
+    font-size:.9rem !important; font-weight:700 !important;
     box-shadow:0 2px 5px rgba(14,65,42,.035) !important;
 }
 div[data-testid="stSegmentedControl"] button[aria-pressed="true"] {
@@ -312,7 +316,7 @@ def _admin_session():
 
 
 def _render_lerco_brand(department=None, user_name=None, detail=None):
-    """Render a unified soft-green LERCO masthead with department and sign-out action."""
+    """Render the LERCO masthead with department beside the logo and company identity at right."""
     logo_data = (Path(__file__).parent / "assets" / "lerco_logo.jpg.b64").read_text(encoding="ascii")
     logo_image = Image.open(io.BytesIO(base64.b64decode(logo_data))).convert("RGBA")
     pixels = logo_image.load()
@@ -326,16 +330,11 @@ def _render_lerco_brand(department=None, user_name=None, detail=None):
     logo_buffer.seek(0)
     sign_out = False
     with st.container(key="lerco_header"):
-        logo_col, name_col, dept_col = st.columns([0.78, 4.5, 2.7], vertical_alignment="center")
+        logo_col, dept_col, company_col, action_col = st.columns(
+            [0.78, 2.7, 4.4, 1.05], vertical_alignment="center"
+        )
         with logo_col:
             st.image(logo_buffer, width=76)
-        with name_col:
-            st.markdown(
-                '<div class="lerco-header-company">الشركة الليبية الإماراتية لتكرير النفط</div>'
-                '<div class="lerco-header-en">LIBYAN EMIRATI REFINING COMPANY</div>'
-                '<div class="lerco-header-sub">LERCO · Maintenance Management System</div>',
-                unsafe_allow_html=True
-            )
         if department:
             with dept_col:
                 st.markdown(
@@ -344,6 +343,15 @@ def _render_lerco_brand(department=None, user_name=None, detail=None):
                     f'{" · " + detail if detail else ""}</div>',
                     unsafe_allow_html=True
                 )
+        with company_col:
+            st.markdown(
+                '<div class="lerco-header-company">الشركة الليبية الإماراتية لتكرير النفط</div>'
+                '<div class="lerco-header-en">LIBYAN EMIRATI REFINING COMPANY</div>'
+                '<div class="lerco-header-sub">LERCO · Maintenance Management System</div>',
+                unsafe_allow_html=True
+            )
+        if department:
+            with action_col:
                 sign_out = st.button("Sign Out", key="department_signout", type="secondary")
     return sign_out
 
@@ -2287,7 +2295,7 @@ def page_planning_home():
     .planning-date { position:absolute; right:28px; bottom:25px; color:#e4f4ea;
         font-size:.8rem; font-weight:650; text-align:right; z-index:1; }
     .planning-section-label { display:flex; align-items:center; gap:9px;
-        font-size:.8rem; letter-spacing:.11em; text-transform:uppercase;
+        font-size:.9rem; letter-spacing:.045em; text-transform:uppercase;
         color:#547064; font-weight:800; margin:17px 0 10px; }
     .planning-section-label:before { content:""; width:4px; height:17px;
         background:#8dc63f; border-radius:4px; }
@@ -2300,10 +2308,10 @@ def page_planning_home():
     .planning-kpi.gold { border-top-color:#c89a37; }
     .planning-kpi.blue { border-top-color:#477eaa; }
     .planning-kpi.olive { border-top-color:#8da83e; }
-    .planning-kpi-label { color:#526b5e; font-size:.82rem; font-weight:800; letter-spacing:.025em; }
+    .planning-kpi-label { color:#405b4d; font-size:.9rem; font-weight:800; letter-spacing:0; }
     .planning-kpi-value { color:#123d2b; font-size:2.15rem; font-weight:850;
         line-height:1.25; margin:8px 0 4px; }
-    .planning-kpi-note { color:#71847a; font-size:.78rem; }
+    .planning-kpi-note { color:#52675b; font-size:.86rem; }
     .planning-empty {
         display:flex; align-items:center; gap:14px; padding:19px 20px;
         border:1px dashed #b8cbbf; border-radius:13px; background:#f8fbf9;
@@ -2314,8 +2322,8 @@ def page_planning_home():
         align-items:center; justify-content:center; background:#e8f3ec;
         color:#0b6542; font-size:1.1rem; font-weight:900; flex:0 0 42px;
     }
-    .planning-empty-title { font-size:.9rem; font-weight:800; color:#234536; }
-    .planning-empty-note { font-size:.78rem; color:#71847a; margin-top:3px; }
+    .planning-empty-title { font-size:1rem; font-weight:800; color:#183f2d; }
+    .planning-empty-note { font-size:.86rem; color:#52675b; margin-top:4px; }
     .planning-action {
         display:flex; align-items:center; gap:13px; background:#fff;
         border:1px solid #e4ebe6; border-radius:12px; padding:12px 14px;
@@ -2324,8 +2332,8 @@ def page_planning_home():
     .planning-action-mark { width:36px; height:36px; flex:0 0 36px;
         display:flex; align-items:center; justify-content:center;
         border-radius:10px; background:#eaf4ed; color:#0b6542; font-weight:900; }
-    .planning-action-title { color:#234536; font-size:.9rem; font-weight:800; }
-    .planning-action-desc { color:#71847a; font-size:.77rem; margin-top:4px; }
+    .planning-action-title { color:#183f2d; font-size:1rem; font-weight:800; }
+    .planning-action-desc { color:#52675b; font-size:.86rem; margin-top:5px; }
     .planning-action-count { margin-left:auto; min-width:34px; text-align:center;
         padding:5px 9px; border-radius:20px; background:#f0f5f1;
         color:#0b6542; font-weight:850; font-size:.86rem; }
