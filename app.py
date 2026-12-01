@@ -52,66 +52,68 @@ button[data-testid^="stBaseButton-segmented_control"] {
     border-radius: .5rem !important; margin: 0 !important; }
 
 /* Application header and navigation */
-.lerco-header-company { font-size:1.15rem; font-weight:850; color:#075c3a; line-height:1.48; text-align:left; }
-.lerco-header-en { font-size:.88rem; font-weight:750; letter-spacing:.02em; color:#51452f; margin-top:5px; text-align:left; }
-.lerco-header-sub { color:#344f40; font-size:.86rem; margin-top:6px; text-align:left; }
-.lerco-header-dept { text-align:center; color:#075c3a; font-size:1.42rem; font-weight:850; line-height:1.3; }
-.lerco-header-user { text-align:center; color:#294d3a; font-size:1rem; font-weight:750; margin-top:8px; }
+.lerco-header-company { font-size:1.15rem; font-weight:850; color:#455338; line-height:1.48; text-align:left; }
+.lerco-header-en { font-size:.88rem; font-weight:750; letter-spacing:.02em; color:#6B5734; margin-top:5px; text-align:left; }
+.lerco-header-sub { color:#455338; font-size:.88rem; font-weight:600; margin-top:6px; text-align:left; }
+.lerco-header-dept { text-align:center; color:#455338; font-size:1.42rem; font-weight:850; line-height:1.3; }
+.lerco-header-user { text-align:center; color:#455338; font-size:1rem; font-weight:800; margin-top:8px; }
 .lerco-header-brand { display:flex; align-items:center; gap:14px; min-width:0; }
 .lerco-header-logo { flex:0 0 auto; }
 .lerco-header-company-wrap { flex:1 1 auto; min-width:0; padding:4px 8px; }
 .st-key-lerco_header {
-    background:linear-gradient(105deg,#e2eee5 0%,#edf4ef 52%,#dcebe1 100%) !important;
-    border:1px solid #b8d0c0 !important;
+    background:linear-gradient(105deg,#e6efdc 0%,#EFF4E9 52%,#e0ecd3 100%) !important;
+    border:1px solid #c3d4b5 !important;
     border-radius:16px !important;
     box-shadow:0 7px 20px rgba(12,76,48,.075) !important;
     padding:14px 18px !important;
 }
 .st-key-lerco_header [data-testid="stHorizontalBlock"] { align-items:center !important; }
 .st-key-department_signout button {
-    width:48px !important; height:48px !important; min-height:48px !important;
+    width:50px !important; height:50px !important; min-height:50px !important;
     padding:0 !important; border-radius:50% !important; overflow:hidden !important;
-    background:#075c3a !important; color:transparent !important;
-    -webkit-text-fill-color:transparent !important; border:1px solid #075c3a !important;
+    background:#8AB851 !important; color:#455338 !important;
+    border:1px solid #789f43 !important; gap:0 !important;
     display:flex !important; align-items:center !important; justify-content:center !important;
 }
+.st-key-department_signout button [data-testid="stMarkdownContainer"] { display:none !important; }
 .st-key-department_signout button [data-testid="stIconMaterial"],
 .st-key-department_signout button .material-symbols-rounded {
-    color:#fff !important; -webkit-text-fill-color:#fff !important; font-size:1.45rem !important;
+    color:#455338 !important; -webkit-text-fill-color:#455338 !important;
+    font-size:1.55rem !important; margin:0 !important;
 }
-.st-key-department_signout button:hover { background:#16834a !important; border-color:#16834a !important; }
+.st-key-department_signout button:hover { background:#9CC945 !important; border-color:#789f43 !important; }
 /* Login form uses the same LERCO green as the authenticated workspace. */
 .st-key-unified_login_type button[aria-pressed="true"] {
-    background:#e2f0e6 !important; color:#075c3a !important;
-    border:1.5px solid #16834a !important; box-shadow:inset 0 0 0 1px rgba(22,131,74,.08) !important;
+    background:#8AB851 !important; color:#455338 !important;
+    border:1.5px solid #789f43 !important; box-shadow:inset 0 0 0 1px rgba(69,83,56,.08) !important;
 }
 [data-testid="stFormSubmitButton"] button[kind="primary"],
 [data-testid="stForm"] button[kind="primary"] {
-    background:#16834a !important; color:#fff !important; border-color:#16834a !important;
+    background:#8AB851 !important; color:#455338 !important; border-color:#789f43 !important; font-weight:800 !important;
 }
 [data-testid="stFormSubmitButton"] button[kind="primary"]:hover,
 [data-testid="stForm"] button[kind="primary"]:hover {
-    background:#075c3a !important; border-color:#075c3a !important;
+    background:#9CC945 !important; border-color:#789f43 !important; color:#455338 !important;
 }
 .lerco-nav-caption { color:#597366; font-size:.76rem; font-weight:850; letter-spacing:.09em;
     text-transform:uppercase; margin:8px 0 5px 2px; }
-.st-key-lerco_navigation { padding:10px 10px !important; border:1px solid #bdcec3 !important;
-    border-radius:16px !important; background:#f4f8f5 !important;
+.st-key-lerco_navigation { padding:12px 12px !important; border:1px solid #c3d4b5 !important;
+    border-radius:17px !important; background:#f5f8ef !important;
     box-shadow:0 5px 16px rgba(23,65,43,.06) !important; }
 .st-key-lerco_navigation [data-testid="stHorizontalBlock"] { align-items:stretch !important; gap:7px !important; }
 .st-key-lerco_navigation .stButton button,
 .st-key-lerco_navigation [data-testid="stPopover"] > button {
     min-height:66px !important; height:66px !important; padding:8px 7px !important;
-    border-radius:13px !important; border:1px solid #c5d6cb !important;
-    background:#fff !important; color:#234d39 !important;
+    border-radius:13px !important; border:1px solid #cbd8c2 !important;
+    background:#fff !important; color:#455338 !important;
     font-size:.88rem !important; font-weight:750 !important;
     white-space:normal !important; line-height:1.18 !important;
     box-shadow:0 3px 9px rgba(24,68,46,.055) !important;
 }
 .st-key-lerco_navigation .stButton button[kind="primary"] {
-    background:linear-gradient(180deg,#25a96b 0%,#0d7549 100%) !important;
-    color:#fff !important; border:1.5px solid #0c7548 !important;
-    box-shadow:0 5px 12px rgba(12,117,72,.19) !important;
+    background:#8AB851 !important; color:#455338 !important;
+    border:1.5px solid #789f43 !important;
+    box-shadow:0 5px 12px rgba(96,125,57,.16) !important;
 }
 .st-key-lerco_navigation .stButton button [data-testid="stIconMaterial"],
 .st-key-lerco_navigation .stButton button .material-symbols-rounded,
@@ -121,19 +123,19 @@ button[data-testid^="stBaseButton-segmented_control"] {
 }
 .st-key-lerco_navigation .stButton button:hover,
 .st-key-lerco_navigation [data-testid="stPopover"] > button:hover {
-    background:#edf5ef !important; border-color:#83b397 !important; color:#075c3a !important;
+    background:#e8f0dd !important; border-color:#9CC945 !important; color:#455338 !important;
 }
 .st-key-lerco_navigation [data-testid="stPopoverBody"] { border:1px solid #cbdcd1 !important; border-radius:10px !important; }
 
 /* LERCO corporate identity */
 :root {
-    --lerco-green: #16834A;
-    --lerco-green-dark: #075C3A;
-    --lerco-lime: #8DC63F;
-    --lerco-yellow: #F4E600;
+    --lerco-green: #8AB851;
+    --lerco-green-dark: #455338;
+    --lerco-lime: #9CC945;
+    --lerco-yellow: #E2E444;
     --lerco-brown: #6B5734;
 }
-[data-testid="stAppViewContainer"] { background:#f2f5f3; }
+[data-testid="stAppViewContainer"] { background:#EFF4E9 !important; }
 .block-container { max-width:1120px; padding-top:1.2rem; }
 .login-top-space { height:clamp(24px, 7vh, 76px); }
 div[data-testid="stVerticalBlockBorderWrapper"] { border-radius:14px !important; border:1px solid #b5c5bc !important; background:#fff !important; box-shadow:0 14px 36px rgba(18,65,43,.08) !important; }
@@ -154,16 +156,18 @@ div[data-testid="stForm"] {
     color:#17251d !important; border-radius:7px !important;
 }
 [data-testid="stTextInput"] input:focus, [data-testid="stTextArea"] textarea:focus {
-    border-color:#16834A !important; box-shadow:0 0 0 2px rgba(22,131,74,.16) !important;
+    border-color:#8AB851 !important; box-shadow:0 0 0 2px rgba(138,184,81,.22) !important;
 }
 [data-testid="stTextInput"] label, [data-testid="stForm"] label {
     color:#26382e !important; font-weight:600 !important;
 }
 .stButton button[kind="primary"], .stFormSubmitButton button[kind="primary"] {
-    background:var(--lerco-green) !important; border-color:var(--lerco-green) !important;
+    background:var(--lerco-green) !important; color:var(--lerco-green-dark) !important;
+    border-color:#789f43 !important; font-weight:800 !important;
 }
 .stButton button[kind="primary"]:hover, .stFormSubmitButton button[kind="primary"]:hover {
-    background:var(--lerco-green-dark) !important; border-color:var(--lerco-green-dark) !important;
+    background:var(--lerco-lime) !important; color:var(--lerco-green-dark) !important;
+    border-color:#789f43 !important;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -361,12 +365,18 @@ def _render_lerco_brand(department=None, user_name=None, detail=None):
     sign_out = False
     with st.container(key="lerco_header"):
         if department:
-            brand_col, dept_col, action_col = st.columns([4.5, 3.5, 0.55], vertical_alignment="center")
+            # Equal-width zones place the department title at the true horizontal center.
+            brand_col, dept_col, action_col = st.columns([1, 1, 1], vertical_alignment="center")
         else:
-            # On the login screen, center the complete logo + company identity lockup.
+            # Center the full logo + company lockup on the login screen.
             _left_space, brand_col, _right_space = st.columns([1.15, 4.7, 1.15], vertical_alignment="center")
         with brand_col:
-            logo_col, company_col = st.columns([0.85, 3.65], vertical_alignment="center")
+            if department:
+                logo_col, company_col = st.columns([0.85, 3.65], vertical_alignment="center")
+            else:
+                _brand_gap_left, logo_col, company_col, _brand_gap_right = st.columns(
+                    [1.0, 0.85, 3.65, 1.0], vertical_alignment="center"
+                )
             with logo_col:
                 st.image(logo_buffer, width=76)
             with company_col:
@@ -385,8 +395,10 @@ def _render_lerco_brand(department=None, user_name=None, detail=None):
                     unsafe_allow_html=True
                 )
             with action_col:
-                sign_out = st.button("Sign Out", key="department_signout", type="secondary",
-                                     icon=":material/logout:", help="Sign Out")
+                _action_gap, _action_button_col = st.columns([3.0, 0.55], vertical_alignment="center")
+                with _action_button_col:
+                    sign_out = st.button(" ", key="department_signout", type="secondary",
+                                         icon=":material/logout:", help="Sign Out")
     return sign_out
 
 _dept_token = st.session_state.get("department_token")
@@ -2308,35 +2320,35 @@ def page_planning_home():
     # Page-scoped visual system. All values are sourced from the existing overview.
     st.markdown("""
     <style>
-    [data-testid="stAppViewContainer"] { background:#e6eee9 !important; }
+    [data-testid="stAppViewContainer"] { background:#EFF4E9 !important; }
     .block-container { background:transparent !important; }
     .planning-shell { color:#143d2d; }
     .planning-section-label {
         display:flex; align-items:center; gap:10px;
-        color:#174d38; font-size:1.04rem; font-weight:850;
+        color:#455338; font-size:1.04rem; font-weight:850;
         letter-spacing:.025em; text-transform:uppercase; margin:19px 0 12px;
     }
     .planning-section-label:before {
         content:""; width:5px; height:22px; flex:0 0 5px;
-        background:#16a064; border-radius:4px;
+        background:#9CC945; border-radius:4px;
     }
     .planning-kpi {
         display:flex; align-items:center; gap:17px; min-height:132px;
         padding:19px 20px; border-radius:17px; background:#fff;
-        border:1px solid #d6e1d9; border-top:6px solid #1ca467;
+        border:1px solid #d4dfc9; border-top:6px solid #8AB851;
         box-shadow:0 7px 18px rgba(25,68,47,.09);
     }
-    .planning-kpi.gold { border-top-color:#e6a51c; }
-    .planning-kpi.blue { border-top-color:#398bd0; }
-    .planning-kpi.olive { border-top-color:#8b6bd1; }
+    .planning-kpi.gold { border-top-color:#E2E444; }
+    .planning-kpi.blue { border-top-color:#8fb9c5; }
+    .planning-kpi.olive { border-top-color:#9CC945; }
     .planning-kpi-icon {
         width:62px; height:62px; flex:0 0 62px; border-radius:50%;
         display:flex; align-items:center; justify-content:center;
-        background:#e2f3e9; color:#15965e;
+        background:#eaf2df; color:#455338;
     }
-    .planning-kpi.gold .planning-kpi-icon { background:#fff2d7; color:#d99a16; }
-    .planning-kpi.blue .planning-kpi-icon { background:#e1effb; color:#2d80c2; }
-    .planning-kpi.olive .planning-kpi-icon { background:#eee8fc; color:#8260c7; }
+    .planning-kpi.gold .planning-kpi-icon { background:#f8f6d8; color:#6b7040; }
+    .planning-kpi.blue .planning-kpi-icon { background:#e5eff0; color:#426875; }
+    .planning-kpi.olive .planning-kpi-icon { background:#e8f0d9; color:#455338; }
     .planning-kpi-icon svg { width:31px; height:31px; display:block; }
     .planning-kpi-content { min-width:0; }
     .planning-kpi-label { color:#244a38; font-size:.96rem; font-weight:800; line-height:1.25; }
@@ -2344,28 +2356,28 @@ def page_planning_home():
     .planning-kpi-note { color:#52675b; font-size:.88rem; line-height:1.35; }
     .planning-action {
         display:flex; align-items:center; gap:14px; min-height:76px;
-        background:#fff; border:1px solid #d6e1d9; border-radius:15px;
+        background:#fff; border:1px solid #d4dfc9; border-radius:15px;
         padding:13px 17px; margin:0 0 10px;
         box-shadow:0 4px 12px rgba(25,68,47,.065);
     }
     .planning-action-mark {
         width:50px; height:50px; flex:0 0 50px; border-radius:50%;
         display:flex; align-items:center; justify-content:center;
-        background:#ddf1e5; color:#0c7650; font-size:1rem; font-weight:900;
+        background:#e8f0dd; color:#455338; font-size:1rem; font-weight:900;
     }
     .planning-action-copy { min-width:0; }
-    .planning-action-title { color:#153f2e; font-size:.98rem; font-weight:850; line-height:1.25; }
-    .planning-action-desc { color:#52675b; font-size:.87rem; line-height:1.35; margin-top:4px; }
+    .planning-action-title { color:#455338; font-size:.98rem; font-weight:850; line-height:1.25; }
+    .planning-action-desc { color:#59634a; font-size:.87rem; line-height:1.35; margin-top:4px; }
     .planning-action-count {
         margin-left:auto; min-width:40px; height:40px; padding:0 9px;
         display:flex; align-items:center; justify-content:center;
-        border-radius:50%; background:#e6f3eb; color:#0b7550;
+        border-radius:50%; background:#e8f0dd; color:#455338;
         font-weight:900; font-size:.95rem; flex:0 0 auto;
     }
     .planning-action-count.alert { background:#fff0d8; color:#9b6513; }
     .planning-empty {
         display:flex; align-items:center; gap:15px; padding:21px 22px;
-        border:1px dashed #a9c3b3; border-radius:15px; background:#f5faf6;
+        border:1px dashed #b7c9a8; border-radius:15px; background:#F8FAF4;
         color:#526b5e; margin-top:8px;
     }
     .planning-empty-icon {
