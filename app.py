@@ -397,7 +397,7 @@ def _render_lerco_brand(department=None, user_name=None, detail=None):
             with action_col:
                 _action_gap, _action_button_col = st.columns([3.0, 0.55], vertical_alignment="center")
                 with _action_button_col:
-                    sign_out = st.button(" ", key="department_signout", type="secondary",
+                    sign_out = st.button("", key="department_signout", type="secondary",
                                          icon=":material/logout:", help="Sign Out")
     return sign_out
 
@@ -2352,7 +2352,7 @@ def page_planning_home():
     .planning-kpi-icon svg { width:31px; height:31px; display:block; }
     .planning-kpi-content { min-width:0; }
     .planning-kpi-label { color:#244a38; font-size:.96rem; font-weight:800; line-height:1.25; }
-    .planning-kpi-value { color:#073f2e; font-size:2.15rem; font-weight:900; line-height:1.12; margin:5px 0 4px; }
+    .planning-kpi-value { color:#455338; font-size:2.15rem; font-weight:900; line-height:1.12; margin:5px 0 4px; }
     .planning-kpi-note { color:#52675b; font-size:.88rem; line-height:1.35; }
     .planning-action {
         display:flex; align-items:center; gap:14px; min-height:76px;
@@ -2390,7 +2390,7 @@ def page_planning_home():
     .planning-footnote { color:#52675b; font-size:.86rem; margin:3px 0 12px; }
     div[data-testid="stTabs"] button { font-weight:750; font-size:.95rem; }
     div[data-testid="stTabs"] [aria-selected="true"] {
-        color:#075c3a !important; border-bottom-color:#16834a !important;
+        color:#455338 !important; border-bottom-color:#8AB851 !important;
     }
     </style>
     """, unsafe_allow_html=True)
