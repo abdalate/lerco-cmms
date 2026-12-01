@@ -1129,6 +1129,57 @@ def dlg_spare(job_no):
 
 
 # ----------------------------------------------------------------------------
+# Annual Plan dashboard summary (shared across Planning, Production and Maintenance)
+# ----------------------------------------------------------------------------
+def _annual_plan_dashboard_rows(prod_dept=None, maint_dept=None):
+    """Return current-year plan items, scoped to the requesting or executing department."""
+    year = date.today().year
+    products = [prod_dept] if prod_dept else PROD
+    rows = []
+    for production in products:
+        for item in db.plan_items_list(year, production, dept=maint_dept):
+            rows.append(dict(item, prod_dept=production))
+    return rows
+
+
+def _render_annual_plan_dashboard(prod_dept=None, maint_dept=None):
+    """Show annual-plan KPIs and item-level follow-up on operational dashboards."""
+    today = date.today()
+    items = _annual_plan_dashboard_rows(prod_dept=prod_dept, maint_dept=maint_dept)
+    st.divider()
+    st.subheader(f"Annual Plan — {today.year}")
+    if not items:
+        st.info("No Annual Plan items are registered for this department and year.")
+        return
+
+    due_month = [item for item in items if item["month"] == today.month]
+    submitted = sum(1 for item in items if item.get("wr_no"))
+    completed = sum(1 for item in items if item.get("status") == "C")
+    overdue = sum(1 for item in items
+                  if item["month"] < today.month and item.get("status") != "C")
+
+    cards = st.columns(5)
+    for col, label, value in zip(
+            cards,
+            ["Planned Items (Year)", "Due This Month", "Work Requests Submitted",
+             "Completed", "Overdue"],
+            [len(items), len(due_month), submitted, completed, overdue]):
+        col.metric(label, value)
+
+    detail_rows = [{
+        "Item Code": item.get("code") or "—",
+        "Production": db.dept_en(item["prod_dept"]),
+        "Month": db.MONTHS_EN[item["month"] - 1],
+        "Equipment": ", ".join(item.get("tags") or []) or item.get("eq_type") or "—",
+        "Plan Type": db.PLAN_TYPES.get(item.get("plan_type"), item.get("plan_type") or "—"),
+        "Work Request": item.get("wr_no") or "Not submitted",
+        "Status": db.PM_STATUS_AR.get(item.get("status"), item.get("status") or "—"),
+        "Overdue": "Yes" if item["month"] < today.month and item.get("status") != "C" else "No",
+    } for item in items]
+    show_df(detail_rows, height=_h(len(detail_rows), 360))
+
+
+# ----------------------------------------------------------------------------
 # لوحة المتابعة
 # ----------------------------------------------------------------------------
 def page_dashboard():
@@ -1167,6 +1218,7 @@ def page_dashboard():
 
     st.header("Planning & Programming — Overview Dashboard")
     st.caption(f"Detailed operational analysis · {today.isoformat()}")
+    _render_annual_plan_dashboard()
 
     st.subheader("Work Request Pipeline")
     m = st.columns(5)
@@ -1259,6 +1311,7 @@ def page_department_dashboard():
     today = date.today()
     st.header(f"{db.dept_en(dept)} — Department Dashboard")
     st.caption("Department KPIs include Work Orders and direct Job Cards assigned to this department.")
+    _render_annual_plan_dashboard(maint_dept=dept)
 
     doc_counts = db.query(
         """SELECT doc_type, status, COUNT(*) AS n FROM jobs
@@ -1855,6 +1908,7 @@ def page_production_dashboard():
 
     st.header(f"{dept_name} — Department Dashboard")
     st.caption(f"Read-only operational overview for {dept_name}. Data is restricted to this requesting department.")
+    _render_annual_plan_dashboard(prod_dept=dept)
     k = st.columns(5)
     k[0].metric("Work Requests", wr_total)
     k[1].metric("New / Under Review", new_count + study_count)
