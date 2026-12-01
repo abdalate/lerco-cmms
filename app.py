@@ -54,8 +54,14 @@ button[data-testid^="stBaseButton-segmented_control"] {
     --lerco-brown: #6B5734;
 }
 [data-testid="stAppViewContainer"] {
-    background: linear-gradient(180deg, rgba(22,131,74,.045) 0%, transparent 250px);
+    background:
+      radial-gradient(ellipse at 10% 5%, rgba(141,198,63,.22), transparent 36%),
+      radial-gradient(ellipse at 94% 15%, rgba(244,230,0,.16), transparent 32%),
+      linear-gradient(140deg, #edf5ed 0%, #f7f8ef 48%, #e8f1e7 100%);
 }
+.block-container { max-width: 1120px; padding-top: 2rem; }
+[data-testid="stForm"] { box-shadow: 0 12px 32px rgba(8,75,47,.09); }
+
 .lerco-brand {
     display:flex; align-items:center; gap:16px;
     padding:14px 18px; margin:4px 0 18px 0;
@@ -263,35 +269,19 @@ def _admin_session():
 
 
 def _render_lerco_brand():
-    """Consistent company identity header for sign-in and authenticated pages."""
-    st.markdown("""
-    <div class="lerco-brand">
-      <div class="lerco-mark">
-        <svg viewBox="0 0 100 100" width="54" height="54" role="img" aria-label="LERCO">
-          <defs>
-            <linearGradient id="lercoLeaf" x1="0" y1="1" x2="1" y2="0">
-              <stop offset="0" stop-color="#075C3A"/>
-              <stop offset=".55" stop-color="#8DC63F"/>
-              <stop offset="1" stop-color="#F4E600"/>
-            </linearGradient>
-          </defs>
-          <g fill="url(#lercoLeaf)">
-            <path d="M50 5 C62 22 66 31 56 43 C53 46 51 48 50 52 C48 48 45 46 42 43 C33 32 39 18 50 5Z"/>
-            <path d="M95 50 C78 62 69 66 57 56 C54 53 52 51 48 50 C52 48 54 45 57 42 C69 33 82 39 95 50Z"/>
-            <path d="M50 95 C38 78 34 69 44 57 C47 54 49 52 50 48 C52 52 55 54 58 57 C67 69 61 82 50 95Z"/>
-            <path d="M5 50 C22 38 31 34 43 44 C46 47 48 49 52 50 C48 52 46 55 43 58 C31 67 18 61 5 50Z"/>
-          </g>
-          <path d="M50 30 C43 43 37 54 40 68 C42 79 58 79 61 68 C64 54 57 42 50 30Z" fill="#6B5734"/>
-          <path d="M51 40 C47 51 45 57 46 64" fill="none" stroke="#F4E600" stroke-width="3" stroke-linecap="round"/>
-        </svg>
-      </div>
-      <div>
-        <div class="lerco-brand-ar">الشركة الليبية الإماراتية لتكرير النفط</div>
-        <div class="lerco-brand-en">LIBYAN EMIRATI REFINING COMPANY</div>
-        <div class="lerco-brand-sub">LERCO · Maintenance Management System</div>
-      </div>
-    </div>
-    """, unsafe_allow_html=True)
+    """Show the original LERCO logo and corporate name."""
+    st.markdown('<div class="lerco-brand">', unsafe_allow_html=True)
+    logo_col, name_col = st.columns([1, 5], vertical_alignment="center")
+    with logo_col:
+        st.image("assets/lerco_logo.jpg", width=104)
+    with name_col:
+        st.markdown(
+            '<div class="lerco-brand-ar">الشركة الليبية الإماراتية لتكرير النفط</div>'
+            '<div class="lerco-brand-en">LIBYAN EMIRATI REFINING COMPANY</div>'
+            '<div class="lerco-brand-sub">LERCO · Maintenance Management System</div>',
+            unsafe_allow_html=True
+        )
+    st.markdown('</div>', unsafe_allow_html=True)
 
 
 _dept_token = st.session_state.get("department_token")
@@ -309,66 +299,67 @@ if not _dept_user:
     _dept_token = None
     _admin_token = _admin_session()
     _render_lerco_brand()
-    st.markdown('<div class="lerco-section"><h2>System Access</h2><span>Sign in with your assigned account</span></div>', unsafe_allow_html=True)
+    st.markdown('<div class="lerco-section"><h2>System Access</h2><span>One secure sign-in for all authorized users</span></div>', unsafe_allow_html=True)
 
     admin_count = db.query("SELECT COUNT(*) AS n FROM admin_accounts")[0]["n"]
     if not admin_count:
-        st.warning("First-time setup: create the system administrator account.")
-        with st.form("first_admin_setup_form"):
-            setup_user = st.text_input("Administrator Username")
-            setup_pass = st.text_input("Administrator Password (12+ characters)", type="password")
-            setup_confirm = st.text_input("Confirm Administrator Password", type="password")
-            setup_submit = st.form_submit_button("Create Administrator", type="primary")
-        if setup_submit:
-            if setup_pass != setup_confirm:
-                st.error("Passwords do not match.")
-            else:
-                try:
-                    db.create_admin_account(setup_user, setup_pass)
-                    st.success("Administrator created. Sign in below.")
-                    st.rerun()
-                except ValueError as exc:
-                    st.error(str(exc))
+        with st.container(border=True):
+            st.warning("First-time setup: create the system administrator account.")
+            with st.form("first_admin_setup_form"):
+                setup_user = st.text_input("Administrator Username")
+                setup_pass = st.text_input("Administrator Password (12+ characters)", type="password")
+                setup_confirm = st.text_input("Confirm Administrator Password", type="password")
+                setup_submit = st.form_submit_button("Create Administrator", type="primary")
+            if setup_submit:
+                if setup_pass != setup_confirm:
+                    st.error("Passwords do not match.")
+                else:
+                    try:
+                        db.create_admin_account(setup_user, setup_pass)
+                        st.success("Administrator created. Sign in below.")
+                        st.rerun()
+                    except ValueError as exc:
+                        st.error(str(exc))
 
     if _admin_token:
-        st.success("Administrator session is active.")
-        _render_department_user_admin(_admin_token)
-        _render_master_data_admin(_admin_token)
-        _render_admin_operations(_admin_token)
-        if st.button("Administrator Sign Out", key="admin_login_screen_signout"):
-            db.admin_logout(_admin_token)
-            st.session_state.pop("admin_token", None)
-            st.rerun()
-    else:
-        with st.form("admin_login_form_gate"):
-            admin_user = st.text_input("Administrator Username", key="gate_admin_user")
-            admin_pass = st.text_input("Administrator Password", type="password", key="gate_admin_pass")
-            admin_submit = st.form_submit_button("Administrator Sign In")
-        if admin_submit:
-            token = db.admin_login(admin_user, admin_pass)
-            if token:
-                st.session_state["admin_token"] = token
+        with st.container(border=True):
+            st.success("Administrator session is active.")
+            _render_department_user_admin(_admin_token)
+            _render_master_data_admin(_admin_token)
+            _render_admin_operations(_admin_token)
+            if st.button("Administrator Sign Out", key="admin_login_screen_signout"):
+                db.admin_logout(_admin_token)
+                st.session_state.pop("admin_token", None)
                 st.rerun()
-            else:
-                st.error("Invalid administrator username or password.")
-
-    st.divider()
-    st.subheader("Department Sign In")
-    with st.form("department_login_form"):
-        login_user = st.text_input("Username", key="department_login_user")
-        login_pass = st.text_input("Password", type="password", key="department_login_pass")
-        login_submit = st.form_submit_button("Sign In", type="primary")
-    if login_submit:
-        token = db.department_user_login(login_user, login_pass)
-        if token:
-            # Department and administrator sessions must never coexist in one browser session.
-            old_admin_token = st.session_state.pop("admin_token", None)
-            if old_admin_token:
-                db.admin_logout(old_admin_token)
-            st.session_state["department_token"] = token
-            st.rerun()
-        else:
-            st.error("Invalid username or password, or the account is disabled.")
+    else:
+        with st.container(border=True):
+            login_type = st.segmented_control(
+                "Account Type", ["Department", "Administrator"],
+                default="Department", key="unified_login_type",
+                format_func=lambda v: "Department Sign In" if v == "Department" else "Administrator Sign In"
+            )
+            with st.form("unified_login_form"):
+                login_user = st.text_input("Username", key="unified_login_user")
+                login_pass = st.text_input("Password", type="password", key="unified_login_pass")
+                login_submit = st.form_submit_button("Sign In", type="primary", use_container_width=True)
+            if login_submit:
+                if login_type == "Administrator":
+                    token = db.admin_login(login_user, login_pass)
+                    if token:
+                        st.session_state["admin_token"] = token
+                        st.rerun()
+                    else:
+                        st.error("Invalid administrator username or password.")
+                else:
+                    token = db.department_user_login(login_user, login_pass)
+                    if token:
+                        old_admin_token = st.session_state.pop("admin_token", None)
+                        if old_admin_token:
+                            db.admin_logout(old_admin_token)
+                        st.session_state["department_token"] = token
+                        st.rerun()
+                    else:
+                        st.error("Invalid username or password, or the account is disabled.")
     st.stop()
 
 ROLE = _dept_user["dept"]
