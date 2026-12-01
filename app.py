@@ -52,49 +52,51 @@ button[data-testid^="stBaseButton-segmented_control"] {
     border-radius: .5rem !important; margin: 0 !important; }
 
 /* Application header and navigation */
-.lerco-header-company { font-size:1.2rem; font-weight:850; color:#075c3a; line-height:1.5; text-align:right; }
-.lerco-header-en { font-size:.9rem; font-weight:750; letter-spacing:.025em; color:#51452f; margin-top:5px; text-align:right; }
-.lerco-header-sub { color:#344f40; font-size:.88rem; margin-top:6px; text-align:right; }
-.lerco-header-dept { text-align:left; color:#075c3a; font-size:1.38rem; font-weight:850; line-height:1.25; }
-.lerco-header-user { text-align:left; color:#344f40; font-size:.92rem; margin-top:8px; }
-.lerco-header-dept-col { border-left:3px solid #8dc63f; padding-left:16px; }
-.lerco-header-company-col { padding-right:8px; }
-.lerco-header-signout { display:flex; justify-content:flex-end; }
+.lerco-header-company { font-size:1.18rem; font-weight:850; color:#075c3a; line-height:1.55; text-align:center; }
+.lerco-header-en { font-size:.9rem; font-weight:750; letter-spacing:.025em; color:#51452f; margin-top:5px; text-align:center; }
+.lerco-header-sub { color:#344f40; font-size:.88rem; margin-top:6px; text-align:center; }
+.lerco-header-dept { text-align:center; color:#075c3a; font-size:1.42rem; font-weight:850; line-height:1.3; }
+.lerco-header-user { text-align:center; color:#294d3a; font-size:1rem; font-weight:750; margin-top:8px; }
+.lerco-header-brand { display:flex; align-items:center; gap:14px; min-width:0; }
+.lerco-header-logo { flex:0 0 auto; }
+.lerco-header-company-wrap { flex:1 1 auto; min-width:0; padding:4px 8px; }
 .st-key-lerco_header {
     background:linear-gradient(105deg,#e2eee5 0%,#edf4ef 52%,#dcebe1 100%) !important;
     border:1px solid #b8d0c0 !important;
     border-radius:16px !important;
     box-shadow:0 7px 20px rgba(12,76,48,.075) !important;
-    padding:10px 16px !important;
+    padding:14px 18px !important;
 }
 .st-key-lerco_header [data-testid="stHorizontalBlock"] { align-items:center !important; }
-.st-key-lerco_header [data-testid="stBaseButton-secondary"] {
-    background:#f6faf7 !important; color:#075c3a !important;
-    border:1px solid #a9c7b4 !important; border-radius:8px !important;
-    font-weight:750 !important; padding:5px 12px !important;
+.st-key-department_signout button {
+    width:46px !important; height:46px !important; min-height:46px !important;
+    padding:0 !important; border-radius:50% !important;
+    background:#075c3a !important; color:#fff !important;
+    border:1px solid #075c3a !important; font-size:1.25rem !important;
+    display:flex !important; align-items:center !important; justify-content:center !important;
 }
-.lerco-nav-caption { color:#597366; font-size:.68rem; font-weight:850; letter-spacing:.14em;
-    text-transform:uppercase; margin:7px 0 5px 2px; }
-div[data-testid="stSegmentedControl"] { width:100%; }
-div[data-testid="stSegmentedControl"] [data-testid="stButtonGroup"] {
-    display:flex !important; flex-wrap:wrap !important; gap:7px !important;
-    width:100% !important; background:transparent !important;
+.st-key-department_signout button:hover { background:#16834a !important; border-color:#16834a !important; color:#fff !important; }
+.lerco-nav-caption { color:#597366; font-size:.76rem; font-weight:850; letter-spacing:.09em;
+    text-transform:uppercase; margin:8px 0 5px 2px; }
+.st-key-lerco_navigation { padding:5px 8px !important; border:1px solid #cbdcd1 !important;
+    border-radius:12px !important; background:#f8fbf9 !important; }
+.st-key-lerco_navigation [data-testid="stHorizontalBlock"] { align-items:center !important; gap:5px !important; }
+.st-key-lerco_navigation .stButton button,
+.st-key-lerco_navigation [data-testid="stPopover"] > button {
+    min-height:42px !important; padding:7px 8px !important; border-radius:9px !important;
+    border:1px solid #cbdcd1 !important; background:#fff !important;
+    color:#294c3a !important; font-size:.88rem !important; font-weight:700 !important;
+    white-space:nowrap !important;
 }
-div[data-testid="stSegmentedControl"] button {
-    flex:1 1 calc(16.66% - 7px) !important; min-width:125px !important;
-    min-height:42px !important; padding:8px 12px !important;
-    border:1px solid #cbdcd1 !important; border-radius:9px !important;
-    background:#f9fcfa !important; color:#294c3a !important;
-    font-size:1rem !important; font-weight:700 !important;
-    box-shadow:0 2px 5px rgba(14,65,42,.035) !important;
+.st-key-lerco_navigation .stButton button[kind="primary"] {
+    background:#e2f0e6 !important; color:#075c3a !important;
+    border:1.5px solid #16834a !important;
 }
-div[data-testid="stSegmentedControl"] button[aria-pressed="true"] {
-    background:#e4f1e8 !important; color:#075c3a !important;
-    border:1.5px solid #16834a !important; box-shadow:inset 0 0 0 1px rgba(22,131,74,.08) !important;
-}
-div[data-testid="stSegmentedControl"] button:hover {
+.st-key-lerco_navigation .stButton button:hover,
+.st-key-lerco_navigation [data-testid="stPopover"] > button:hover {
     background:#edf5ef !important; border-color:#83b397 !important; color:#075c3a !important;
 }
+.st-key-lerco_navigation [data-testid="stPopoverBody"] { border:1px solid #cbdcd1 !important; border-radius:10px !important; }
 
 /* LERCO corporate identity */
 :root {
@@ -317,7 +319,7 @@ def _admin_session():
 
 
 def _render_lerco_brand(department=None, user_name=None, detail=None):
-    """Render the LERCO masthead with department beside the logo and company identity at right."""
+    """Render the corporate identity, current department and circular sign-out control."""
     logo_data = (Path(__file__).parent / "assets" / "lerco_logo.jpg.b64").read_text(encoding="ascii")
     logo_image = Image.open(io.BytesIO(base64.b64decode(logo_data))).convert("RGBA")
     pixels = logo_image.load()
@@ -331,11 +333,21 @@ def _render_lerco_brand(department=None, user_name=None, detail=None):
     logo_buffer.seek(0)
     sign_out = False
     with st.container(key="lerco_header"):
-        logo_col, dept_col, company_col, action_col = st.columns(
-            [0.78, 2.7, 4.4, 1.05], vertical_alignment="center"
-        )
-        with logo_col:
-            st.image(logo_buffer, width=76)
+        if department:
+            brand_col, dept_col, action_col = st.columns([4.5, 3.5, 0.55], vertical_alignment="center")
+        else:
+            brand_col, dept_col, action_col = st.columns([5.0, 3.5, 0.55], vertical_alignment="center")
+        with brand_col:
+            logo_col, company_col = st.columns([0.85, 3.65], vertical_alignment="center")
+            with logo_col:
+                st.image(logo_buffer, width=76)
+            with company_col:
+                st.markdown(
+                    '<div class="lerco-header-company">الشركة الليبية الإماراتية لتكرير النفط</div>'
+                    '<div class="lerco-header-en">LIBYAN EMIRATI REFINING COMPANY</div>'
+                    '<div class="lerco-header-sub">LERCO · Maintenance Management System</div>',
+                    unsafe_allow_html=True
+                )
         if department:
             with dept_col:
                 st.markdown(
@@ -344,18 +356,10 @@ def _render_lerco_brand(department=None, user_name=None, detail=None):
                     f'{" · " + detail if detail else ""}</div>',
                     unsafe_allow_html=True
                 )
-        with company_col:
-            st.markdown(
-                '<div class="lerco-header-company">الشركة الليبية الإماراتية لتكرير النفط</div>'
-                '<div class="lerco-header-en">LIBYAN EMIRATI REFINING COMPANY</div>'
-                '<div class="lerco-header-sub">LERCO · Maintenance Management System</div>',
-                unsafe_allow_html=True
-            )
-        if department:
             with action_col:
-                sign_out = st.button("Sign Out", key="department_signout", type="secondary")
+                sign_out = st.button("↪", key="department_signout", type="secondary",
+                                     help="Sign Out")
     return sign_out
-
 
 _dept_token = st.session_state.get("department_token")
 _dept_user = db.department_user_session(_dept_token) if _dept_token else None
@@ -3886,14 +3890,55 @@ if st.session_state.get("_return_menu_role") == ROLE:
     st.session_state.pop("_return_menu_role", None)
     if _return_to in _keys:
         st.session_state[_menu_key] = _return_to
-# Initialize the widget value through Session State only, avoiding a conflicting default.
 if _menu_key not in st.session_state:
     st.session_state[_menu_key] = _keys[0]
+
+# Keep the frequently used operational pages visible; group reports and settings.
+_secondary_groups = {
+    "Reports": [k for k in ("daily", "monthly", "dash") if k in _keys],
+    "Settings": [k for k in ("settings",) if k in _keys],
+}
+_secondary_keys = {k for values in _secondary_groups.values() for k in values}
+_primary_keys = [k for k in _keys if k not in _secondary_keys]
+_nav_icons = {
+    "home": "⌂", "review": "▤", "sr": "⚒", "track": "◉", "groups": "▦",
+    "pm": "▣", "tir": "⌕", "my": "▤", "dash": "▥", "daily": "▤",
+    "monthly": "▦", "settings": "⚙",
+}
+def _nav_label(key):
+    label = _labels[key]
+    # Remove the legacy decorative emoji; the navigation now uses a consistent typographic style.
+    return label.split(" ", 1)[-1] if label and not label[0].isalnum() else label
+
 st.markdown('<div class="lerco-nav-caption">WORKSPACE NAVIGATION</div>', unsafe_allow_html=True)
-with st.container(border=True):
-    _choice = st.segmented_control("Menu", _keys, format_func=_labels.get,
-                                   key=_menu_key, label_visibility="collapsed",
-                                   width="stretch") or _keys[0]
+with st.container(key="lerco_navigation", border=True):
+    _nav_columns = st.columns(len(_primary_keys) + len([g for g, ks in _secondary_groups.items() if ks]),
+                              gap="small")
+    for _idx, _key in enumerate(_primary_keys):
+        with _nav_columns[_idx]:
+            _active = st.session_state.get(_menu_key) == _key
+            _label = _nav_label(_key)
+            if _badge.get(_key):
+                _label = f"{_label} ({_badge[_key]})"
+            if st.button(_label, key=f"nav_{ROLE}_{_key}", type="primary" if _active else "secondary",
+                         use_container_width=True, help=_label):
+                st.session_state[_menu_key] = _key
+                st.rerun()
+    _col_idx = len(_primary_keys)
+    for _group_name, _group_keys in _secondary_groups.items():
+        if not _group_keys:
+            continue
+        with _nav_columns[_col_idx]:
+            with st.popover(_group_name, use_container_width=True):
+                for _key in _group_keys:
+                    _label = _nav_label(_key)
+                    if _badge.get(_key):
+                        _label = f"{_label} ({_badge[_key]})"
+                    if st.button(_label, key=f"nav_{ROLE}_{_key}", use_container_width=True):
+                        st.session_state[_menu_key] = _key
+                        st.rerun()
+        _col_idx += 1
+_choice = st.session_state.get(_menu_key, _keys[0])
 
 _msg = st.session_state.pop("_flash", None)
 if _msg:
