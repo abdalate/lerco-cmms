@@ -11,6 +11,7 @@ import base64
 import io
 from pathlib import Path
 import streamlit as st
+from PIL import Image
 
 import database as db
 import report
@@ -56,25 +57,14 @@ button[data-testid^="stBaseButton-segmented_control"] {
     --lerco-yellow: #F4E600;
     --lerco-brown: #6B5734;
 }
-[data-testid="stAppViewContainer"] {
-    background:
-      radial-gradient(ellipse at 10% 5%, rgba(141,198,63,.22), transparent 36%),
-      radial-gradient(ellipse at 94% 15%, rgba(244,230,0,.16), transparent 32%),
-      linear-gradient(140deg, #edf5ed 0%, #f7f8ef 48%, #e8f1e7 100%);
-}
-.block-container { max-width: 1120px; padding-top: 1.2rem; }
-[data-testid="stForm"] { box-shadow: 0 12px 32px rgba(8,75,47,.12); }
-
-.lerco-brand {
-    display:flex; align-items:center; gap:18px;
-    padding:10px 18px; margin:4px 0 34px 0;
-    border:1px solid rgba(22,131,74,.28); border-left:5px solid var(--lerco-green);
-    border-radius:14px; background:linear-gradient(105deg, rgba(22,131,74,.13), rgba(244,230,0,.13) 68%, rgba(141,198,63,.13));
-}
-.lerco-brand img { mix-blend-mode:multiply; background:transparent !important; }
-.lerco-brand-ar { font-size:1.55rem; font-weight:850; color:var(--lerco-green-dark); line-height:1.55; }
-.lerco-brand-en { font-size:1.02rem; font-weight:800; letter-spacing:.10em; color:var(--lerco-brown); }
-.lerco-brand-sub { font-size:.86rem; color:#33483b; opacity:.9; margin-top:3px; }
+[data-testid="stAppViewContainer"] { background:#f2f5f3; }
+.block-container { max-width:1120px; padding-top:1.2rem; }
+.login-top-space { height:clamp(24px, 7vh, 76px); }
+div[data-testid="stVerticalBlockBorderWrapper"] { border-radius:14px !important; border:1px solid #b5c5bc !important; background:#fff !important; box-shadow:0 14px 36px rgba(18,65,43,.08) !important; }
+[data-testid="stForm"] { box-shadow:0 12px 32px rgba(8,75,47,.10); }
+.lerco-brand-ar { font-size:1.28rem; font-weight:800; color:var(--lerco-green-dark); line-height:1.45; }
+.lerco-brand-en { font-size:.91rem; font-weight:750; letter-spacing:.075em; color:var(--lerco-brown); }
+.lerco-brand-sub { font-size:.78rem; color:#46564d; margin-top:2px; }
 .lerco-section {
     border-bottom:2px solid rgba(22,131,74,.18); padding-bottom:8px; margin:8px 0 14px 0;
 }
@@ -280,12 +270,21 @@ def _admin_session():
 
 
 def _render_lerco_brand():
-    """Show the original LERCO logo and corporate name."""
-    st.markdown('<div class="lerco-brand">', unsafe_allow_html=True)
-    logo_col, name_col = st.columns([1, 5], vertical_alignment="center")
+    """Show a compact corporate identity lockup with a transparent logo."""
+    logo_data = (Path(__file__).parent / "assets" / "lerco_logo.jpg.b64").read_text(encoding="ascii")
+    logo_image = Image.open(io.BytesIO(base64.b64decode(logo_data))).convert("RGBA")
+    pixels = logo_image.load()
+    for y in range(logo_image.height):
+        for x in range(logo_image.width):
+            r, g, b, _a = pixels[x, y]
+            alpha = max(0, min(255, int((255 - min(r, g, b)) * 12.75)))
+            pixels[x, y] = (r, g, b, alpha)
+    logo_buffer = io.BytesIO()
+    logo_image.save(logo_buffer, format="PNG")
+    logo_buffer.seek(0)
+    logo_col, name_col = st.columns([0.65, 5], vertical_alignment="center")
     with logo_col:
-        logo_data = (Path(__file__).parent / "assets" / "lerco_logo.jpg.b64").read_text(encoding="ascii")
-        st.image(io.BytesIO(base64.b64decode(logo_data)), width=112)
+        st.image(logo_buffer, width=66)
     with name_col:
         st.markdown(
             '<div class="lerco-brand-ar">الشركة الليبية الإماراتية لتكرير النفط</div>'
@@ -293,7 +292,6 @@ def _render_lerco_brand():
             '<div class="lerco-brand-sub">LERCO · Maintenance Management System</div>',
             unsafe_allow_html=True
         )
-    st.markdown('</div>', unsafe_allow_html=True)
 
 
 _dept_token = st.session_state.get("department_token")
@@ -344,7 +342,8 @@ if not _dept_user:
                 st.session_state.pop("admin_token", None)
                 st.rerun()
     else:
-        _left, _login_col, _right = st.columns([1.4, 1.15, 1.4], gap="large")
+        st.markdown('<div class="login-top-space"></div>', unsafe_allow_html=True)
+        _left, _login_col, _right = st.columns([1.15, 1.0, 1.15], gap="large")
         with _login_col:
             with st.container(border=True):
                 login_type = st.segmented_control(
