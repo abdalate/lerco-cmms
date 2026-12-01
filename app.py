@@ -55,15 +55,18 @@ button[data-testid^="stBaseButton-segmented_control"] {
 .lerco-header-sub { color:#597366; font-size:.73rem; margin-top:4px; }
 .lerco-header-dept { text-align:right; color:#075c3a; font-size:1.28rem; font-weight:850; }
 .lerco-header-user { text-align:right; color:#597366; font-size:.77rem; margin-top:6px; }
-.st-key-lerco_header [data-testid="stVerticalBlockBorderWrapper"],
 .st-key-lerco_header {
+    background:linear-gradient(105deg,#e2eee5 0%,#edf4ef 52%,#dcebe1 100%) !important;
+    border:1px solid #b8d0c0 !important;
     border-radius:16px !important;
-}
-.st-key-lerco_header [data-testid="stVerticalBlockBorderWrapper"] {
-    background:linear-gradient(105deg,#e6f0e9 0%,#edf4ef 58%,#e1eee6 100%) !important;
-    border:1px solid #c2d8ca !important;
     box-shadow:0 7px 20px rgba(12,76,48,.075) !important;
-    padding:9px 14px !important;
+    padding:10px 16px !important;
+}
+.st-key-lerco_header [data-testid="stHorizontalBlock"] { align-items:center !important; }
+.st-key-lerco_header [data-testid="stBaseButton-secondary"] {
+    background:#f6faf7 !important; color:#075c3a !important;
+    border:1px solid #a9c7b4 !important; border-radius:8px !important;
+    font-weight:750 !important; padding:5px 12px !important;
 }
 .lerco-nav-caption { color:#597366; font-size:.68rem; font-weight:850; letter-spacing:.14em;
     text-transform:uppercase; margin:7px 0 5px 2px; }
@@ -73,7 +76,8 @@ div[data-testid="stSegmentedControl"] [data-testid="stButtonGroup"] {
     width:100% !important; background:transparent !important;
 }
 div[data-testid="stSegmentedControl"] button {
-    flex:1 1 auto !important; min-height:39px !important; padding:7px 13px !important;
+    flex:1 1 calc(16.66% - 7px) !important; min-width:125px !important;
+    min-height:39px !important; padding:7px 11px !important;
     border:1px solid #cbdcd1 !important; border-radius:9px !important;
     background:#f9fcfa !important; color:#365747 !important;
     font-size:.78rem !important; font-weight:750 !important;
@@ -308,7 +312,7 @@ def _admin_session():
 
 
 def _render_lerco_brand(department=None, user_name=None, detail=None):
-    """Render the LERCO identity, active department and user in one soft-green masthead."""
+    """Render a unified soft-green LERCO masthead with department and sign-out action."""
     logo_data = (Path(__file__).parent / "assets" / "lerco_logo.jpg.b64").read_text(encoding="ascii")
     logo_image = Image.open(io.BytesIO(base64.b64decode(logo_data))).convert("RGBA")
     pixels = logo_image.load()
@@ -320,7 +324,8 @@ def _render_lerco_brand(department=None, user_name=None, detail=None):
     logo_buffer = io.BytesIO()
     logo_image.save(logo_buffer, format="PNG")
     logo_buffer.seek(0)
-    with st.container(border=True, key="lerco_header"):
+    sign_out = False
+    with st.container(key="lerco_header"):
         logo_col, name_col, dept_col = st.columns([0.78, 4.5, 2.7], vertical_alignment="center")
         with logo_col:
             st.image(logo_buffer, width=76)
@@ -339,6 +344,8 @@ def _render_lerco_brand(department=None, user_name=None, detail=None):
                     f'{" · " + detail if detail else ""}</div>',
                     unsafe_allow_html=True
                 )
+                sign_out = st.button("Sign Out", key="department_signout", type="secondary")
+    return sign_out
 
 
 _dept_token = st.session_state.get("department_token")
@@ -425,9 +432,11 @@ if not _dept_user:
 ROLE = _dept_user["dept"]
 st.session_state["_role"] = ROLE
 _department_title = "Maintenance Planning" if ROLE == "PLN" else db.dept_en(ROLE)
-_render_lerco_brand(_department_title, _dept_user["display_name"], date.today().strftime("%d %b %Y") if ROLE == "PLN" else None)
-_signout_col, _header_spacer = st.columns([1, 10])
-if _signout_col.button("Sign Out", key="department_signout"):
+_signout_clicked = _render_lerco_brand(
+    _department_title, _dept_user["display_name"],
+    date.today().strftime("%d %b %Y") if ROLE == "PLN" else None
+)
+if _signout_clicked:
     db.department_user_logout(_dept_token)
     st.session_state.pop("department_token", None)
     st.session_state.pop("_role", None)
