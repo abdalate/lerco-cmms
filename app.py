@@ -135,7 +135,7 @@ button[data-testid^="stBaseButton-segmented_control"] {
     --lerco-yellow: #E2E444;
     --lerco-brown: #6B5734;
 }
-[data-testid="stAppViewContainer"] { background:#EFF4E9 !important; }
+[data-testid="stAppViewContainer"] { background:#E7EEDB !important; }
 .block-container { max-width:1120px; padding-top:1.2rem; }
 .login-top-space { height:clamp(24px, 7vh, 76px); }
 div[data-testid="stVerticalBlockBorderWrapper"] { border-radius:14px !important; border:1px solid #b5c5bc !important; background:#fff !important; box-shadow:0 14px 36px rgba(18,65,43,.08) !important; }
@@ -2320,7 +2320,7 @@ def page_planning_home():
     # Page-scoped visual system. All values are sourced from the existing overview.
     st.markdown("""
     <style>
-    [data-testid="stAppViewContainer"] { background:#EFF4E9 !important; }
+    [data-testid="stAppViewContainer"] { background:#E7EEDB !important; }
     .block-container { background:transparent !important; }
     .planning-shell { color:#143d2d; }
     .planning-section-label {
