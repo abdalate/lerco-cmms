@@ -24,3 +24,13 @@ def test_maintenance_counts_job_cards_as_done(today):
     jc = db.create_job("JC", today, "I", "calibration", requesting_dept="REF", actor="REF", tag_no="T-1")
     rep = monthly.report("I", today.year, today.month)
     assert jc and rep["index"]["value"] is not None
+
+
+
+def test_annual_plan_sections_are_in_monthly_reports(today):
+    maint = monthly.report("M", today.year, today.month)
+    plan = monthly.report("PLN", today.year, today.month)
+
+    assert any(s["title"] == "Annual Plan" for s in maint["sections"])
+    assert any(s["title"] == "Annual Plan by Production Department"
+               for s in plan["sections"])
