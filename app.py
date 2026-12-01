@@ -50,13 +50,23 @@ button[data-testid^="stBaseButton-segmented_control"] {
     border-radius: .5rem !important; margin: 0 !important; }
 
 /* Application header and navigation */
-.lerco-header-company { font-size:1.16rem; font-weight:850; color:#075c3a; line-height:1.5; }
+.lerco-header-company { font-size:1.18rem; font-weight:850; color:#075c3a; line-height:1.5; }
 .lerco-header-en { font-size:.78rem; font-weight:800; letter-spacing:.11em; color:#6b5734; margin-top:2px; }
-.lerco-header-sub { color:#71847a; font-size:.72rem; margin-top:4px; }
-.lerco-header-dept { text-align:right; color:#075c3a; font-size:1.12rem; font-weight:850; }
-.lerco-header-user { text-align:right; color:#71847a; font-size:.76rem; margin-top:6px; }
-.lerco-nav-caption { color:#60766b; font-size:.68rem; font-weight:850; letter-spacing:.14em;
-    text-transform:uppercase; margin:1px 0 7px 2px; }
+.lerco-header-sub { color:#597366; font-size:.73rem; margin-top:4px; }
+.lerco-header-dept { text-align:right; color:#075c3a; font-size:1.28rem; font-weight:850; }
+.lerco-header-user { text-align:right; color:#597366; font-size:.77rem; margin-top:6px; }
+.st-key-lerco_header [data-testid="stVerticalBlockBorderWrapper"],
+.st-key-lerco_header {
+    border-radius:16px !important;
+}
+.st-key-lerco_header [data-testid="stVerticalBlockBorderWrapper"] {
+    background:linear-gradient(105deg,#e6f0e9 0%,#edf4ef 58%,#e1eee6 100%) !important;
+    border:1px solid #c2d8ca !important;
+    box-shadow:0 7px 20px rgba(12,76,48,.075) !important;
+    padding:9px 14px !important;
+}
+.lerco-nav-caption { color:#597366; font-size:.68rem; font-weight:850; letter-spacing:.14em;
+    text-transform:uppercase; margin:7px 0 5px 2px; }
 div[data-testid="stSegmentedControl"] { width:100%; }
 div[data-testid="stSegmentedControl"] [data-testid="stButtonGroup"] {
     display:flex !important; flex-wrap:wrap !important; gap:7px !important;
@@ -64,17 +74,17 @@ div[data-testid="stSegmentedControl"] [data-testid="stButtonGroup"] {
 }
 div[data-testid="stSegmentedControl"] button {
     flex:1 1 auto !important; min-height:39px !important; padding:7px 13px !important;
-    border:1px solid #d5e2da !important; border-radius:9px !important;
-    background:#fff !important; color:#365747 !important;
+    border:1px solid #cbdcd1 !important; border-radius:9px !important;
+    background:#f9fcfa !important; color:#365747 !important;
     font-size:.78rem !important; font-weight:750 !important;
     box-shadow:0 2px 5px rgba(14,65,42,.035) !important;
 }
 div[data-testid="stSegmentedControl"] button[aria-pressed="true"] {
-    background:#075c3a !important; color:#fff !important;
-    border-color:#075c3a !important; box-shadow:0 4px 10px rgba(7,92,58,.17) !important;
+    background:#dcebe1 !important; color:#075c3a !important;
+    border-color:#83b397 !important; box-shadow:inset 0 0 0 1px #83b397 !important;
 }
 div[data-testid="stSegmentedControl"] button:hover {
-    border-color:#16834a !important; color:#075c3a !important;
+    background:#edf5ef !important; border-color:#83b397 !important; color:#075c3a !important;
 }
 
 /* LERCO corporate identity */
@@ -297,8 +307,8 @@ def _admin_session():
     return token
 
 
-def _render_lerco_brand(department=None, user_name=None):
-    """Render one unified corporate and department identity header."""
+def _render_lerco_brand(department=None, user_name=None, detail=None):
+    """Render the LERCO identity, active department and user in one soft-green masthead."""
     logo_data = (Path(__file__).parent / "assets" / "lerco_logo.jpg.b64").read_text(encoding="ascii")
     logo_image = Image.open(io.BytesIO(base64.b64decode(logo_data))).convert("RGBA")
     pixels = logo_image.load()
@@ -310,10 +320,10 @@ def _render_lerco_brand(department=None, user_name=None):
     logo_buffer = io.BytesIO()
     logo_image.save(logo_buffer, format="PNG")
     logo_buffer.seek(0)
-    with st.container(border=True):
-        logo_col, name_col, dept_col = st.columns([0.75, 4.4, 2.5], vertical_alignment="center")
+    with st.container(border=True, key="lerco_header"):
+        logo_col, name_col, dept_col = st.columns([0.78, 4.5, 2.7], vertical_alignment="center")
         with logo_col:
-            st.image(logo_buffer, width=70)
+            st.image(logo_buffer, width=76)
         with name_col:
             st.markdown(
                 '<div class="lerco-header-company">الشركة الليبية الإماراتية لتكرير النفط</div>'
@@ -325,7 +335,8 @@ def _render_lerco_brand(department=None, user_name=None):
             with dept_col:
                 st.markdown(
                     f'<div class="lerco-header-dept">{department}</div>'
-                    f'<div class="lerco-header-user">{user_name or ""}</div>',
+                    f'<div class="lerco-header-user">{user_name or ""}'
+                    f'{" · " + detail if detail else ""}</div>',
                     unsafe_allow_html=True
                 )
 
@@ -414,7 +425,7 @@ if not _dept_user:
 ROLE = _dept_user["dept"]
 st.session_state["_role"] = ROLE
 _department_title = "Maintenance Planning" if ROLE == "PLN" else db.dept_en(ROLE)
-_render_lerco_brand(_department_title, _dept_user["display_name"])
+_render_lerco_brand(_department_title, _dept_user["display_name"], date.today().strftime("%d %b %Y") if ROLE == "PLN" else None)
 _signout_col, _header_spacer = st.columns([1, 10])
 if _signout_col.button("Sign Out", key="department_signout"):
     db.department_user_logout(_dept_token)
@@ -2318,17 +2329,7 @@ def page_planning_home():
     </style>
     """, unsafe_allow_html=True)
 
-    st.markdown(f"""
-    <div class="planning-shell">
-      <section class="planning-hero">
-        <div class="planning-eyebrow">LERCO · OPERATIONS & MAINTENANCE</div>
-        <h1 class="planning-title">Maintenance Planning</h1>
-        <div class="planning-subtitle">Daily control workspace · Priorities, execution and follow-up</div>
-        <div class="planning-date">{today.strftime('%A, %d %B %Y')}<br>ACTIVE WORK GROUPS&nbsp; · &nbsp;{groups_open}</div>
-      </section>
-      <div class="planning-section-label">Operational overview</div>
-    </div>
-    """, unsafe_allow_html=True)
+    st.markdown('<div class="planning-section-label">Operational overview</div>', unsafe_allow_html=True)
 
     cards = [
         ("NEW WORK REQUESTS", new_count, "Awaiting initial review", ""),
