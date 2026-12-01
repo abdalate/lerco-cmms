@@ -62,28 +62,36 @@ button[data-testid^="stBaseButton-segmented_control"] {
       radial-gradient(ellipse at 94% 15%, rgba(244,230,0,.16), transparent 32%),
       linear-gradient(140deg, #edf5ed 0%, #f7f8ef 48%, #e8f1e7 100%);
 }
-.block-container { max-width: 1120px; padding-top: 2rem; }
-[data-testid="stForm"] { box-shadow: 0 12px 32px rgba(8,75,47,.09); }
+.block-container { max-width: 1120px; padding-top: 1.2rem; }
+[data-testid="stForm"] { box-shadow: 0 12px 32px rgba(8,75,47,.12); }
 
 .lerco-brand {
-    display:flex; align-items:center; gap:16px;
-    padding:14px 18px; margin:4px 0 18px 0;
-    border:1px solid rgba(22,131,74,.18); border-left:5px solid var(--lerco-green);
-    border-radius:14px; background:linear-gradient(105deg, rgba(22,131,74,.09), rgba(244,230,0,.09) 68%, rgba(141,198,63,.08));
+    display:flex; align-items:center; gap:18px;
+    padding:10px 18px; margin:4px 0 34px 0;
+    border:1px solid rgba(22,131,74,.28); border-left:5px solid var(--lerco-green);
+    border-radius:14px; background:linear-gradient(105deg, rgba(22,131,74,.13), rgba(244,230,0,.13) 68%, rgba(141,198,63,.13));
 }
-.lerco-mark {
-    width:62px; height:62px; flex:0 0 62px; display:grid; place-items:center;
-    border-radius:16px; background:#fff; box-shadow:0 2px 12px rgba(0,0,0,.08);
-}
-.lerco-brand-ar { font-size:1.13rem; font-weight:800; color:var(--lerco-green-dark); line-height:1.5; }
-.lerco-brand-en { font-size:.84rem; font-weight:700; letter-spacing:.11em; color:var(--lerco-brown); }
-.lerco-brand-sub { font-size:.78rem; color:inherit; opacity:.72; margin-top:2px; }
+.lerco-brand img { mix-blend-mode:multiply; background:transparent !important; }
+.lerco-brand-ar { font-size:1.55rem; font-weight:850; color:var(--lerco-green-dark); line-height:1.55; }
+.lerco-brand-en { font-size:1.02rem; font-weight:800; letter-spacing:.10em; color:var(--lerco-brown); }
+.lerco-brand-sub { font-size:.86rem; color:#33483b; opacity:.9; margin-top:3px; }
 .lerco-section {
     border-bottom:2px solid rgba(22,131,74,.18); padding-bottom:8px; margin:8px 0 14px 0;
 }
 div[data-testid="stForm"] {
-    border:1px solid rgba(22,131,74,.17); border-radius:12px; padding:18px;
-    background:rgba(255,255,255,.56);
+    border:1px solid #8aa99a; border-radius:12px; padding:18px;
+    background:rgba(255,255,255,.94);
+}
+[data-testid="stTextInput"] input, [data-testid="stTextArea"] textarea,
+[data-testid="stSelectbox"] div[data-baseweb="select"] > div {
+    background:#fff !important; border:1.5px solid #82998d !important;
+    color:#17251d !important; border-radius:7px !important;
+}
+[data-testid="stTextInput"] input:focus, [data-testid="stTextArea"] textarea:focus {
+    border-color:#16834A !important; box-shadow:0 0 0 2px rgba(22,131,74,.16) !important;
+}
+[data-testid="stTextInput"] label, [data-testid="stForm"] label {
+    color:#26382e !important; font-weight:600 !important;
 }
 .stButton button[kind="primary"], .stFormSubmitButton button[kind="primary"] {
     background:var(--lerco-green) !important; border-color:var(--lerco-green) !important;
@@ -277,7 +285,7 @@ def _render_lerco_brand():
     logo_col, name_col = st.columns([1, 5], vertical_alignment="center")
     with logo_col:
         logo_data = (Path(__file__).parent / "assets" / "lerco_logo.jpg.b64").read_text(encoding="ascii")
-        st.image(io.BytesIO(base64.b64decode(logo_data)), width=104)
+        st.image(io.BytesIO(base64.b64decode(logo_data)), width=112)
     with name_col:
         st.markdown(
             '<div class="lerco-brand-ar">الشركة الليبية الإماراتية لتكرير النفط</div>'
@@ -303,7 +311,7 @@ if not _dept_user:
     _dept_token = None
     _admin_token = _admin_session()
     _render_lerco_brand()
-    st.markdown('<div class="lerco-section"><h2>System Access</h2><span>One secure sign-in for all authorized users</span></div>', unsafe_allow_html=True)
+
 
     admin_count = db.query("SELECT COUNT(*) AS n FROM admin_accounts")[0]["n"]
     if not admin_count:
@@ -336,16 +344,18 @@ if not _dept_user:
                 st.session_state.pop("admin_token", None)
                 st.rerun()
     else:
-        with st.container(border=True):
-            login_type = st.segmented_control(
-                "Account Type", ["Department", "Administrator"],
-                default="Department", key="unified_login_type",
-                format_func=lambda v: "Department Sign In" if v == "Department" else "Administrator Sign In"
-            )
-            with st.form("unified_login_form"):
-                login_user = st.text_input("Username", key="unified_login_user")
-                login_pass = st.text_input("Password", type="password", key="unified_login_pass")
-                login_submit = st.form_submit_button("Sign In", type="primary", use_container_width=True)
+        _left, _login_col, _right = st.columns([1.4, 1.15, 1.4], gap="large")
+        with _login_col:
+            with st.container(border=True):
+                login_type = st.segmented_control(
+                    "Account Type", ["Department", "Administrator"],
+                    default="Department", key="unified_login_type",
+                    format_func=lambda v: "Department" if v == "Department" else "Administrator"
+                )
+                with st.form("unified_login_form"):
+                    login_user = st.text_input("Username", key="unified_login_user")
+                    login_pass = st.text_input("Password", type="password", key="unified_login_pass")
+                    login_submit = st.form_submit_button("Sign In", type="primary", use_container_width=True)
             if login_submit:
                 if login_type == "Administrator":
                     token = db.admin_login(login_user, login_pass)
