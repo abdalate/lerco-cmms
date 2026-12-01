@@ -80,6 +80,19 @@ button[data-testid^="stBaseButton-segmented_control"] {
     color:#fff !important; -webkit-text-fill-color:#fff !important; font-size:1.45rem !important;
 }
 .st-key-department_signout button:hover { background:#16834a !important; border-color:#16834a !important; }
+/* Login form uses the same LERCO green as the authenticated workspace. */
+.st-key-unified_login_type button[aria-pressed="true"] {
+    background:#e2f0e6 !important; color:#075c3a !important;
+    border:1.5px solid #16834a !important; box-shadow:inset 0 0 0 1px rgba(22,131,74,.08) !important;
+}
+[data-testid="stFormSubmitButton"] button[kind="primary"],
+[data-testid="stForm"] button[kind="primary"] {
+    background:#16834a !important; color:#fff !important; border-color:#16834a !important;
+}
+[data-testid="stFormSubmitButton"] button[kind="primary"]:hover,
+[data-testid="stForm"] button[kind="primary"]:hover {
+    background:#075c3a !important; border-color:#075c3a !important;
+}
 .lerco-nav-caption { color:#597366; font-size:.76rem; font-weight:850; letter-spacing:.09em;
     text-transform:uppercase; margin:8px 0 5px 2px; }
 .st-key-lerco_navigation { padding:10px 10px !important; border:1px solid #bdcec3 !important;
@@ -350,7 +363,8 @@ def _render_lerco_brand(department=None, user_name=None, detail=None):
         if department:
             brand_col, dept_col, action_col = st.columns([4.5, 3.5, 0.55], vertical_alignment="center")
         else:
-            brand_col, dept_col, action_col = st.columns([5.0, 3.5, 0.55], vertical_alignment="center")
+            # On the login screen, center the complete logo + company identity lockup.
+            _left_space, brand_col, _right_space = st.columns([1.15, 4.7, 1.15], vertical_alignment="center")
         with brand_col:
             logo_col, company_col = st.columns([0.85, 3.65], vertical_alignment="center")
             with logo_col:
