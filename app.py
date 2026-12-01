@@ -7,6 +7,9 @@ from datetime import date
 
 import altair as alt
 import pandas as pd
+import base64
+import io
+from pathlib import Path
 import streamlit as st
 
 import database as db
@@ -273,7 +276,8 @@ def _render_lerco_brand():
     st.markdown('<div class="lerco-brand">', unsafe_allow_html=True)
     logo_col, name_col = st.columns([1, 5], vertical_alignment="center")
     with logo_col:
-        st.image("assets/lerco_logo.jpg", width=104)
+        logo_data = (Path(__file__).parent / "assets" / "lerco_logo.jpg.b64").read_text(encoding="ascii")
+        st.image(io.BytesIO(base64.b64decode(logo_data)), width=104)
     with name_col:
         st.markdown(
             '<div class="lerco-brand-ar">الشركة الليبية الإماراتية لتكرير النفط</div>'
