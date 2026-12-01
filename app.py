@@ -2195,26 +2195,35 @@ def page_my_requests():
 # التخطيط: الرئيسية + مراجعة الطلبات
 # ----------------------------------------------------------------------------
 def page_planning_home():
-    """Planning home: KPI summary followed by the operational tables previously available."""
+    """Planning workspace: clear priorities first, operational registers second."""
     ov = cdb("planning_overview")
     today = date.today()
     new_count = sum(1 for w in ov["new_wr"] if w["status"] == "NEW")
     study_count = sum(1 for w in ov["new_wr"] if w["status"] == "STUDY")
+    pending_sr_acceptance = sum(
+        1 for x in ov["open_sr"]
+        if x["status"] == "C" and not x.get("accepted_date")
+    )
     groups_open = len(cdb("list_groups", False))
 
-    st.header("Planning & Programming — Home")
-    st.caption(f"Key operational indicators · {today.isoformat()}")
-    c = st.columns(5)
-    c[0].metric("New Work Requests", new_count)
-    c[1].metric("Under Study", study_count)
-    c[2].metric("Open Work Orders", len(ov["open_wo"]))
-    c[3].metric("Open Service Requests", len(ov["open_sr"]))
-    c[4].metric("Active Work Groups", groups_open)
+    st.markdown("## Planning & Programming")
+    st.caption(f"Daily workspace  ·  {today.strftime('%d %b %Y')}  ·  Active work groups: {groups_open}")
 
+    # Four operational indicators; each number is derived from the existing overview.
+    k = st.columns(4, gap="medium")
+    k[0].metric("New Work Requests", new_count, help="Requests awaiting initial review.")
+    k[1].metric("Under Study", study_count, help="Requests currently under planning study.")
+    k[2].metric("Open Work Orders", len(ov["open_wo"]), help="Work orders not yet completed.")
+    k[3].metric("Awaiting Requester Acceptance", pending_sr_acceptance,
+                help="Completed service requests not yet accepted by the requester.")
+
+    st.markdown("### Work Queue")
+    st.caption("Select a queue to review its records. Completed items awaiting requester acceptance remain visible.")
     t1, t2, t3 = st.tabs([
-        f"📨 Requests Awaiting Review ({len(ov['new_wr'])})",
-        f"📋 Open Work Orders ({len(ov['open_wo'])})",
-        f"🚧 Open Service Requests ({len(ov['open_sr'])})"])
+        f"Work Requests · {len(ov['new_wr'])}",
+        f"Work Orders · {len(ov['open_wo'])}",
+        f"Service Requests · {len(ov['open_sr'])}"
+    ])
     with t1:
         rows = with_equip([dict(w) for w in ov["new_wr"]])
         for w in rows:
@@ -2222,16 +2231,18 @@ def page_planning_home():
             w["priority"] = fmt_prio(w["priority"])
             w["age"] = (today - date.fromisoformat(w["doc_date"])).days
             w["exec_dept"] = w["exec_dept"] or "—"
-        show_df(rows, {"doc_no": "No.", "doc_date": "Date", "requesting_dept": "Requester",
-                       "exec_dept": "Executor", "equip": "Equipment", "description": "Description",
-                       "priority": "Priority", "status": "Status", "age": "Age (days)"}, 280)
+        show_df(rows, {"doc_no": "Request No.", "doc_date": "Date", "requesting_dept": "Requester",
+                       "exec_dept": "Executing Department", "equip": "Equipment",
+                       "description": "Description", "priority": "Priority",
+                       "status": "Status", "age": "Age (days)"}, 340)
     with t2:
         rows = job_rows(ov["open_wo"])
         for r in rows:
             r["exec_dept"] = db.dept_en(r["exec_dept"])
-        sel, detail = record_browser(rows, {"exec_dept": "Department", **JOB_COLS, "open_sr": "Open SRs"},
-                                     "home_wo", title="Open Work Order List", height=280,
-                                     progress="Progress %")
+        sel, detail = record_browser(
+            rows, {"exec_dept": "Department", **JOB_COLS, "open_sr": "Open Service Requests"},
+            "home_wo", title="Open Work Orders", height=340, progress="Progress %"
+        )
         if sel:
             with detail:
                 _job_readonly(db.get_job(sel["doc_no"]))
@@ -2242,12 +2253,11 @@ def page_planning_home():
             x["status"] = ("Awaiting Requester Acceptance"
                            if x["status"] == "C" and not x.get("accepted_date")
                            else fmt_status(x["status"]))
-        show_df(rows, {"doc_no": "No.", "doc_date": "Date", "service_type": "Service",
-                       "executor": "Executing Party", "job_no": "Work Order", "wr_no": "Work Request",
-                       "equip": "Equipment", "description": "Description", "from_date": "From",
-                       "to_date": "To", "status": "Status"}, 280)
-
-
+        show_df(rows, {"doc_no": "Request No.", "doc_date": "Date", "service_type": "Service",
+                       "executor": "Executing Company", "job_no": "Work Order",
+                       "wr_no": "Work Request", "equip": "Equipment",
+                       "description": "Description", "from_date": "From",
+                       "to_date": "To", "status": "Status"}, 340)
 
 
 
