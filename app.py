@@ -357,7 +357,7 @@ def _render_lerco_brand(department=None, user_name=None, detail=None):
                     unsafe_allow_html=True
                 )
             with action_col:
-                sign_out = st.button("↪", key="department_signout", type="secondary",
+                sign_out = st.button("⏻", key="department_signout", type="secondary",
                                      help="Sign Out")
     return sign_out
 
@@ -3900,15 +3900,15 @@ _secondary_groups = {
 }
 _secondary_keys = {k for values in _secondary_groups.values() for k in values}
 _primary_keys = [k for k in _keys if k not in _secondary_keys]
-_nav_icons = {
-    "home": "⌂", "review": "▤", "sr": "⚒", "track": "◉", "groups": "▦",
-    "pm": "▣", "tir": "⌕", "my": "▤", "dash": "▥", "daily": "▤",
-    "monthly": "▦", "settings": "⚙",
+_nav_names = {
+    "home": "Home", "review": "WR Review", "sr": "Service Requests",
+    "track": "Work Tracking", "groups": "Work Groups", "pm": "Maintenance Plans",
+    "tir": "Technical Inspection", "my": "My Requests", "dash": "Overview",
+    "daily": "Daily Report", "monthly": "Monthly Report", "settings": "Settings",
 }
 def _nav_label(key):
-    label = _labels[key]
-    # Remove the legacy decorative emoji; the navigation now uses a consistent typographic style.
-    return label.split(" ", 1)[-1] if label and not label[0].isalnum() else label
+    label = _nav_names.get(key, _labels[key])
+    return f"{label} ({_badge[key]})" if _badge.get(key) else label
 
 st.markdown('<div class="lerco-nav-caption">WORKSPACE NAVIGATION</div>', unsafe_allow_html=True)
 with st.container(key="lerco_navigation", border=True):
@@ -3918,8 +3918,6 @@ with st.container(key="lerco_navigation", border=True):
         with _nav_columns[_idx]:
             _active = st.session_state.get(_menu_key) == _key
             _label = _nav_label(_key)
-            if _badge.get(_key):
-                _label = f"{_label} ({_badge[_key]})"
             if st.button(_label, key=f"nav_{ROLE}_{_key}", type="primary" if _active else "secondary",
                          use_container_width=True, help=_label):
                 st.session_state[_menu_key] = _key
@@ -3932,8 +3930,6 @@ with st.container(key="lerco_navigation", border=True):
             with st.popover(_group_name, use_container_width=True):
                 for _key in _group_keys:
                     _label = _nav_label(_key)
-                    if _badge.get(_key):
-                        _label = f"{_label} ({_badge[_key]})"
                     if st.button(_label, key=f"nav_{ROLE}_{_key}", use_container_width=True):
                         st.session_state[_menu_key] = _key
                         st.rerun()
