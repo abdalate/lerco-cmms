@@ -177,6 +177,29 @@ def _maint(D, y, m):
         acc = round(100 - abs(act_t / est_t - 1) * 100, 1)
     elif est:
         notes.append("Completed Work Orders have estimates but no recorded hours — estimate accuracy not calculated")
+    # Annual Plan items assigned to this maintenance department.
+    plan_month_rows, plan_month_total, plan_month_sent, plan_month_done = [], 0, 0, 0
+    plan_ytd_total, plan_ytd_done, plan_ytd_overdue = 0, 0, 0
+    for P in db.dept_codes("PRODUCTION"):
+        annual = db.plan_items_list(y, P, D)
+        month_items = [i for i in annual if i["month"] == m]
+        ytd_items = [i for i in annual if i["month"] <= m]
+        month_sent = sum(1 for i in month_items if i.get("wr_no"))
+        month_done = sum(1 for i in month_items if i.get("status") == "C")
+        ytd_done = sum(1 for i in ytd_items if i.get("status") == "C")
+        ytd_overdue = sum(1 for i in ytd_items
+                          if i["month"] < m and i.get("status") != "C")
+        plan_month_total += len(month_items)
+        plan_month_sent += month_sent
+        plan_month_done += month_done
+        plan_ytd_total += len(ytd_items)
+        plan_ytd_done += ytd_done
+        plan_ytd_overdue += ytd_overdue
+        plan_month_rows.append([
+            db.dept_en(P), len(month_items), month_sent, month_done, len(ytd_items),
+            ytd_done, ytd_overdue
+        ])
+
     # rework + repeats + JC closures + spares
     rw = db.query("SELECT COUNT(*) n FROM events e JOIN jobs j ON j.doc_no=e.doc_no WHERE e.event='JOB_RETURNED'"
                   " AND j.exec_dept=? AND substr(e.ts,1,10) BETWEEN ? AND ?", (D, s, e))[0]["n"]
@@ -208,6 +231,13 @@ def _maint(D, y, m):
             ("Available technician hours", round(avail, 1)),
             ("Utilization (%)", util if util is not None else "—"),
             ("Overtime share (%)", _pct(ot, reg + ot) if reg + ot else "—")]),
+        _sec("Annual Plan", [
+            ("Planned items this month", plan_month_total),
+            ("Work Requests submitted this month", plan_month_sent),
+            ("Completed plan items this month", plan_month_done),
+            ("Planned items year-to-date", plan_ytd_total),
+            ("Completed plan items year-to-date", plan_ytd_done),
+            ("Overdue incomplete plan items year-to-date", plan_ytd_overdue)]),
         _sec("Quality & planning", [
             ("Planned work — PM+PD share of Work Order hours (%)", planned if planned is not None else "—"),
             ("Estimate accuracy (%)", acc if acc is not None else "—"),
@@ -233,6 +263,13 @@ def _maint(D, y, m):
         _comp("maint", "planned", "Planned work share", planned,
               None if planned is None else 100.0 * planned / plan_t),
     ]
+    sections.insert(3, _sec(
+        "Annual Plan by Production Department",
+        cols=["Production Department", "Planned This Month", "Requests Submitted",
+              "Completed This Month", "Planned YTD", "Completed YTD", "Overdue YTD"],
+        rows=plan_month_rows,
+        note="Plan-item completion follows the status of the linked execution documents; the underlying requests remain individually traceable."
+    ))
     return sections, comps, notes
 
 
