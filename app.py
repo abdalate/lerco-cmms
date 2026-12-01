@@ -49,6 +49,34 @@ div[data-testid="stButtonGroup"] button,
 button[data-testid^="stBaseButton-segmented_control"] {
     border-radius: .5rem !important; margin: 0 !important; }
 
+/* Application header and navigation */
+.lerco-header-company { font-size:1.16rem; font-weight:850; color:#075c3a; line-height:1.5; }
+.lerco-header-en { font-size:.78rem; font-weight:800; letter-spacing:.11em; color:#6b5734; margin-top:2px; }
+.lerco-header-sub { color:#71847a; font-size:.72rem; margin-top:4px; }
+.lerco-header-dept { text-align:right; color:#075c3a; font-size:1.12rem; font-weight:850; }
+.lerco-header-user { text-align:right; color:#71847a; font-size:.76rem; margin-top:6px; }
+.lerco-nav-caption { color:#60766b; font-size:.68rem; font-weight:850; letter-spacing:.14em;
+    text-transform:uppercase; margin:1px 0 7px 2px; }
+div[data-testid="stSegmentedControl"] { width:100%; }
+div[data-testid="stSegmentedControl"] [data-testid="stButtonGroup"] {
+    display:flex !important; flex-wrap:wrap !important; gap:7px !important;
+    width:100% !important; background:transparent !important;
+}
+div[data-testid="stSegmentedControl"] button {
+    flex:1 1 auto !important; min-height:39px !important; padding:7px 13px !important;
+    border:1px solid #d5e2da !important; border-radius:9px !important;
+    background:#fff !important; color:#365747 !important;
+    font-size:.78rem !important; font-weight:750 !important;
+    box-shadow:0 2px 5px rgba(14,65,42,.035) !important;
+}
+div[data-testid="stSegmentedControl"] button[aria-pressed="true"] {
+    background:#075c3a !important; color:#fff !important;
+    border-color:#075c3a !important; box-shadow:0 4px 10px rgba(7,92,58,.17) !important;
+}
+div[data-testid="stSegmentedControl"] button:hover {
+    border-color:#16834a !important; color:#075c3a !important;
+}
+
 /* LERCO corporate identity */
 :root {
     --lerco-green: #16834A;
@@ -269,8 +297,8 @@ def _admin_session():
     return token
 
 
-def _render_lerco_brand():
-    """Show a compact corporate identity lockup with a transparent logo."""
+def _render_lerco_brand(department=None, user_name=None):
+    """Render one unified corporate and department identity header."""
     logo_data = (Path(__file__).parent / "assets" / "lerco_logo.jpg.b64").read_text(encoding="ascii")
     logo_image = Image.open(io.BytesIO(base64.b64decode(logo_data))).convert("RGBA")
     pixels = logo_image.load()
@@ -282,16 +310,24 @@ def _render_lerco_brand():
     logo_buffer = io.BytesIO()
     logo_image.save(logo_buffer, format="PNG")
     logo_buffer.seek(0)
-    logo_col, name_col = st.columns([0.65, 5], vertical_alignment="center")
-    with logo_col:
-        st.image(logo_buffer, width=66)
-    with name_col:
-        st.markdown(
-            '<div class="lerco-brand-ar">الشركة الليبية الإماراتية لتكرير النفط</div>'
-            '<div class="lerco-brand-en">LIBYAN EMIRATI REFINING COMPANY</div>'
-            '<div class="lerco-brand-sub">LERCO · Maintenance Management System</div>',
-            unsafe_allow_html=True
-        )
+    with st.container(border=True):
+        logo_col, name_col, dept_col = st.columns([0.75, 4.4, 2.5], vertical_alignment="center")
+        with logo_col:
+            st.image(logo_buffer, width=70)
+        with name_col:
+            st.markdown(
+                '<div class="lerco-header-company">الشركة الليبية الإماراتية لتكرير النفط</div>'
+                '<div class="lerco-header-en">LIBYAN EMIRATI REFINING COMPANY</div>'
+                '<div class="lerco-header-sub">LERCO · Maintenance Management System</div>',
+                unsafe_allow_html=True
+            )
+        if department:
+            with dept_col:
+                st.markdown(
+                    f'<div class="lerco-header-dept">{department}</div>'
+                    f'<div class="lerco-header-user">{user_name or ""}</div>',
+                    unsafe_allow_html=True
+                )
 
 
 _dept_token = st.session_state.get("department_token")
@@ -377,10 +413,10 @@ if not _dept_user:
 
 ROLE = _dept_user["dept"]
 st.session_state["_role"] = ROLE
-_render_lerco_brand()
-_top = st.columns([5, 9])
-_top[0].markdown(f"**{_dept_user['display_name']}** · {db.dept_en(ROLE)}")
-if _top[0].button("Sign Out", key="department_signout"):
+_department_title = "Maintenance Planning" if ROLE == "PLN" else db.dept_en(ROLE)
+_render_lerco_brand(_department_title, _dept_user["display_name"])
+_signout_col, _header_spacer = st.columns([1, 10])
+if _signout_col.button("Sign Out", key="department_signout"):
     db.department_user_logout(_dept_token)
     st.session_state.pop("department_token", None)
     st.session_state.pop("_role", None)
@@ -3834,8 +3870,11 @@ if st.session_state.get("_return_menu_role") == ROLE:
 # Initialize the widget value through Session State only, avoiding a conflicting default.
 if _menu_key not in st.session_state:
     st.session_state[_menu_key] = _keys[0]
-_choice = _top[1].segmented_control("Menu", _keys, format_func=_labels.get,
-                                    key=_menu_key, label_visibility="collapsed") or _keys[0]
+st.markdown('<div class="lerco-nav-caption">WORKSPACE NAVIGATION</div>', unsafe_allow_html=True)
+with st.container(border=True):
+    _choice = st.segmented_control("Menu", _keys, format_func=_labels.get,
+                                   key=_menu_key, label_visibility="collapsed",
+                                   width="stretch") or _keys[0]
 
 _msg = st.session_state.pop("_flash", None)
 if _msg:
