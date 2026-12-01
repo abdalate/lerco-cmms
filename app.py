@@ -52,9 +52,9 @@ button[data-testid^="stBaseButton-segmented_control"] {
     border-radius: .5rem !important; margin: 0 !important; }
 
 /* Application header and navigation */
-.lerco-header-company { font-size:1.18rem; font-weight:850; color:#075c3a; line-height:1.55; text-align:center; }
-.lerco-header-en { font-size:.9rem; font-weight:750; letter-spacing:.025em; color:#51452f; margin-top:5px; text-align:center; }
-.lerco-header-sub { color:#344f40; font-size:.88rem; margin-top:6px; text-align:center; }
+.lerco-header-company { font-size:1.15rem; font-weight:850; color:#075c3a; line-height:1.48; text-align:left; }
+.lerco-header-en { font-size:.88rem; font-weight:750; letter-spacing:.02em; color:#51452f; margin-top:5px; text-align:left; }
+.lerco-header-sub { color:#344f40; font-size:.86rem; margin-top:6px; text-align:left; }
 .lerco-header-dept { text-align:center; color:#075c3a; font-size:1.42rem; font-weight:850; line-height:1.3; }
 .lerco-header-user { text-align:center; color:#294d3a; font-size:1rem; font-weight:750; margin-top:8px; }
 .lerco-header-brand { display:flex; align-items:center; gap:14px; min-width:0; }
@@ -69,28 +69,42 @@ button[data-testid^="stBaseButton-segmented_control"] {
 }
 .st-key-lerco_header [data-testid="stHorizontalBlock"] { align-items:center !important; }
 .st-key-department_signout button {
-    width:46px !important; height:46px !important; min-height:46px !important;
-    padding:0 !important; border-radius:50% !important;
-    background:#075c3a !important; color:#fff !important;
-    border:1px solid #075c3a !important; font-size:1.25rem !important;
+    width:48px !important; height:48px !important; min-height:48px !important;
+    padding:0 !important; border-radius:50% !important; overflow:hidden !important;
+    background:#075c3a !important; color:transparent !important;
+    -webkit-text-fill-color:transparent !important; border:1px solid #075c3a !important;
     display:flex !important; align-items:center !important; justify-content:center !important;
 }
-.st-key-department_signout button:hover { background:#16834a !important; border-color:#16834a !important; color:#fff !important; }
+.st-key-department_signout button [data-testid="stIconMaterial"],
+.st-key-department_signout button .material-symbols-rounded {
+    color:#fff !important; -webkit-text-fill-color:#fff !important; font-size:1.45rem !important;
+}
+.st-key-department_signout button:hover { background:#16834a !important; border-color:#16834a !important; }
 .lerco-nav-caption { color:#597366; font-size:.76rem; font-weight:850; letter-spacing:.09em;
     text-transform:uppercase; margin:8px 0 5px 2px; }
-.st-key-lerco_navigation { padding:5px 8px !important; border:1px solid #cbdcd1 !important;
-    border-radius:12px !important; background:#f8fbf9 !important; }
-.st-key-lerco_navigation [data-testid="stHorizontalBlock"] { align-items:center !important; gap:5px !important; }
+.st-key-lerco_navigation { padding:10px 10px !important; border:1px solid #bdcec3 !important;
+    border-radius:16px !important; background:#f4f8f5 !important;
+    box-shadow:0 5px 16px rgba(23,65,43,.06) !important; }
+.st-key-lerco_navigation [data-testid="stHorizontalBlock"] { align-items:stretch !important; gap:7px !important; }
 .st-key-lerco_navigation .stButton button,
 .st-key-lerco_navigation [data-testid="stPopover"] > button {
-    min-height:42px !important; padding:7px 8px !important; border-radius:9px !important;
-    border:1px solid #cbdcd1 !important; background:#fff !important;
-    color:#294c3a !important; font-size:.88rem !important; font-weight:700 !important;
-    white-space:nowrap !important;
+    min-height:66px !important; height:66px !important; padding:8px 7px !important;
+    border-radius:13px !important; border:1px solid #c5d6cb !important;
+    background:#fff !important; color:#234d39 !important;
+    font-size:.88rem !important; font-weight:750 !important;
+    white-space:normal !important; line-height:1.18 !important;
+    box-shadow:0 3px 9px rgba(24,68,46,.055) !important;
 }
 .st-key-lerco_navigation .stButton button[kind="primary"] {
-    background:#e2f0e6 !important; color:#075c3a !important;
-    border:1.5px solid #16834a !important;
+    background:linear-gradient(180deg,#25a96b 0%,#0d7549 100%) !important;
+    color:#fff !important; border:1.5px solid #0c7548 !important;
+    box-shadow:0 5px 12px rgba(12,117,72,.19) !important;
+}
+.st-key-lerco_navigation .stButton button [data-testid="stIconMaterial"],
+.st-key-lerco_navigation .stButton button .material-symbols-rounded,
+.st-key-lerco_navigation [data-testid="stPopover"] > button [data-testid="stIconMaterial"],
+.st-key-lerco_navigation [data-testid="stPopover"] > button .material-symbols-rounded {
+    font-size:1.2rem !important; vertical-align:middle !important;
 }
 .st-key-lerco_navigation .stButton button:hover,
 .st-key-lerco_navigation [data-testid="stPopover"] > button:hover {
@@ -357,8 +371,8 @@ def _render_lerco_brand(department=None, user_name=None, detail=None):
                     unsafe_allow_html=True
                 )
             with action_col:
-                sign_out = st.button("⏻", key="department_signout", type="secondary",
-                                     help="Sign Out")
+                sign_out = st.button("Sign Out", key="department_signout", type="secondary",
+                                     icon=":material/logout:", help="Sign Out")
     return sign_out
 
 _dept_token = st.session_state.get("department_token")
@@ -2280,71 +2294,75 @@ def page_planning_home():
     # Page-scoped visual system. All values are sourced from the existing overview.
     st.markdown("""
     <style>
-    .planning-shell { color:#18352a; }
-    .planning-hero {
-        position:relative; overflow:hidden; padding:27px 30px 25px;
-        border-radius:18px; color:#fff;
-        background:linear-gradient(118deg,#073d2b 0%,#0b6542 58%,#16834a 100%);
-        box-shadow:0 12px 30px rgba(7,60,40,.18);
-        margin:3px 0 18px;
+    [data-testid="stAppViewContainer"] { background:#e6eee9 !important; }
+    .block-container { background:transparent !important; }
+    .planning-shell { color:#143d2d; }
+    .planning-section-label {
+        display:flex; align-items:center; gap:10px;
+        color:#174d38; font-size:1.04rem; font-weight:850;
+        letter-spacing:.025em; text-transform:uppercase; margin:19px 0 12px;
     }
-    .planning-hero:after {
-        content:""; position:absolute; width:310px; height:310px; right:-85px; top:-175px;
-        border:1px solid rgba(255,255,255,.13); border-radius:50%;
-        box-shadow:0 0 0 28px rgba(255,255,255,.035),0 0 0 58px rgba(255,255,255,.025);
+    .planning-section-label:before {
+        content:""; width:5px; height:22px; flex:0 0 5px;
+        background:#16a064; border-radius:4px;
     }
-    .planning-eyebrow { font-size:.72rem; letter-spacing:.18em; text-transform:uppercase;
-        color:#c7e6d3; font-weight:800; margin-bottom:8px; }
-    .planning-title { font-size:1.85rem; line-height:1.15; font-weight:800; color:#fff; margin:0; }
-    .planning-subtitle { font-size:.9rem; color:#d7eee1; margin-top:8px; }
-    .planning-date { position:absolute; right:28px; bottom:25px; color:#e4f4ea;
-        font-size:.8rem; font-weight:650; text-align:right; z-index:1; }
-    .planning-section-label { display:flex; align-items:center; gap:9px;
-        font-size:1rem; letter-spacing:.025em; text-transform:uppercase;
-        color:#547064; font-weight:800; margin:17px 0 10px; }
-    .planning-section-label:before { content:""; width:4px; height:17px;
-        background:#8dc63f; border-radius:4px; }
     .planning-kpi {
-        min-height:126px; background:#fff; border:1px solid #e1eae4;
-        border-radius:14px; padding:16px 17px 14px;
-        box-shadow:0 5px 16px rgba(19,61,42,.055);
-        border-top:3px solid #16834a;
+        display:flex; align-items:center; gap:17px; min-height:132px;
+        padding:19px 20px; border-radius:17px; background:#fff;
+        border:1px solid #d6e1d9; border-top:6px solid #1ca467;
+        box-shadow:0 7px 18px rgba(25,68,47,.09);
     }
-    .planning-kpi.gold { border-top-color:#c89a37; }
-    .planning-kpi.blue { border-top-color:#477eaa; }
-    .planning-kpi.olive { border-top-color:#8da83e; }
-    .planning-kpi-label { color:#344f40; font-size:1rem; font-weight:800; letter-spacing:0; }
-    .planning-kpi-value { color:#123d2b; font-size:2.15rem; font-weight:850;
-        line-height:1.25; margin:8px 0 4px; }
-    .planning-kpi-note { color:#40594b; font-size:.94rem; }
+    .planning-kpi.gold { border-top-color:#e6a51c; }
+    .planning-kpi.blue { border-top-color:#398bd0; }
+    .planning-kpi.olive { border-top-color:#8b6bd1; }
+    .planning-kpi-icon {
+        width:62px; height:62px; flex:0 0 62px; border-radius:50%;
+        display:flex; align-items:center; justify-content:center;
+        background:#e2f3e9; color:#15965e;
+    }
+    .planning-kpi.gold .planning-kpi-icon { background:#fff2d7; color:#d99a16; }
+    .planning-kpi.blue .planning-kpi-icon { background:#e1effb; color:#2d80c2; }
+    .planning-kpi.olive .planning-kpi-icon { background:#eee8fc; color:#8260c7; }
+    .planning-kpi-icon svg { width:31px; height:31px; display:block; }
+    .planning-kpi-content { min-width:0; }
+    .planning-kpi-label { color:#244a38; font-size:.96rem; font-weight:800; line-height:1.25; }
+    .planning-kpi-value { color:#073f2e; font-size:2.15rem; font-weight:900; line-height:1.12; margin:5px 0 4px; }
+    .planning-kpi-note { color:#52675b; font-size:.88rem; line-height:1.35; }
+    .planning-action {
+        display:flex; align-items:center; gap:14px; min-height:76px;
+        background:#fff; border:1px solid #d6e1d9; border-radius:15px;
+        padding:13px 17px; margin:0 0 10px;
+        box-shadow:0 4px 12px rgba(25,68,47,.065);
+    }
+    .planning-action-mark {
+        width:50px; height:50px; flex:0 0 50px; border-radius:50%;
+        display:flex; align-items:center; justify-content:center;
+        background:#ddf1e5; color:#0c7650; font-size:1rem; font-weight:900;
+    }
+    .planning-action-copy { min-width:0; }
+    .planning-action-title { color:#153f2e; font-size:.98rem; font-weight:850; line-height:1.25; }
+    .planning-action-desc { color:#52675b; font-size:.87rem; line-height:1.35; margin-top:4px; }
+    .planning-action-count {
+        margin-left:auto; min-width:40px; height:40px; padding:0 9px;
+        display:flex; align-items:center; justify-content:center;
+        border-radius:50%; background:#e6f3eb; color:#0b7550;
+        font-weight:900; font-size:.95rem; flex:0 0 auto;
+    }
+    .planning-action-count.alert { background:#fff0d8; color:#9b6513; }
     .planning-empty {
-        display:flex; align-items:center; gap:14px; padding:19px 20px;
-        border:1px dashed #b8cbbf; border-radius:13px; background:#f8fbf9;
+        display:flex; align-items:center; gap:15px; padding:21px 22px;
+        border:1px dashed #a9c3b3; border-radius:15px; background:#f5faf6;
         color:#526b5e; margin-top:8px;
     }
     .planning-empty-icon {
-        width:42px; height:42px; border-radius:12px; display:flex;
-        align-items:center; justify-content:center; background:#e8f3ec;
-        color:#0b6542; font-size:1.1rem; font-weight:900; flex:0 0 42px;
+        width:46px; height:46px; border-radius:50%; display:flex;
+        align-items:center; justify-content:center; background:#dff0e5;
+        color:#0b7650; font-size:1.2rem; font-weight:900; flex:0 0 46px;
     }
-    .planning-empty-title { font-size:1rem; font-weight:800; color:#183f2d; }
-    .planning-empty-note { font-size:.86rem; color:#52675b; margin-top:4px; }
-    .planning-action {
-        display:flex; align-items:center; gap:13px; background:#fff;
-        border:1px solid #e4ebe6; border-radius:12px; padding:12px 14px;
-        margin:0 0 9px; box-shadow:0 3px 10px rgba(19,61,42,.035);
-    }
-    .planning-action-mark { width:36px; height:36px; flex:0 0 36px;
-        display:flex; align-items:center; justify-content:center;
-        border-radius:10px; background:#eaf4ed; color:#0b6542; font-weight:900; }
-    .planning-action-title { color:#183f2d; font-size:1rem; font-weight:800; }
-    .planning-action-desc { color:#40594b; font-size:.94rem; margin-top:5px; }
-    .planning-action-count { margin-left:auto; min-width:34px; text-align:center;
-        padding:5px 9px; border-radius:20px; background:#f0f5f1;
-        color:#0b6542; font-weight:850; font-size:.86rem; }
-    .planning-action-count.alert { background:#fff2dd; color:#9b6513; }
-    .planning-footnote { color:#52675b; font-size:.84rem; margin:3px 0 12px; }
-    div[data-testid="stTabs"] button { font-weight:700; }
+    .planning-empty-title { font-size:.98rem; font-weight:850; color:#183f2d; }
+    .planning-empty-note { font-size:.87rem; color:#52675b; margin-top:4px; }
+    .planning-footnote { color:#52675b; font-size:.86rem; margin:3px 0 12px; }
+    div[data-testid="stTabs"] button { font-weight:750; font-size:.95rem; }
     div[data-testid="stTabs"] [aria-selected="true"] {
         color:#075c3a !important; border-bottom-color:#16834a !important;
     }
@@ -2354,18 +2372,25 @@ def page_planning_home():
     st.markdown('<div class="planning-section-label">Operational overview</div>', unsafe_allow_html=True)
 
     cards = [
-        ("NEW WORK REQUESTS", new_count, "Awaiting initial review", ""),
-        ("UNDER STUDY", study_count, "Planning assessment in progress", "gold"),
-        ("OPEN WORK ORDERS", open_wo_count, "Execution and progress follow-up", "blue"),
-        ("AWAITING ACCEPTANCE", pending_sr_acceptance, "Completed service requests", "olive"),
+        ("NEW WORK REQUESTS", new_count, "Awaiting initial review", "",
+         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.8h8l3 3V20H7z"/><path d="M15 3.8v3.5h3"/><path d="M10 11h5M10 14.5h5M10 18h3"/></svg>'),
+        ("UNDER STUDY", study_count, "Planning assessment in progress", "gold",
+         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>'),
+        ("OPEN WORK ORDERS", open_wo_count, "Execution and progress follow-up", "blue",
+         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 13.5a7 7 0 0 0 0-3l2-1.5-2-3.4-2.4 1a7 7 0 0 0-2.6-1.5L13.6 2h-3.2L10 5.1a7 7 0 0 0-2.6 1.5l-2.4-1L3 9l2 1.5a7 7 0 0 0 0 3L3 15l2 3.4 2.4-1a7 7 0 0 0 2.6 1.5l.4 3.1h3.2l.4-3.1a7 7 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg>'),
+        ("AWAITING ACCEPTANCE", pending_sr_acceptance, "Completed service requests", "olive",
+         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m7.5 12.2 3 3 6-6.3"/></svg>'),
     ]
     cols = st.columns(4, gap="medium")
-    for col, (label, value, note, tone) in zip(cols, cards):
+    for col, (label, value, note, tone, icon_svg) in zip(cols, cards):
         col.markdown(
             f'<div class="planning-kpi {tone}">'
-            f'<div class="planning-kpi-label">{label}</div>'
+            f'<div class="planning-kpi-icon">{icon_svg}</div>'
+            f'<div class="planning-kpi-content">'
             f'<div class="planning-kpi-value">{value:,}</div>'
-            f'<div class="planning-kpi-note">{note}</div></div>',
+            f'<div class="planning-kpi-label">{label}</div>'
+            f'<div class="planning-kpi-note">{note}</div>'
+            f'</div></div>',
             unsafe_allow_html=True
         )
 
@@ -3906,20 +3931,41 @@ _nav_names = {
     "tir": "Technical Inspection", "my": "My Requests", "dash": "Overview",
     "daily": "Daily Report", "monthly": "Monthly Report", "settings": "Settings",
 }
+_nav_icons = {
+    "home": ":material/home:",
+    "review": ":material/assignment:",
+    "sr": ":material/build:",
+    "track": ":material/analytics:",
+    "groups": ":material/groups:",
+    "pm": ":material/calendar_month:",
+    "tir": ":material/search:",
+    "my": ":material/inbox:",
+    "dash": ":material/monitoring:",
+    "daily": ":material/description:",
+    "monthly": ":material/calendar_view_month:",
+    "settings": ":material/settings:",
+}
 def _nav_label(key):
     label = _nav_names.get(key, _labels[key])
     return f"{label} ({_badge[key]})" if _badge.get(key) else label
 
 st.markdown('<div class="lerco-nav-caption">WORKSPACE NAVIGATION</div>', unsafe_allow_html=True)
 with st.container(key="lerco_navigation", border=True):
-    _nav_columns = st.columns(len(_primary_keys) + len([g for g, ks in _secondary_groups.items() if ks]),
-                              gap="small")
+    _active_groups = [name for name, keys in _secondary_groups.items() if keys]
+    _weights = {
+        "home": .72, "review": .92, "sr": 1.08, "track": 1.00,
+        "groups": .92, "pm": 1.12, "tir": 1.18,
+    }
+    _nav_weights = [_weights.get(k, .95) for k in _primary_keys] + [0.82] * len(_active_groups)
+    _nav_columns = st.columns(_nav_weights, gap="small")
     for _idx, _key in enumerate(_primary_keys):
         with _nav_columns[_idx]:
             _active = st.session_state.get(_menu_key) == _key
             _label = _nav_label(_key)
-            if st.button(_label, key=f"nav_{ROLE}_{_key}", type="primary" if _active else "secondary",
-                         use_container_width=True, help=_label):
+            if st.button(_label, key=f"nav_{ROLE}_{_key}",
+                         type="primary" if _active else "secondary",
+                         icon=_nav_icons.get(_key), use_container_width=True,
+                         help=_label):
                 st.session_state[_menu_key] = _key
                 st.rerun()
     _col_idx = len(_primary_keys)
@@ -3927,10 +3973,12 @@ with st.container(key="lerco_navigation", border=True):
         if not _group_keys:
             continue
         with _nav_columns[_col_idx]:
-            with st.popover(_group_name, use_container_width=True):
+            _group_icon = ":material/bar_chart:" if _group_name == "Reports" else ":material/settings:"
+            with st.popover(_group_name, icon=_group_icon, use_container_width=True):
                 for _key in _group_keys:
                     _label = _nav_label(_key)
-                    if st.button(_label, key=f"nav_{ROLE}_{_key}", use_container_width=True):
+                    if st.button(_label, key=f"nav_{ROLE}_{_key}",
+                                 icon=_nav_icons.get(_key), use_container_width=True):
                         st.session_state[_menu_key] = _key
                         st.rerun()
         _col_idx += 1
