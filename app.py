@@ -2231,7 +2231,7 @@ def page_planning_home():
     .planning-date { position:absolute; right:28px; bottom:25px; color:#e4f4ea;
         font-size:.8rem; font-weight:650; text-align:right; z-index:1; }
     .planning-section-label { display:flex; align-items:center; gap:9px;
-        font-size:.76rem; letter-spacing:.13em; text-transform:uppercase;
+        font-size:.8rem; letter-spacing:.11em; text-transform:uppercase;
         color:#547064; font-weight:800; margin:17px 0 10px; }
     .planning-section-label:before { content:""; width:4px; height:17px;
         background:#8dc63f; border-radius:4px; }
@@ -2244,10 +2244,22 @@ def page_planning_home():
     .planning-kpi.gold { border-top-color:#c89a37; }
     .planning-kpi.blue { border-top-color:#477eaa; }
     .planning-kpi.olive { border-top-color:#8da83e; }
-    .planning-kpi-label { color:#60766b; font-size:.77rem; font-weight:750; }
-    .planning-kpi-value { color:#123d2b; font-size:2rem; font-weight:850;
-        line-height:1.25; margin:7px 0 3px; }
-    .planning-kpi-note { color:#82938a; font-size:.72rem; }
+    .planning-kpi-label { color:#526b5e; font-size:.82rem; font-weight:800; letter-spacing:.025em; }
+    .planning-kpi-value { color:#123d2b; font-size:2.15rem; font-weight:850;
+        line-height:1.25; margin:8px 0 4px; }
+    .planning-kpi-note { color:#71847a; font-size:.78rem; }
+    .planning-empty {
+        display:flex; align-items:center; gap:14px; padding:19px 20px;
+        border:1px dashed #b8cbbf; border-radius:13px; background:#f8fbf9;
+        color:#526b5e; margin-top:8px;
+    }
+    .planning-empty-icon {
+        width:42px; height:42px; border-radius:12px; display:flex;
+        align-items:center; justify-content:center; background:#e8f3ec;
+        color:#0b6542; font-size:1.1rem; font-weight:900; flex:0 0 42px;
+    }
+    .planning-empty-title { font-size:.9rem; font-weight:800; color:#234536; }
+    .planning-empty-note { font-size:.78rem; color:#71847a; margin-top:3px; }
     .planning-action {
         display:flex; align-items:center; gap:13px; background:#fff;
         border:1px solid #e4ebe6; border-radius:12px; padding:12px 14px;
@@ -2256,8 +2268,8 @@ def page_planning_home():
     .planning-action-mark { width:36px; height:36px; flex:0 0 36px;
         display:flex; align-items:center; justify-content:center;
         border-radius:10px; background:#eaf4ed; color:#0b6542; font-weight:900; }
-    .planning-action-title { color:#234536; font-size:.85rem; font-weight:800; }
-    .planning-action-desc { color:#819087; font-size:.72rem; margin-top:3px; }
+    .planning-action-title { color:#234536; font-size:.9rem; font-weight:800; }
+    .planning-action-desc { color:#71847a; font-size:.77rem; margin-top:4px; }
     .planning-action-count { margin-left:auto; min-width:34px; text-align:center;
         padding:5px 9px; border-radius:20px; background:#f0f5f1;
         color:#0b6542; font-weight:850; font-size:.86rem; }
@@ -2351,10 +2363,18 @@ def page_planning_home():
             w["priority"] = fmt_prio(w["priority"])
             w["age"] = (today - date.fromisoformat(w["doc_date"])).days
             w["exec_dept"] = w["exec_dept"] or "—"
-        show_df(rows, {"doc_no": "Request No.", "doc_date": "Date", "requesting_dept": "Requester",
-                       "exec_dept": "Executing Department", "equip": "Equipment",
-                       "description": "Description", "priority": "Priority",
-                       "status": "Status", "age": "Age (days)"}, 380)
+        if rows:
+            show_df(rows, {"doc_no": "Request No.", "doc_date": "Date", "requesting_dept": "Requester",
+                           "exec_dept": "Executing Department", "equip": "Equipment",
+                           "description": "Description", "priority": "Priority",
+                           "status": "Status", "age": "Age (days)"}, 380)
+        else:
+            st.markdown(
+                '<div class="planning-empty"><div class="planning-empty-icon">✓</div>'
+                '<div><div class="planning-empty-title">No work requests awaiting review</div>'
+                '<div class="planning-empty-note">New requests submitted by the operating departments will appear here.</div></div></div>',
+                unsafe_allow_html=True
+            )
     with t2:
         rows = job_rows(ov["open_wo"])
         for r in rows:
