@@ -44,6 +44,44 @@ div[data-testid="stButtonGroup"] { gap: 4px !important; }
 div[data-testid="stButtonGroup"] button,
 button[data-testid^="stBaseButton-segmented_control"] {
     border-radius: .5rem !important; margin: 0 !important; }
+
+/* LERCO corporate identity */
+:root {
+    --lerco-green: #16834A;
+    --lerco-green-dark: #075C3A;
+    --lerco-lime: #8DC63F;
+    --lerco-yellow: #F4E600;
+    --lerco-brown: #6B5734;
+}
+[data-testid="stAppViewContainer"] {
+    background: linear-gradient(180deg, rgba(22,131,74,.045) 0%, transparent 250px);
+}
+.lerco-brand {
+    display:flex; align-items:center; gap:16px;
+    padding:14px 18px; margin:4px 0 18px 0;
+    border:1px solid rgba(22,131,74,.18); border-left:5px solid var(--lerco-green);
+    border-radius:14px; background:linear-gradient(105deg, rgba(22,131,74,.09), rgba(244,230,0,.09) 68%, rgba(141,198,63,.08));
+}
+.lerco-mark {
+    width:62px; height:62px; flex:0 0 62px; display:grid; place-items:center;
+    border-radius:16px; background:#fff; box-shadow:0 2px 12px rgba(0,0,0,.08);
+}
+.lerco-brand-ar { font-size:1.13rem; font-weight:800; color:var(--lerco-green-dark); line-height:1.5; }
+.lerco-brand-en { font-size:.84rem; font-weight:700; letter-spacing:.11em; color:var(--lerco-brown); }
+.lerco-brand-sub { font-size:.78rem; color:inherit; opacity:.72; margin-top:2px; }
+.lerco-section {
+    border-bottom:2px solid rgba(22,131,74,.18); padding-bottom:8px; margin:8px 0 14px 0;
+}
+div[data-testid="stForm"] {
+    border:1px solid rgba(22,131,74,.17); border-radius:12px; padding:18px;
+    background:rgba(255,255,255,.56);
+}
+.stButton button[kind="primary"], .stFormSubmitButton button[kind="primary"] {
+    background:var(--lerco-green) !important; border-color:var(--lerco-green) !important;
+}
+.stButton button[kind="primary"]:hover, .stFormSubmitButton button[kind="primary"]:hover {
+    background:var(--lerco-green-dark) !important; border-color:var(--lerco-green-dark) !important;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -224,6 +262,38 @@ def _admin_session():
     return token
 
 
+def _render_lerco_brand():
+    """Consistent company identity header for sign-in and authenticated pages."""
+    st.markdown("""
+    <div class="lerco-brand">
+      <div class="lerco-mark">
+        <svg viewBox="0 0 100 100" width="54" height="54" role="img" aria-label="LERCO">
+          <defs>
+            <linearGradient id="lercoLeaf" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stop-color="#075C3A"/>
+              <stop offset=".55" stop-color="#8DC63F"/>
+              <stop offset="1" stop-color="#F4E600"/>
+            </linearGradient>
+          </defs>
+          <g fill="url(#lercoLeaf)">
+            <path d="M50 5 C62 22 66 31 56 43 C53 46 51 48 50 52 C48 48 45 46 42 43 C33 32 39 18 50 5Z"/>
+            <path d="M95 50 C78 62 69 66 57 56 C54 53 52 51 48 50 C52 48 54 45 57 42 C69 33 82 39 95 50Z"/>
+            <path d="M50 95 C38 78 34 69 44 57 C47 54 49 52 50 48 C52 52 55 54 58 57 C67 69 61 82 50 95Z"/>
+            <path d="M5 50 C22 38 31 34 43 44 C46 47 48 49 52 50 C48 52 46 55 43 58 C31 67 18 61 5 50Z"/>
+          </g>
+          <path d="M50 30 C43 43 37 54 40 68 C42 79 58 79 61 68 C64 54 57 42 50 30Z" fill="#6B5734"/>
+          <path d="M51 40 C47 51 45 57 46 64" fill="none" stroke="#F4E600" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <div class="lerco-brand-ar">الشركة الليبية الإماراتية لتكرير النفط</div>
+        <div class="lerco-brand-en">LIBYAN EMIRATI REFINING COMPANY</div>
+        <div class="lerco-brand-sub">LERCO · Maintenance Management System</div>
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+
 _dept_token = st.session_state.get("department_token")
 _dept_user = db.department_user_session(_dept_token) if _dept_token else None
 
@@ -238,7 +308,8 @@ if not _dept_user:
     st.session_state.pop("department_token", None)
     _dept_token = None
     _admin_token = _admin_session()
-    st.title("LERCO CMMS — Sign In")
+    _render_lerco_brand()
+    st.markdown('<div class="lerco-section"><h2>System Access</h2><span>Sign in with your assigned account</span></div>', unsafe_allow_html=True)
 
     admin_count = db.query("SELECT COUNT(*) AS n FROM admin_accounts")[0]["n"]
     if not admin_count:
@@ -302,6 +373,7 @@ if not _dept_user:
 
 ROLE = _dept_user["dept"]
 st.session_state["_role"] = ROLE
+_render_lerco_brand()
 _top = st.columns([5, 9])
 _top[0].markdown(f"**{_dept_user['display_name']}** · {db.dept_en(ROLE)}")
 if _top[0].button("Sign Out", key="department_signout"):
