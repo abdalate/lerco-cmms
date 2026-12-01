@@ -2425,11 +2425,11 @@ def page_planning_home():
     left, right = st.columns([1.05, 1], gap="large")
     with left:
         actions = [
-            ("WR", "New work requests", "Review incoming requests and decide the next planning step",
+            ("WR", "New Work Requests", "Awaiting initial review",
              new_count, new_count > 0),
-            ("ST", "Requests under study", "Continue technical and planning assessment",
+            ("ST", "Under Study", "Planning assessment in progress",
              study_count, False),
-            ("AC", "Awaiting requester acceptance", "Follow up completed service requests with the requester",
+            ("AC", "Awaiting Acceptance", "Completed service requests awaiting requester confirmation",
              pending_sr_acceptance, pending_sr_acceptance > 0),
         ]
         for mark, title, desc, count, alert in actions:
@@ -2443,8 +2443,8 @@ def page_planning_home():
     with right:
         st.markdown(
             f'<div class="planning-action"><div class="planning-action-mark">WO</div>'
-            f'<div><div class="planning-action-title">Work orders in execution</div>'
-            f'<div class="planning-action-desc">Monitor progress and executing departments</div></div>'
+            f'<div><div class="planning-action-title">Open Work Orders</div>'
+            f'<div class="planning-action-desc">Execution and progress follow-up</div></div>'
             f'<div class="planning-action-count">{open_wo_count}</div></div>'
             f'<div class="planning-action"><div class="planning-action-mark">SR</div>'
             f'<div><div class="planning-action-title">Service requests in register</div>'
