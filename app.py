@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-LERCO CMMS - Maintenance Work Management System (Planning & Programming)
+LERCO CMMS - Maintenance Work Management System (Maintenance Planning)
 Run: streamlit run app.py --server.address 0.0.0.0 --server.port 8501
 """
 from datetime import date
@@ -1259,7 +1259,7 @@ def _render_annual_plan_dashboard(prod_dept=None, maint_dept=None):
 # لوحة المتابعة
 # ----------------------------------------------------------------------------
 def page_dashboard():
-    """Detailed Planning & Programming dashboard. Home remains KPI-only."""
+    """Detailed Maintenance Planning dashboard. Home remains KPI-only."""
     today = date.today()
     ov = cdb("planning_overview")
     groups = cdb("list_groups", False)
@@ -1292,7 +1292,7 @@ def page_dashboard():
     group_progress = (sum(float(g.get("progress") or 0) for g in groups) / group_total
                       if group_total else 0)
 
-    st.header("Planning & Programming — Overview Dashboard")
+    st.header("Maintenance Planning — Overview Dashboard")
     st.caption(f"Detailed operational analysis · {today.isoformat()}")
     _render_annual_plan_dashboard()
 
@@ -1666,7 +1666,7 @@ def _job_editable(job):
                      "qty": "Quantity", "returned": "Returned"}, 190)
     with t4:
         if job.get("plan_code"):
-            st.warning(f"🔒 Work scheduled in the Annual Plan (item code {job['plan_code']}): Planning & Programming "
+            st.warning(f"🔒 Work scheduled in the Annual Plan (item code {job['plan_code']}): Maintenance Planning "
                        "is responsible for issuing all required Work Orders, Service Requests, and Inspections. Maintenance departments must not submit requests for this item. "
                        "Maintenance departments must not submit requests against it. Enter requirements in the Status tab Remarks for Planning to follow up.")
         else:
@@ -2195,7 +2195,7 @@ def page_my_requests():
 # التخطيط: الرئيسية + مراجعة الطلبات
 # ----------------------------------------------------------------------------
 def page_planning_home():
-    """Premium Planning & Programming workspace; preserves existing data and workflow."""
+    """Premium Maintenance Planning workspace; preserves existing data and workflow."""
     ov = cdb("planning_overview")
     today = date.today()
     new_count = sum(1 for w in ov["new_wr"] if w["status"] == "NEW")
@@ -2274,7 +2274,7 @@ def page_planning_home():
     <div class="planning-shell">
       <section class="planning-hero">
         <div class="planning-eyebrow">LERCO · OPERATIONS & MAINTENANCE</div>
-        <h1 class="planning-title">Planning &amp; Programming</h1>
+        <h1 class="planning-title">Maintenance Planning</h1>
         <div class="planning-subtitle">Daily control workspace · Priorities, execution and follow-up</div>
         <div class="planning-date">{today.strftime('%A, %d %B %Y')}<br>ACTIVE WORK GROUPS&nbsp; · &nbsp;{groups_open}</div>
       </section>
