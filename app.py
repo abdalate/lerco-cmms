@@ -7,17 +7,16 @@ from datetime import date
 
 import altair as alt
 import pandas as pd
-import base64
-import io
 from pathlib import Path
 import streamlit as st
-from PIL import Image
 
 import database as db
 import report
 import monthly
 import tir_form
 from ui.planning import render_planning_home
+from ui.header import render_lerco_brand
+from ui.navigation import render_navigation
 from services.planning import build_planning_view_model
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
@@ -356,58 +355,6 @@ def _admin_session():
     return token
 
 
-def _render_lerco_brand(department=None, user_name=None, detail=None):
-    """Render the corporate identity, current department and circular sign-out control."""
-    logo_data = (Path(__file__).parent / "assets" / "lerco_logo.jpg.b64").read_text(encoding="ascii")
-    logo_image = Image.open(io.BytesIO(base64.b64decode(logo_data))).convert("RGBA")
-    pixels = logo_image.load()
-    for y in range(logo_image.height):
-        for x in range(logo_image.width):
-            r, g, b, _a = pixels[x, y]
-            alpha = max(0, min(255, int((255 - min(r, g, b)) * 12.75)))
-            pixels[x, y] = (r, g, b, alpha)
-    logo_buffer = io.BytesIO()
-    logo_image.save(logo_buffer, format="PNG")
-    logo_buffer.seek(0)
-    sign_out = False
-    with st.container(key="lerco_header"):
-        if department:
-            # Equal-width zones place the department title at the true horizontal center.
-            brand_col, dept_col, action_col = st.columns([1, 1, 1], vertical_alignment="center")
-        else:
-            # Center the full logo + company lockup on the login screen.
-            _left_space, brand_col, _right_space = st.columns([1.15, 4.7, 1.15], vertical_alignment="center")
-        with brand_col:
-            if department:
-                logo_col, company_col = st.columns([0.85, 3.65], vertical_alignment="center")
-            else:
-                _brand_gap_left, logo_col, company_col, _brand_gap_right = st.columns(
-                    [1.0, 0.85, 3.65, 1.0], vertical_alignment="center"
-                )
-            with logo_col:
-                st.image(logo_buffer, width=76)
-            with company_col:
-                st.markdown(
-                    '<div class="lerco-header-company">الشركة الليبية الإماراتية لتكرير النفط</div>'
-                    '<div class="lerco-header-en">LIBYAN EMIRATI REFINING COMPANY</div>'
-                    '<div class="lerco-header-sub">LERCO · Maintenance Management System</div>',
-                    unsafe_allow_html=True
-                )
-        if department:
-            with dept_col:
-                st.markdown(
-                    f'<div class="lerco-header-dept">{department}</div>'
-                    f'<div class="lerco-header-user">{user_name or ""}'
-                    f'{" · " + detail if detail else ""}</div>',
-                    unsafe_allow_html=True
-                )
-            with action_col:
-                _action_gap, _action_button_col = st.columns([3.0, 0.55], vertical_alignment="center")
-                with _action_button_col:
-                    sign_out = st.button("", key="department_signout", type="secondary",
-                                         icon=":material/logout:", help="Sign Out")
-    return sign_out
-
 _dept_token = st.session_state.get("department_token")
 _dept_user = db.department_user_session(_dept_token) if _dept_token else None
 
@@ -422,7 +369,7 @@ if not _dept_user:
     st.session_state.pop("department_token", None)
     _dept_token = None
     _admin_token = _admin_session()
-    _render_lerco_brand()
+    render_lerco_brand(st)
 
 
     admin_count = db.query("SELECT COUNT(*) AS n FROM admin_accounts")[0]["n"]
@@ -492,8 +439,8 @@ if not _dept_user:
 ROLE = _dept_user["dept"]
 st.session_state["_role"] = ROLE
 _department_title = "Maintenance Planning" if ROLE == "PLN" else db.dept_en(ROLE)
-_signout_clicked = _render_lerco_brand(
-    _department_title, _dept_user["display_name"],
+_signout_clicked = render_lerco_brand(
+    st, _department_title, _dept_user["display_name"],
     date.today().strftime("%d %b %Y") if ROLE == "PLN" else None
 )
 if _signout_clicked:
@@ -3740,82 +3687,8 @@ else:
 # Never expose the administrator page in a department user's navigation menu.
 
 _badge = _badges()
-_labels = {k: (f"{l} ({_badge[k]})" if _badge.get(k) else l) for k, l, _ in MENU}
-_keys = [k for k, _, _ in MENU]
 _menu_key = f"menu_{ROLE}"
-if st.session_state.get("_return_menu_role") == ROLE:
-    _return_to = st.session_state.pop("_return_menu", None)
-    st.session_state.pop("_return_menu_role", None)
-    if _return_to in _keys:
-        st.session_state[_menu_key] = _return_to
-if _menu_key not in st.session_state:
-    st.session_state[_menu_key] = _keys[0]
-
-# Keep the frequently used operational pages visible; group reports and settings.
-_secondary_groups = {
-    "Reports": [k for k in ("daily", "monthly", "dash") if k in _keys],
-    "Settings": [k for k in ("settings",) if k in _keys],
-}
-_secondary_keys = {k for values in _secondary_groups.values() for k in values}
-_primary_keys = [k for k in _keys if k not in _secondary_keys]
-_nav_names = {
-    "home": "Home", "review": "WR Review", "sr": "Service Requests",
-    "track": "Work Tracking", "groups": "Work Groups", "pm": "Maintenance Plans",
-    "tir": "Technical Inspection", "my": "My Requests", "dash": "Overview",
-    "daily": "Daily Report", "monthly": "Monthly Report", "settings": "Settings",
-}
-_nav_icons = {
-    "home": ":material/home:",
-    "review": ":material/assignment:",
-    "sr": ":material/build:",
-    "track": ":material/analytics:",
-    "groups": ":material/groups:",
-    "pm": ":material/calendar_month:",
-    "tir": ":material/search:",
-    "my": ":material/inbox:",
-    "dash": ":material/monitoring:",
-    "daily": ":material/description:",
-    "monthly": ":material/calendar_view_month:",
-    "settings": ":material/settings:",
-}
-def _nav_label(key):
-    label = _nav_names.get(key, _labels[key])
-    return f"{label} ({_badge[key]})" if key != "sr" and _badge.get(key) else label
-
-st.markdown('<div class="lerco-nav-caption">WORKSPACE NAVIGATION</div>', unsafe_allow_html=True)
-with st.container(key="lerco_navigation", border=True):
-    _active_groups = [name for name, keys in _secondary_groups.items() if keys]
-    _weights = {
-        "home": .72, "review": .92, "sr": 1.08, "track": 1.00,
-        "groups": .92, "pm": 1.12, "tir": 1.18,
-    }
-    _nav_weights = [_weights.get(k, .95) for k in _primary_keys] + [0.82] * len(_active_groups)
-    _nav_columns = st.columns(_nav_weights, gap="small")
-    for _idx, _key in enumerate(_primary_keys):
-        with _nav_columns[_idx]:
-            _active = st.session_state.get(_menu_key) == _key
-            _label = _nav_label(_key)
-            if st.button(_label, key=f"nav_{ROLE}_{_key}",
-                         type="primary" if _active else "secondary",
-                         icon=_nav_icons.get(_key), use_container_width=True,
-                         help=_label):
-                st.session_state[_menu_key] = _key
-                st.rerun()
-    _col_idx = len(_primary_keys)
-    for _group_name, _group_keys in _secondary_groups.items():
-        if not _group_keys:
-            continue
-        with _nav_columns[_col_idx]:
-            _group_icon = ":material/bar_chart:" if _group_name == "Reports" else ":material/settings:"
-            with st.popover(_group_name, icon=_group_icon, use_container_width=True):
-                for _key in _group_keys:
-                    _label = _nav_label(_key)
-                    if st.button(_label, key=f"nav_{ROLE}_{_key}",
-                                 icon=_nav_icons.get(_key), use_container_width=True):
-                        st.session_state[_menu_key] = _key
-                        st.rerun()
-        _col_idx += 1
-_choice = st.session_state.get(_menu_key, _keys[0])
+_choice = render_navigation(st, ROLE, MENU, _badge)
 
 _msg = st.session_state.pop("_flash", None)
 if _msg:
