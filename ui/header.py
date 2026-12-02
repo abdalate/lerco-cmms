@@ -7,21 +7,23 @@ from PIL import Image
 
 
 def render_lerco_brand(st, department=None, user_name=None, detail=None):
-    """Render company identity and, for signed-in users, department context.
+    """Render company identity and department context in the shared brand frame.
 
     Returns True only when the signed-in user clicks the sign-out control.
-    The caller remains responsible for session validation and logout actions.
+    Authentication and logout remain owned by the calling application.
     """
     assets_dir = Path(__file__).resolve().parents[1] / "assets"
     logo_path = assets_dir / "lerco_logo.jpg.b64"
     logo_data = logo_path.read_text(encoding="ascii")
     logo_image = Image.open(io.BytesIO(base64.b64decode(logo_data))).convert("RGBA")
 
+    # Remove the near-white logo background while preserving the logo artwork.
     pixels = logo_image.load()
     for y in range(logo_image.height):
         for x in range(logo_image.width):
             red, green, blue, _alpha = pixels[x, y]
-            alpha = max(0, min(255, int((255 - min(red, green, blue)) * 12.75)))
+            brightness = min(red, green, blue)
+            alpha = max(0, min(255, int((255 - brightness) * 12.75)))
             pixels[x, y] = (red, green, blue, alpha)
 
     logo_buffer = io.BytesIO()
@@ -32,25 +34,24 @@ def render_lerco_brand(st, department=None, user_name=None, detail=None):
     with st.container(key="lerco_header"):
         if department:
             brand_col, dept_col, action_col = st.columns(
-                [1, 1, 1], vertical_alignment="center"
+                [1.45, 1.15, 0.28], vertical_alignment="center"
             )
         else:
-            # Login: center the full logo-and-company lockup.
             _left_space, brand_col, _right_space = st.columns(
-                [1.15, 4.7, 1.15], vertical_alignment="center"
+                [0.7, 5.6, 0.7], vertical_alignment="center"
             )
 
         with brand_col:
             if department:
                 logo_col, company_col = st.columns(
-                    [0.85, 3.65], vertical_alignment="center"
+                    [1.05, 4.2], vertical_alignment="center"
                 )
             else:
                 _brand_gap_left, logo_col, company_col, _brand_gap_right = st.columns(
-                    [1.0, 0.85, 3.65, 1.0], vertical_alignment="center"
+                    [0.25, 1.05, 4.2, 0.25], vertical_alignment="center"
                 )
             with logo_col:
-                st.image(logo_buffer, width=104)
+                st.image(logo_buffer, width=122)
             with company_col:
                 st.markdown(
                     '<div class="lerco-header-company">الشركة الليبية الإماراتية لتكرير النفط</div>'
@@ -68,12 +69,9 @@ def render_lerco_brand(st, department=None, user_name=None, detail=None):
                     unsafe_allow_html=True,
                 )
             with action_col:
-                _action_gap, _action_button_col = st.columns(
-                    [3.0, 0.55], vertical_alignment="center"
+                sign_out = st.button(
+                    "", key="department_signout", type="secondary",
+                    icon=":material/logout:", help="Sign Out",
+                    use_container_width=True,
                 )
-                with _action_button_col:
-                    sign_out = st.button(
-                        "", key="department_signout", type="secondary",
-                        icon=":material/logout:", help="Sign Out",
-                    )
     return sign_out
