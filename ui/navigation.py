@@ -63,7 +63,7 @@ def render_navigation(st, role, menu, badges=None):
         nav_columns = st.columns(weights, gap="small")
         for index, key in enumerate(keys):
             with nav_columns[index]:
-                label = nav_label(key)
+                label = labels.get(key, NAV_NAMES.get(key, key))
                 active = st.session_state.get(menu_key) == key
                 if st.button(
                     label,
