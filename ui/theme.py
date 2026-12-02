@@ -203,18 +203,16 @@ PLANNING_CSS = """    [data-testid="stAppViewContainer"] { background:#DDE8B8 !i
         font-weight:800 !important; border:1px solid #cbd8c2 !important;
     }
     .lerco-dashboard-footer {
-        position:relative; overflow:hidden; margin-top:16px;
-        min-height:100px; border-top:1px solid #a9c879;
-        background:linear-gradient(180deg,#EAF3C9 0%,#DCEBAA 100%);
+        margin-top:16px; min-height:58px;
+        border-top:1px solid #b5ce83;
+        background:linear-gradient(100deg,#EAF3C9 0%,#DCEBAA 100%);
         border-radius:0 0 12px 12px;
     }
-    .lerco-footer-art { display:block; width:100%; height:88px; }
     .lerco-footer-meta {
         display:flex; justify-content:space-between; align-items:center;
-        gap:12px; padding:6px 10px 10px; color:#24452B;
+        gap:12px; padding:18px 14px 12px; color:#24452B;
         font-size:.82rem; font-weight:750;
     }
-    .lerco-footer-meta strong { color:#6B9C2B; font-size:1rem; margin-right:5px; }
     div[data-testid="stDataFrame"] { border:1px solid #b7ce8d; border-radius:10px; }"""
 
 
