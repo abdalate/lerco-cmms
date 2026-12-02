@@ -61,10 +61,15 @@ button[data-testid^="stBaseButton-segmented_control"] {
 .lerco-header-logo { flex:0 0 auto; }
 .lerco-header-company-wrap { flex:1 1 auto; min-width:0; padding:4px 8px; }
 .st-key-lerco_header {
-    background:linear-gradient(105deg,#C6DB91 0%,#D5E5A8 52%,#BED687 100%) !important;
-    border:1px solid #c3d4b5 !important;
+    position:relative !important; overflow:hidden !important;
+    background:
+        radial-gradient(ellipse 42% 175% at 96% 138%, rgba(143,190,50,.72) 0 34%, transparent 34.7%),
+        radial-gradient(ellipse 37% 150% at 82% 142%, rgba(166,204,58,.48) 0 35%, transparent 35.7%),
+        radial-gradient(ellipse 29% 130% at 70% 145%, rgba(198,219,145,.52) 0 36%, transparent 36.7%),
+        linear-gradient(105deg,#C6DB91 0%,#D5E5A8 52%,#BED687 100%) !important;
+    border:1px solid #a9c879 !important;
     border-radius:16px !important;
-    box-shadow:0 7px 20px rgba(12,76,48,.075) !important;
+    box-shadow:0 7px 20px rgba(88,125,42,.12) !important;
     padding:14px 18px !important;
 }
 .st-key-lerco_header [data-testid="stHorizontalBlock"] { align-items:center !important; }
@@ -2335,7 +2340,7 @@ def page_planning_home():
         box-shadow:0 4px 12px rgba(25,68,47,.07);
     }
     .planning-kpi.gold { border-top-color:#E2E444; }
-    .planning-kpi.blue { border-top-color:#8fb9c5; }
+    .planning-kpi.blue { border-top-color:#9CC945; }
     .planning-kpi.olive { border-top-color:#9CC945; }
     .planning-kpi-icon {
         width:48px; height:48px; flex:0 0 48px; border-radius:50%;
@@ -2343,7 +2348,7 @@ def page_planning_home():
         background:#eaf2df; color:#455338;
     }
     .planning-kpi.gold .planning-kpi-icon { background:#f8f6d8; color:#6b7040; }
-    .planning-kpi.blue .planning-kpi-icon { background:#e5eff0; color:#426875; }
+    .planning-kpi.blue .planning-kpi-icon { background:#e8f0d9; color:#455338; }
     .planning-kpi.olive .planning-kpi-icon { background:#e8f0d9; color:#455338; }
     .planning-kpi-icon svg { width:25px; height:25px; display:block; }
     .planning-kpi-content { min-width:0; }
@@ -2355,7 +2360,24 @@ def page_planning_home():
         color:#244a38; font-size:1.12rem; font-weight:900;
     }
     .planning-queue-note { color:#596b56; font-size:.84rem; margin:0 0 7px; }
-    div[data-testid="stDataFrame"] { border:1px solid #d0ddc4; border-radius:10px; }
+    .st-key-planning_priority_filter [data-testid="stSegmentedControl"] button {
+        min-height:40px !important; border-radius:10px !important;
+        font-weight:800 !important; border:1px solid #cbd8c2 !important;
+    }
+    .lerco-dashboard-footer {
+        position:relative; overflow:hidden; margin-top:16px;
+        min-height:100px; border-top:1px solid #a9c879;
+        background:linear-gradient(180deg,#EAF3C9 0%,#DCEBAA 100%);
+        border-radius:0 0 12px 12px;
+    }
+    .lerco-footer-art { display:block; width:100%; height:88px; }
+    .lerco-footer-meta {
+        display:flex; justify-content:space-between; align-items:center;
+        gap:12px; padding:6px 10px 10px; color:#24452B;
+        font-size:.82rem; font-weight:750;
+    }
+    .lerco-footer-meta strong { color:#6B9C2B; font-size:1rem; margin-right:5px; }
+    div[data-testid="stDataFrame"] { border:1px solid #b7ce8d; border-radius:10px; }
     </style>
     """, unsafe_allow_html=True)
 
@@ -2392,7 +2414,7 @@ def page_planning_home():
             "description": w.get("description", ""),
             "department_company": w.get("exec_dept") or w.get("requesting_dept") or "—",
             "status": db.WR_STATUS.get(w.get("status"), w.get("status", "—")),
-            "priority": fmt_prio(w.get("priority")),
+            "priority": fmt_prio(w.get("priority")) or "—",
             "date": w.get("doc_date", ""),
         })
     for j in job_rows(ov["open_wo"]):
@@ -2402,7 +2424,7 @@ def page_planning_home():
             "description": j.get("description", ""),
             "department_company": db.dept_en(j.get("exec_dept")) or "—",
             "status": fmt_status(j.get("status") or j.get("stage") or "Open"),
-            "priority": j.get("priority", "—"),
+            "priority": j.get("priority") or "—",
             "date": j.get("doc_date", ""),
         })
     for x in ov["open_sr"]:
@@ -2418,21 +2440,148 @@ def page_planning_home():
             "priority": fmt_prio(x.get("priority")) if x.get("priority") else "—",
             "date": x.get("doc_date", ""),
         })
-    queue.sort(key=lambda row: row.get("date") or "", reverse=True)
+
+    # Priority order is consistent across the quick filters and sorting.
+    priority_order = {"Emergency": 0, "Urgent": 1, "Shutdown": 2, "Normal": 3, "—": 4}
+    priority_counts = {
+        p: sum(1 for row in queue if row.get("priority") == p)
+        for p in ("Emergency", "Urgent", "Shutdown", "Normal")
+    }
+    priority_options = [
+        f"All ({len(queue)})",
+        f"Emergency ({priority_counts['Emergency']})",
+        f"Urgent ({priority_counts['Urgent']})",
+        f"Shutdown ({priority_counts['Shutdown']})",
+        f"Normal ({priority_counts['Normal']})",
+    ]
 
     st.markdown(
         '<div class="planning-queue-heading">▤ &nbsp; Work Queue</div>'
         '<div class="planning-queue-note">Unified live register for active Work Requests, Work Orders, and Service Requests, including completed service requests awaiting acceptance.</div>',
         unsafe_allow_html=True
     )
-    if queue:
-        show_df(queue, {
-            "type": "Type", "reference": "Request / Order No.",
-            "description": "Description", "department_company": "Department / Executing Company",
-            "status": "Status", "priority": "Priority", "date": "Date",
-        }, height=min(430, max(230, 42 * min(len(queue), 9) + 42)))
+
+    # Quick priority tabs use the exact LERCO-approved meaning and color convention.
+    priority_choice = st.segmented_control(
+        "Priority filter", priority_options, default=priority_options[0],
+        key="planning_priority_filter", label_visibility="collapsed"
+    ) or priority_options[0]
+    selected_priority = priority_choice.split(" (", 1)[0]
+
+    filter_cols = st.columns([1.35, 1.35, 2.7, 1.75], gap="small")
+    type_options = ["All"] + sorted({row["type"] for row in queue})
+    status_options = ["All"] + sorted({row["status"] for row in queue})
+    selected_type = filter_cols[0].selectbox(
+        "Type", type_options, key="planning_queue_type"
+    )
+    selected_status = filter_cols[1].selectbox(
+        "Status", status_options, key="planning_queue_status"
+    )
+    search_text = filter_cols[2].text_input(
+        "Search", key="planning_queue_search",
+        placeholder="Search by reference or description..."
+    )
+    sort_choice = filter_cols[3].selectbox(
+        "Sort by",
+        ["Priority (highest first)", "Date (newest first)", "Date (oldest first)",
+         "Type", "Reference"],
+        key="planning_queue_sort"
+    )
+
+    filtered = list(queue)
+    if selected_priority != "All":
+        filtered = [row for row in filtered if row.get("priority") == selected_priority]
+    if selected_type != "All":
+        filtered = [row for row in filtered if row["type"] == selected_type]
+    if selected_status != "All":
+        filtered = [row for row in filtered if row["status"] == selected_status]
+    terms = (search_text or "").strip().lower().split()
+    if terms:
+        filtered = [
+            row for row in filtered
+            if all(term in " ".join(str(row.get(k, "")) for k in
+                                    ("reference", "description", "department_company",
+                                     "type", "status", "priority")).lower()
+                   for term in terms)
+        ]
+
+    if sort_choice == "Priority (highest first)":
+        filtered.sort(key=lambda row: (
+            priority_order.get(row.get("priority"), 5), row.get("date") or "", row.get("reference") or ""
+        ))
+    elif sort_choice == "Date (newest first)":
+        filtered.sort(key=lambda row: (row.get("date") or "", row.get("reference") or ""), reverse=True)
+    elif sort_choice == "Date (oldest first)":
+        filtered.sort(key=lambda row: (row.get("date") or "", row.get("reference") or ""))
+    elif sort_choice == "Type":
+        filtered.sort(key=lambda row: (row.get("type") or "", row.get("date") or ""), reverse=False)
     else:
-        st.info("No active work items require follow-up.")
+        filtered.sort(key=lambda row: row.get("reference") or "", reverse=False)
+
+    if filtered:
+        table_rows = []
+        for idx, row in enumerate(filtered, 1):
+            table_rows.append({
+                "#": idx,
+                "Type": row["type"],
+                "Request / Order No.": row["reference"],
+                "Description": row["description"],
+                "Department / Company": row["department_company"],
+                "Status": row["status"],
+                "Priority": row["priority"],
+                "Date": row["date"],
+            })
+        df = pd.DataFrame(table_rows)
+
+        def _priority_cell_style(value):
+            styles = {
+                "Emergency": "background-color:#F8D7DA;color:#8F1D28;font-weight:850;text-align:center;border-radius:10px;",
+                "Urgent": "background-color:#FFF0A6;color:#6F5500;font-weight:850;text-align:center;border-radius:10px;",
+                "Shutdown": "background-color:#F9DFC5;color:#8A4B16;font-weight:800;text-align:center;border-radius:10px;",
+                "Normal": "background-color:#F7F8F4;color:#455338;font-weight:700;text-align:center;border-radius:10px;",
+                "—": "background-color:#F7F8F4;color:#65705D;text-align:center;",
+            }
+            return styles.get(str(value), "text-align:center;")
+
+        styled_df = df.style.apply(
+            lambda column: [_priority_cell_style(value) for value in column],
+            subset=["Priority"]
+        )
+        st.caption(f"Showing {len(filtered)} of {len(queue)} active records.")
+        st.dataframe(
+            styled_df, hide_index=True, width="stretch",
+            height=min(430, max(230, 38 * min(len(filtered), 10) + 45)),
+            column_config={
+                "#": st.column_config.NumberColumn(width="small"),
+                "Type": st.column_config.TextColumn(width="medium"),
+                "Request / Order No.": st.column_config.TextColumn(width="medium"),
+                "Description": st.column_config.TextColumn(width="large"),
+                "Department / Company": st.column_config.TextColumn(width="medium"),
+                "Status": st.column_config.TextColumn(width="medium"),
+                "Priority": st.column_config.TextColumn(width="small"),
+                "Date": st.column_config.TextColumn(width="small"),
+            },
+        )
+    else:
+        st.info("No active work items match the selected filters.")
+
+    # Footer artwork: subtle refinery silhouette over layered LERCO-green waves.
+    st.markdown("""
+    <div class="lerco-dashboard-footer">
+      <svg class="lerco-footer-art" viewBox="0 0 1440 112" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 43 C150 12 260 86 405 55 S690 16 835 52 S1110 86 1260 44 S1380 20 1440 34 L1440 112 L0 112 Z" fill="#B7D77B" opacity=".40"/>
+        <path d="M0 64 C170 32 270 98 430 67 S700 32 850 68 S1120 94 1270 61 S1390 42 1440 51 L1440 112 L0 112 Z" fill="#8FBE32" opacity=".34"/>
+        <g fill="#789E42" opacity=".58">
+          <path d="M80 102V73h8V55h5V73h8v29zm28 0V82h8V64h4v18h9v20zm42 0V61h7V43h5v18h8v41zm38 0V78h9V49h5v29h7v24zm49 0V69h8V39h5v30h8v33zm35 0V83h7V57h5v26h8v19zm43 0V71h8V33h5v38h8v31zm37 0V80h9V54h5v26h8v22zm41 0V65h7V27h5v38h8v37zm36 0V80h8V47h5v33h7v22zm43 0V70h8V37h5v33h8v32zm43 0V83h8V56h5v27h7v19zm44 0V64h8V28h5v36h8v38zm39 0V79h8V45h5v34h8v23zm48 0V70h8V38h5v32h8v32zm43 0V82h8V53h5v29h8v20zm45 0V63h8V26h5v37h8v39zm43 0V78h8V43h5v35h8v24zm46 0V68h8V34h5v34h8v34zm42 0V82h8V52h5v30h8v20zm45 0V62h8V24h5v38h8v40zm42 0V80h8V48h5v32h8v22zm42 0V70h8V37h5v33h8v32zm43 0V84h8V55h5v29h8v19zm47 0V66h8V31h5v35h8v36zm40 0V80h8V50h5v30h8v22zm41 0V69h8V35h5v34h8v33zm40 0V82h8V55h5v27h8v19z"/>
+        </g>
+        <path d="M0 105 C180 78 270 122 450 99 S760 79 930 101 S1220 120 1440 91" fill="none" stroke="#8FBE32" stroke-width="3" opacity=".75"/>
+      </svg>
+      <div class="lerco-footer-meta">
+        <span><strong>◆</strong> LERCO · Excellence in Refining</span>
+        <span>Powered by LERCO CMMS &nbsp;|&nbsp; v1.0</span>
+      </div>
+    </div>
+    """, unsafe_allow_html=True)
 
 
 REVIEW_VIEWS = {"pending": ("Pending Review", ("NEW", "STUDY")),
