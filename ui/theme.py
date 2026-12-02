@@ -148,7 +148,7 @@ PLANNING_CSS = """
 .planning-page-subtitle { color:#65745B; font-size:.88rem; font-weight:600; margin:0 0 12px; }
 .planning-section-label {
   display:flex; align-items:center; gap:10px; color:#24452B;
-  font-size:1.05rem; font-weight:900; letter-spacing:.025em;
+  font-size:1.12rem; font-weight:900; letter-spacing:.025em;
   margin:8px 0 10px;
 }
 .planning-section-label:before {
@@ -173,21 +173,21 @@ PLANNING_CSS = """
 .planning-kpi.gold .planning-kpi-icon { background:#F7F6D8; color:#6B7040; }
 .planning-kpi-icon svg { width:22px; height:22px; display:block; }
 .planning-kpi-content { min-width:0; }
-.planning-kpi-label { color:#455338; font-size:.82rem; font-weight:850; line-height:1.25; }
-.planning-kpi-value { color:#24452B; font-size:1.8rem; font-weight:900; line-height:1.05; margin:4px 0; }
-.planning-kpi-note { color:#65745B; font-size:.78rem; line-height:1.25; }
+.planning-kpi-label { color:#455338; font-size:.88rem; font-weight:850; line-height:1.25; }
+.planning-kpi-value { color:#24452B; font-size:1.9rem; font-weight:900; line-height:1.05; margin:4px 0; }
+.planning-kpi-note { color:#65745B; font-size:.82rem; line-height:1.3; }
 .planning-queue-heading {
   display:flex; align-items:center; gap:10px; margin:15px 0 4px;
-  color:#24452B; font-size:1.2rem; font-weight:900;
+  color:#24452B; font-size:1.25rem; font-weight:900;
 }
-.planning-queue-note { color:#64745B; font-size:.84rem; margin:0 0 9px; }
+.planning-queue-note { color:#64745B; font-size:.88rem; margin:0 0 9px; }
 .st-key-planning_priority_filter { margin:0!important; min-width:0!important; }
 .st-key-planning_priority_filter [data-testid="stSegmentedControl"] {
   gap:5px!important; flex-wrap:nowrap!important; min-width:0!important;
 }
 .st-key-planning_priority_filter [data-testid="stSegmentedControl"] button {
   min-height:34px!important; min-width:0!important; padding:5px 9px!important;
-  border-radius:9px!important; font-size:.78rem!important;
+  border-radius:9px!important; font-size:.84rem!important;
   font-weight:800!important; border:1px solid #cbd8c2!important;
   background:#fff!important; color:#455338!important;
 }
@@ -195,6 +195,10 @@ PLANNING_CSS = """
 .st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(3)::before { content:"● "; color:#E3B82F; }
 .st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(4)::before { content:"● "; color:#D98A45; }
 .st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(5)::before { content:"● "; color:#9AA58C; }
+.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:focus,
+.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:focus-visible {
+  outline:none!important; box-shadow:none!important;
+}
 .st-key-planning_priority_filter [data-testid="stSegmentedControl"] button[aria-pressed="true"] {
   background:#8AB851!important; color:#24452B!important;
   border-color:#789f43!important; box-shadow:none!important;
@@ -204,7 +208,7 @@ PLANNING_CSS = """
 .st-key-planning_queue_search,.st-key-planning_queue_sort { padding-top:0!important; }
 .st-key-planning_queue_type label,.st-key-planning_queue_status label,
 .st-key-planning_queue_search label,.st-key-planning_queue_sort label {
-  font-size:.76rem!important; font-weight:750!important; color:#455338!important;
+  font-size:.82rem!important; font-weight:750!important; color:#455338!important;
 }
 .planning-queue-panel {
   padding:12px 13px 10px; border:1px solid #d0ddc4; border-radius:14px;
