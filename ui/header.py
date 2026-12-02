@@ -50,12 +50,12 @@ def render_lerco_brand(st, department=None, user_name=None, detail=None):
                     [1.0, 0.85, 3.65, 1.0], vertical_alignment="center"
                 )
             with logo_col:
-                st.image(logo_buffer, width=76)
+                st.image(logo_buffer, width=104)
             with company_col:
                 st.markdown(
                     '<div class="lerco-header-company">الشركة الليبية الإماراتية لتكرير النفط</div>'
                     '<div class="lerco-header-en">LIBYAN EMIRATI REFINING COMPANY</div>'
-                    '<div class="lerco-header-sub">LERCO · Maintenance Management System</div>',
+                    '<div class="lerco-header-sub">LERCO CMMS</div>',
                     unsafe_allow_html=True,
                 )
 
