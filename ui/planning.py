@@ -55,8 +55,6 @@ def render_planning_home(*, st, pd, view_model):
         unsafe_allow_html=True
     )
 
-    st.markdown('<div class="planning-queue-panel">', unsafe_allow_html=True)
-
     # Compact filter strip follows the approved Canva dashboard hierarchy.
     filter_cols = st.columns([2.75, .85, .85, 3.0, 1.0], gap="small")
     priority_choice = filter_cols[0].segmented_control(
@@ -160,5 +158,4 @@ def render_planning_home(*, st, pd, view_model):
     else:
         st.info("No active work items match the selected filters.")
 
-    st.markdown('</div>', unsafe_allow_html=True)
     render_dashboard_footer(st)
