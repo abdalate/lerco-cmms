@@ -107,35 +107,33 @@ div[data-testid="stForm"] {
 .stButton button[kind="primary"]:hover,[data-testid="stFormSubmitButton"] button[kind="primary"]:hover {
   background:#A6CC3A!important; color:#24452B!important;
 }
-/* Navigation row */
-.lerco-nav-caption { color:#597366; font-size:.76rem; font-weight:850;
-  letter-spacing:.09em; text-transform:uppercase; margin:8px 0 5px 2px; }
+/* Navigation: balanced two-row workspace grid */
+.lerco-nav-caption { color:#597366; font-size:.74rem; font-weight:850;
+  letter-spacing:.10em; text-transform:uppercase; margin:8px 0 6px 2px; }
 .st-key-lerco_navigation {
-  padding:11px 13px!important; border:1px solid #c3d4b5!important;
-  border-radius:16px!important; background:#F7F9EF!important;
-  box-shadow:0 5px 16px rgba(23,65,43,.07)!important; margin-bottom:10px!important;
+  padding:10px 12px!important; border:1px solid #c3d4b5!important;
+  border-radius:15px!important; background:#F7F9EF!important;
+  box-shadow:0 4px 13px rgba(23,65,43,.06)!important; margin-bottom:12px!important;
 }
 .st-key-lerco_navigation [data-testid="stHorizontalBlock"] {
-  align-items:stretch!important; gap:8px!important;
+  align-items:stretch!important; gap:9px!important; margin-bottom:7px!important;
 }
-.st-key-lerco_navigation .stButton button,
-.st-key-lerco_navigation [data-testid="stPopover"]>button {
-  min-height:64px!important; height:64px!important; padding:8px 9px!important;
-  border-radius:12px!important; border:1px solid #cbd8c2!important;
-  background:#fff!important; color:#455338!important; font-size:.9rem!important;
-  font-weight:800!important; white-space:normal!important; line-height:1.2!important;
-  box-shadow:0 3px 9px rgba(24,68,46,.055)!important;
+.st-key-lerco_navigation [data-testid="stHorizontalBlock"]:last-child {
+  margin-bottom:0!important;
+}
+.st-key-lerco_navigation .stButton button {
+  min-height:48px!important; height:auto!important; padding:9px 7px!important;
+  border-radius:10px!important; border:1px solid #d1dbc8!important;
+  background:#fff!important; color:#455338!important; font-size:.84rem!important;
+  font-weight:750!important; white-space:normal!important; line-height:1.22!important;
+  box-shadow:0 2px 6px rgba(24,68,46,.045)!important;
 }
 .st-key-lerco_navigation .stButton button[kind="primary"] {
   background:#8AB851!important; color:#24452B!important;
-  border:1.5px solid #789f43!important; box-shadow:0 5px 12px rgba(96,125,57,.16)!important;
+  border:1px solid #789f43!important; box-shadow:0 3px 8px rgba(96,125,57,.13)!important;
 }
-.st-key-lerco_navigation .stButton button:hover,
-.st-key-lerco_navigation [data-testid="stPopover"]>button:hover {
+.st-key-lerco_navigation .stButton button:hover {
   background:#EAF3D8!important; border-color:#9CC945!important; color:#24452B!important;
-}
-.st-key-lerco_navigation [data-testid="stPopoverBody"] {
-  border:1px solid #cbdcd1!important; border-radius:10px!important;
 }
 </style>"""
 
