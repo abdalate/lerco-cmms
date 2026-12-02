@@ -18,6 +18,7 @@ import report
 import monthly
 import tir_form
 from ui.planning import render_planning_home
+from services.planning import build_planning_view_model
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -2310,11 +2311,12 @@ def page_my_requests():
 # التخطيط: الرئيسية + مراجعة الطلبات
 # ----------------------------------------------------------------------------
 def page_planning_home():
-    """Delegate Planning home presentation to the dedicated UI package."""
-    render_planning_home(
-        st=st, pd=pd, db=db, cdb=cdb, job_rows=job_rows,
+    """Prepare live Planning data, then delegate presentation to the UI package."""
+    view_model = build_planning_view_model(
+        cdb=cdb, db=db, job_rows=job_rows,
         fmt_prio=fmt_prio, fmt_status=fmt_status
     )
+    render_planning_home(st=st, pd=pd, view_model=view_model)
 REVIEW_VIEWS = {"pending": ("Pending Review", ("NEW", "STUDY")),
                 "follow": ("Converted — Follow-up", ("CONVERTED", "SERVICE")),
                 "all": ("All", ("NEW", "STUDY", "CONVERTED", "SERVICE", "REJECTED"))}
