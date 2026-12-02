@@ -1,11 +1,8 @@
 """Maintenance Planning page renderer.
 
-This module owns presentation for the Planning home page. Database operations
-and shared business helpers are injected by app.py, keeping business logic
-outside the UI package.
+This module owns presentation for the Planning home page. It receives a
+presentation-ready view model and does not access the database.
 """
-from datetime import date
-
 from ui.theme import apply_planning_theme
 from ui.footer import render_dashboard_footer
 
