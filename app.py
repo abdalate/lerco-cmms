@@ -2304,7 +2304,7 @@ def page_my_requests():
 # التخطيط: الرئيسية + مراجعة الطلبات
 # ----------------------------------------------------------------------------
 def page_planning_home():
-    """Premium Maintenance Planning workspace; preserves existing data and workflow."""
+    """Maintenance Planning workspace with a single unified live work queue."""
     ov = cdb("planning_overview")
     today = date.today()
     new_count = sum(1 for w in ov["new_wr"] if w["status"] == "NEW")
@@ -2313,96 +2313,59 @@ def page_planning_home():
         1 for x in ov["open_sr"]
         if x["status"] == "C" and not x.get("accepted_date")
     )
-    groups_open = len(cdb("list_groups", False))
     open_wo_count = len(ov["open_wo"])
-    open_sr_count = len(ov["open_sr"])
 
-    # Page-scoped visual system. All values are sourced from the existing overview.
     st.markdown("""
     <style>
-    [data-testid="stAppViewContainer"] { background:#E7EEDB !important; }
-    .block-container { background:transparent !important; }
-    .planning-shell { color:#143d2d; }
+    [data-testid="stAppViewContainer"] { background:#DDE8CF !important; }
+    .block-container { background:transparent !important; padding-top:1.1rem; }
     .planning-section-label {
-        display:flex; align-items:center; gap:10px;
-        color:#455338; font-size:1.04rem; font-weight:850;
-        letter-spacing:.025em; text-transform:uppercase; margin:19px 0 12px;
+        display:flex; align-items:center; gap:9px;
+        color:#455338; font-size:1rem; font-weight:850;
+        letter-spacing:.02em; text-transform:uppercase; margin:12px 0 8px;
     }
     .planning-section-label:before {
-        content:""; width:5px; height:22px; flex:0 0 5px;
+        content:""; width:5px; height:19px; flex:0 0 5px;
         background:#9CC945; border-radius:4px;
     }
     .planning-kpi {
-        display:flex; align-items:center; gap:17px; min-height:132px;
-        padding:19px 20px; border-radius:17px; background:#fff;
-        border:1px solid #d4dfc9; border-top:6px solid #8AB851;
-        box-shadow:0 7px 18px rgba(25,68,47,.09);
+        display:flex; align-items:center; gap:13px; min-height:104px;
+        padding:13px 15px; border-radius:15px; background:#fff;
+        border:1px solid #d0ddc4; border-top:5px solid #8AB851;
+        box-shadow:0 4px 12px rgba(25,68,47,.07);
     }
     .planning-kpi.gold { border-top-color:#E2E444; }
     .planning-kpi.blue { border-top-color:#8fb9c5; }
     .planning-kpi.olive { border-top-color:#9CC945; }
     .planning-kpi-icon {
-        width:62px; height:62px; flex:0 0 62px; border-radius:50%;
+        width:48px; height:48px; flex:0 0 48px; border-radius:50%;
         display:flex; align-items:center; justify-content:center;
         background:#eaf2df; color:#455338;
     }
     .planning-kpi.gold .planning-kpi-icon { background:#f8f6d8; color:#6b7040; }
     .planning-kpi.blue .planning-kpi-icon { background:#e5eff0; color:#426875; }
     .planning-kpi.olive .planning-kpi-icon { background:#e8f0d9; color:#455338; }
-    .planning-kpi-icon svg { width:31px; height:31px; display:block; }
+    .planning-kpi-icon svg { width:25px; height:25px; display:block; }
     .planning-kpi-content { min-width:0; }
-    .planning-kpi-label { color:#244a38; font-size:.96rem; font-weight:800; line-height:1.25; }
-    .planning-kpi-value { color:#455338; font-size:2.15rem; font-weight:900; line-height:1.12; margin:5px 0 4px; }
-    .planning-kpi-note { color:#52675b; font-size:.88rem; line-height:1.35; }
-    .planning-action {
-        display:flex; align-items:center; gap:14px; min-height:76px;
-        background:#fff; border:1px solid #d4dfc9; border-radius:15px;
-        padding:13px 17px; margin:0 0 10px;
-        box-shadow:0 4px 12px rgba(25,68,47,.065);
+    .planning-kpi-label { color:#244a38; font-size:.86rem; font-weight:800; line-height:1.2; }
+    .planning-kpi-value { color:#455338; font-size:1.85rem; font-weight:900; line-height:1.05; margin:3px 0; }
+    .planning-kpi-note { color:#52675b; font-size:.78rem; line-height:1.25; }
+    .planning-queue-heading {
+        display:flex; align-items:center; gap:10px; margin:14px 0 4px;
+        color:#244a38; font-size:1.12rem; font-weight:900;
     }
-    .planning-action-mark {
-        width:50px; height:50px; flex:0 0 50px; border-radius:50%;
-        display:flex; align-items:center; justify-content:center;
-        background:#e8f0dd; color:#455338; font-size:1rem; font-weight:900;
-    }
-    .planning-action-copy { min-width:0; }
-    .planning-action-title { color:#455338; font-size:.98rem; font-weight:850; line-height:1.25; }
-    .planning-action-desc { color:#59634a; font-size:.87rem; line-height:1.35; margin-top:4px; }
-    .planning-action-count {
-        margin-left:auto; min-width:40px; height:40px; padding:0 9px;
-        display:flex; align-items:center; justify-content:center;
-        border-radius:50%; background:#e8f0dd; color:#455338;
-        font-weight:900; font-size:.95rem; flex:0 0 auto;
-    }
-    .planning-action-count.alert { background:#fff0d8; color:#9b6513; }
-    .planning-empty {
-        display:flex; align-items:center; gap:15px; padding:21px 22px;
-        border:1px dashed #b7c9a8; border-radius:15px; background:#F8FAF4;
-        color:#526b5e; margin-top:8px;
-    }
-    .planning-empty-icon {
-        width:46px; height:46px; border-radius:50%; display:flex;
-        align-items:center; justify-content:center; background:#dff0e5;
-        color:#0b7650; font-size:1.2rem; font-weight:900; flex:0 0 46px;
-    }
-    .planning-empty-title { font-size:.98rem; font-weight:850; color:#183f2d; }
-    .planning-empty-note { font-size:.87rem; color:#52675b; margin-top:4px; }
-    .planning-footnote { color:#52675b; font-size:.86rem; margin:3px 0 12px; }
-    div[data-testid="stTabs"] button { font-weight:750; font-size:.95rem; }
-    div[data-testid="stTabs"] [aria-selected="true"] {
-        color:#455338 !important; border-bottom-color:#8AB851 !important;
-    }
+    .planning-queue-note { color:#596b56; font-size:.84rem; margin:0 0 7px; }
+    div[data-testid="stDataFrame"] { border:1px solid #d0ddc4; border-radius:10px; }
     </style>
     """, unsafe_allow_html=True)
 
-    st.markdown('<div class="planning-section-label">Operational overview</div>', unsafe_allow_html=True)
-
+    st.markdown('<div class="planning-section-label">Operational Overview</div>', unsafe_allow_html=True)
     cards = [
         ("NEW WORK REQUESTS", new_count, "Awaiting initial review", "",
          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.8h8l3 3V20H7z"/><path d="M15 3.8v3.5h3"/><path d="M10 11h5M10 14.5h5M10 18h3"/></svg>'),
         ("UNDER STUDY", study_count, "Planning assessment in progress", "gold",
          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>'),
-        ("OPEN WORK ORDERS", open_wo_count, "Execution and progress follow-up", "blue",
+        ("OPEN WORK ORDERS", open_wo_count, "Execution in progress", "blue",
          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 13.5a7 7 0 0 0 0-3l2-1.5-2-3.4-2.4 1a7 7 0 0 0-2.6-1.5L13.6 2h-3.2L10 5.1a7 7 0 0 0-2.6 1.5l-2.4-1L3 9l2 1.5a7 7 0 0 0 0 3L3 15l2 3.4 2.4-1a7 7 0 0 0 2.6 1.5l.4 3.1h3.2l.4-3.1a7 7 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg>'),
         ("AWAITING ACCEPTANCE", pending_sr_acceptance, "Completed service requests", "olive",
          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m7.5 12.2 3 3 6-6.3"/></svg>'),
@@ -2420,94 +2383,56 @@ def page_planning_home():
             unsafe_allow_html=True
         )
 
-    st.markdown('<div class="planning-section-label">Action center · Items requiring attention</div>',
-                unsafe_allow_html=True)
-    left, right = st.columns([1.05, 1], gap="large")
-    with left:
-        actions = [
-            ("WR", "New Work Requests", "Awaiting initial review",
-             new_count, new_count > 0),
-            ("ST", "Under Study", "Planning assessment in progress",
-             study_count, False),
-            ("AC", "Awaiting Acceptance", "Completed service requests awaiting requester confirmation",
-             pending_sr_acceptance, pending_sr_acceptance > 0),
-        ]
-        for mark, title, desc, count, alert in actions:
-            st.markdown(
-                f'<div class="planning-action"><div class="planning-action-mark">{mark}</div>'
-                f'<div><div class="planning-action-title">{title}</div>'
-                f'<div class="planning-action-desc">{desc}</div></div>'
-                f'<div class="planning-action-count {"alert" if alert else ""}">{count}</div></div>',
-                unsafe_allow_html=True
-            )
-    with right:
-        st.markdown(
-            f'<div class="planning-action"><div class="planning-action-mark">WO</div>'
-            f'<div><div class="planning-action-title">Open Work Orders</div>'
-            f'<div class="planning-action-desc">Execution and progress follow-up</div></div>'
-            f'<div class="planning-action-count">{open_wo_count}</div></div>'
-            f'<div class="planning-action"><div class="planning-action-mark">SR</div>'
-            f'<div><div class="planning-action-title">Service requests in register</div>'
-            f'<div class="planning-action-desc">Track external companies and service delivery</div></div>'
-            f'<div class="planning-action-count">{open_sr_count}</div></div>'
-            f'<div class="planning-action"><div class="planning-action-mark">WG</div>'
-            f'<div><div class="planning-action-title">Active work groups</div>'
-            f'<div class="planning-action-desc">Coordinated maintenance execution groups</div></div>'
-            f'<div class="planning-action-count">{groups_open}</div></div>',
-            unsafe_allow_html=True
-        )
+    # Build one operational register from the existing WR, WO and SR overview data.
+    queue = []
+    for w in ov["new_wr"]:
+        queue.append({
+            "type": "Work Request",
+            "reference": w.get("doc_no", ""),
+            "description": w.get("description", ""),
+            "department_company": w.get("exec_dept") or w.get("requesting_dept") or "—",
+            "status": db.WR_STATUS.get(w.get("status"), w.get("status", "—")),
+            "priority": fmt_prio(w.get("priority")),
+            "date": w.get("doc_date", ""),
+        })
+    for j in job_rows(ov["open_wo"]):
+        queue.append({
+            "type": "Work Order",
+            "reference": j.get("doc_no", ""),
+            "description": j.get("description", ""),
+            "department_company": db.dept_en(j.get("exec_dept")) or "—",
+            "status": fmt_status(j.get("status") or j.get("stage") or "Open"),
+            "priority": j.get("priority", "—"),
+            "date": j.get("doc_date", ""),
+        })
+    for x in ov["open_sr"]:
+        sr_status = ("Awaiting Requester Acceptance"
+                     if x.get("status") == "C" and not x.get("accepted_date")
+                     else fmt_status(x.get("status")))
+        queue.append({
+            "type": "Service Request",
+            "reference": x.get("doc_no", ""),
+            "description": x.get("description", ""),
+            "department_company": x.get("executor") or "—",
+            "status": sr_status,
+            "priority": fmt_prio(x.get("priority")) if x.get("priority") else "—",
+            "date": x.get("doc_date", ""),
+        })
+    queue.sort(key=lambda row: row.get("date") or "", reverse=True)
 
-    st.markdown('<div class="planning-section-label">Live work registers</div>',
-                unsafe_allow_html=True)
-    st.markdown('<div class="planning-footnote">Select a register to inspect its records. Completed service requests awaiting requester acceptance remain visible.</div>',
-                unsafe_allow_html=True)
-    t1, t2, t3 = st.tabs([
-        f"Work Requests  ·  {len(ov['new_wr'])}",
-        f"Work Orders  ·  {open_wo_count}",
-        f"Service Requests  ·  {open_sr_count}"
-    ])
-    with t1:
-        rows = with_equip([dict(w) for w in ov["new_wr"]])
-        for w in rows:
-            w["status"] = db.WR_STATUS.get(w["status"], w["status"])
-            w["priority"] = fmt_prio(w["priority"])
-            w["age"] = (today - date.fromisoformat(w["doc_date"])).days
-            w["exec_dept"] = w["exec_dept"] or "—"
-        if rows:
-            show_df(rows, {"doc_no": "Request No.", "doc_date": "Date", "requesting_dept": "Requester",
-                           "exec_dept": "Executing Department", "equip": "Equipment",
-                           "description": "Description", "priority": "Priority",
-                           "status": "Status", "age": "Age (days)"}, 380)
-        else:
-            st.markdown(
-                '<div class="planning-empty"><div class="planning-empty-icon">✓</div>'
-                '<div><div class="planning-empty-title">No work requests awaiting review</div>'
-                '<div class="planning-empty-note">New requests submitted by the operating departments will appear here.</div></div></div>',
-                unsafe_allow_html=True
-            )
-    with t2:
-        rows = job_rows(ov["open_wo"])
-        for r in rows:
-            r["exec_dept"] = db.dept_en(r["exec_dept"])
-        sel, detail = record_browser(
-            rows, {"exec_dept": "Department", **JOB_COLS, "open_sr": "Open Service Requests"},
-            "home_wo", title="Open Work Orders", height=380, progress="Progress %"
-        )
-        if sel:
-            with detail:
-                _job_readonly(db.get_job(sel["doc_no"]))
-    with t3:
-        rows = with_equip([dict(x) for x in ov["open_sr"]])
-        for x in rows:
-            x["service_type"] = db.SERVICE_TYPES.get(x["service_type"], x["service_type"])
-            x["status"] = ("Awaiting Requester Acceptance"
-                           if x["status"] == "C" and not x.get("accepted_date")
-                           else fmt_status(x["status"]))
-        show_df(rows, {"doc_no": "Request No.", "doc_date": "Date", "service_type": "Service",
-                       "executor": "Executing Company", "job_no": "Work Order",
-                       "wr_no": "Work Request", "equip": "Equipment",
-                       "description": "Description", "from_date": "From",
-                       "to_date": "To", "status": "Status"}, 380)
+    st.markdown(
+        '<div class="planning-queue-heading">▤ &nbsp; Work Queue</div>'
+        '<div class="planning-queue-note">Unified live register for active Work Requests, Work Orders, and Service Requests, including completed service requests awaiting acceptance.</div>',
+        unsafe_allow_html=True
+    )
+    if queue:
+        show_df(queue, {
+            "type": "Type", "reference": "Request / Order No.",
+            "description": "Description", "department_company": "Department / Executing Company",
+            "status": "Status", "priority": "Priority", "date": "Date",
+        }, height=min(430, max(230, 42 * min(len(queue), 9) + 42)))
+    else:
+        st.info("No active work items require follow-up.")
 
 
 REVIEW_VIEWS = {"pending": ("Pending Review", ("NEW", "STUDY")),
@@ -3973,7 +3898,7 @@ _nav_icons = {
 }
 def _nav_label(key):
     label = _nav_names.get(key, _labels[key])
-    return f"{label} ({_badge[key]})" if _badge.get(key) else label
+    return f"{label} ({_badge[key]})" if key != "sr" and _badge.get(key) else label
 
 st.markdown('<div class="lerco-nav-caption">WORKSPACE NAVIGATION</div>', unsafe_allow_html=True)
 with st.container(key="lerco_navigation", border=True):
