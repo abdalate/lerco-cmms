@@ -4,7 +4,7 @@ NAV_NAMES = {
     "home": "Home", "review": "WR Review", "sr": "Service Requests",
     "track": "Work Tracking", "groups": "Work Groups",
     "pm": "Maintenance Plans", "tir": "Technical Inspection",
-    "my": "My Requests", "dash": "Overview",
+    "my": "My Requests", "dash": "Reports",
     "daily": "Daily Report", "monthly": "Monthly Report",
     "settings": "Settings",
 }
@@ -52,31 +52,16 @@ def render_navigation(st, role, menu, badges=None):
     if menu_key not in st.session_state:
         st.session_state[menu_key] = keys[0]
 
-    secondary_groups = {
-        "Reports": [key for key in ("daily", "monthly", "dash") if key in keys],
-        "Settings": [key for key in ("settings",) if key in keys],
-    }
-    primary_keys = [
-        key for key in keys
-        if key not in {item for values in secondary_groups.values() for item in values}
-    ]
-
-    def nav_label(key):
-        return NAV_NAMES.get(key, labels[key]) + (
-            f" ({badges[key]})" if badges.get(key) and key != "sr" else ""
-        )
-
     st.markdown(
         '<div class="lerco-nav-caption">WORKSPACE NAVIGATION</div>',
         unsafe_allow_html=True,
     )
     with st.container(key="lerco_navigation", border=True):
-        active_groups = [name for name, items in secondary_groups.items() if items]
-        weights = [NAV_WEIGHTS.get(key, .95) for key in primary_keys]
-        weights += [0.82] * len(active_groups)
+        # Keep all authorized destinations visible as direct buttons, matching
+        # the approved Canva navigation bar rather than hiding pages in popovers.
+        weights = [max(.8, NAV_WEIGHTS.get(key, 1.0)) for key in keys]
         nav_columns = st.columns(weights, gap="small")
-
-        for index, key in enumerate(primary_keys):
+        for index, key in enumerate(keys):
             with nav_columns[index]:
                 label = nav_label(key)
                 active = st.session_state.get(menu_key) == key
@@ -90,27 +75,5 @@ def render_navigation(st, role, menu, badges=None):
                 ):
                     st.session_state[menu_key] = key
                     st.rerun()
-
-        column_index = len(primary_keys)
-        for group_name, group_keys in secondary_groups.items():
-            if not group_keys:
-                continue
-            with nav_columns[column_index]:
-                group_icon = (
-                    ":material/bar_chart:" if group_name == "Reports"
-                    else ":material/settings:"
-                )
-                with st.popover(group_name, icon=group_icon, use_container_width=True):
-                    for key in group_keys:
-                        label = nav_label(key)
-                        if st.button(
-                            label,
-                            key=f"nav_{role}_{key}",
-                            icon=NAV_ICONS.get(key),
-                            use_container_width=True,
-                        ):
-                            st.session_state[menu_key] = key
-                            st.rerun()
-            column_index += 1
 
     return st.session_state.get(menu_key, keys[0])
