@@ -61,7 +61,7 @@ button[data-testid^="stBaseButton-segmented_control"] {
 .lerco-header-logo { flex:0 0 auto; }
 .lerco-header-company-wrap { flex:1 1 auto; min-width:0; padding:4px 8px; }
 .st-key-lerco_header {
-    background:linear-gradient(105deg,#e6efdc 0%,#EFF4E9 52%,#e0ecd3 100%) !important;
+    background:linear-gradient(105deg,#E2EBCF 0%,#EAF1DE 52%,#DDE9C8 100%) !important;
     border:1px solid #c3d4b5 !important;
     border-radius:16px !important;
     box-shadow:0 7px 20px rgba(12,76,48,.075) !important;
@@ -135,7 +135,7 @@ button[data-testid^="stBaseButton-segmented_control"] {
     --lerco-yellow: #E2E444;
     --lerco-brown: #6B5734;
 }
-[data-testid="stAppViewContainer"] { background:#E7EEDB !important; }
+[data-testid="stAppViewContainer"] { background:#F1F5E9 !important; }
 .block-container { max-width:1120px; padding-top:1.2rem; }
 .login-top-space { height:clamp(24px, 7vh, 76px); }
 div[data-testid="stVerticalBlockBorderWrapper"] { border-radius:14px !important; border:1px solid #b5c5bc !important; background:#fff !important; box-shadow:0 14px 36px rgba(18,65,43,.08) !important; }
@@ -2317,7 +2317,7 @@ def page_planning_home():
 
     st.markdown("""
     <style>
-    [data-testid="stAppViewContainer"] { background:#DDE8CF !important; }
+    [data-testid="stAppViewContainer"] { background:#F1F5E9 !important; }
     .block-container { background:transparent !important; padding-top:1.1rem; }
     .planning-section-label {
         display:flex; align-items:center; gap:9px;
