@@ -30,9 +30,9 @@ button[data-testid^="stBaseButton-segmented_control"] {
     border-radius: .5rem !important; margin: 0 !important; }
 
 /* Application header and navigation */
-.lerco-header-company { font-size:1.15rem; font-weight:850; color:#455338; line-height:1.48; text-align:left; }
-.lerco-header-en { font-size:.88rem; font-weight:750; letter-spacing:.02em; color:#6B5734; margin-top:5px; text-align:left; }
-.lerco-header-sub { color:#455338; font-size:.88rem; font-weight:600; margin-top:6px; text-align:left; }
+.lerco-header-company { font-size:1.32rem; font-weight:900; color:#24452B; line-height:1.35; text-align:left; }
+.lerco-header-en { font-size:.98rem; font-weight:800; letter-spacing:.025em; color:#5D6E3B; margin-top:6px; text-align:left; }
+.lerco-header-sub { color:#455338; font-size:.86rem; font-weight:750; letter-spacing:.04em; margin-top:5px; text-align:left; }
 .lerco-header-dept { text-align:center; color:#455338; font-size:1.42rem; font-weight:850; line-height:1.3; }
 .lerco-header-user { text-align:center; color:#455338; font-size:1rem; font-weight:800; margin-top:8px; }
 .lerco-header-brand { display:flex; align-items:center; gap:14px; min-width:0; }
