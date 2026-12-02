@@ -2,6 +2,14 @@
 import re
 from math import ceil
 
+NAV_ICONS = {
+    "home": "house", "my": "inbox", "dash": "dashboard",
+    "pm": "calendar_month", "monthly": "calendar_view_month",
+    "review": "fact_check", "sr": "handyman", "track": "monitoring",
+    "groups": "groups", "tir": "biotech", "daily": "today",
+    "settings": "settings",
+}
+
 def render_navigation(st, role, menu, badges=None):
     """Render authorized destinations as a clean, two-row navigation grid."""
     badges = badges or {}
@@ -36,6 +44,7 @@ def render_navigation(st, role, menu, badges=None):
                         display_label,
                         key=f"nav_{role}_{key}",
                         type="primary" if active else "secondary",
+                        icon=f":material/{NAV_ICONS.get(key, 'apps')}:",
                         use_container_width=True,
                         help=display_label,
                     ):
