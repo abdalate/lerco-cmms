@@ -157,7 +157,7 @@ div[data-testid="stForm"] {
 
 def apply_global_theme(st):
     """Inject shared LERCO application styles once at startup."""
-    st.markdown(f"<style>{GLOBAL_CSS}</style>", unsafe_allow_html=True)
+    st.markdown(GLOBAL_CSS, unsafe_allow_html=True)
 
 
 PLANNING_CSS = """    [data-testid="stAppViewContainer"] { background:#DDE8B8 !important; }
