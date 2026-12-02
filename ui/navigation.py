@@ -1,4 +1,5 @@
 """Shared navigation component for LERCO CMMS."""
+import re
 from math import ceil
 
 def render_navigation(st, role, menu, badges=None):
@@ -26,7 +27,7 @@ def render_navigation(st, role, menu, badges=None):
             row_items = menu[row_index * 6:(row_index + 1) * 6]
             columns = st.columns(6, gap="small")
             for column, (key, label, _page) in zip(columns, row_items):
-                display_label = label
+                display_label = re.sub(r"^[^\\w]+", "", label).strip()
                 if badges.get(key) and key != "sr":
                     display_label = f"{label}  ·  {badges[key]}"
                 active = st.session_state.get(menu_key) == key
