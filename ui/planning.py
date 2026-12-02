@@ -10,17 +10,13 @@ from ui.theme import apply_planning_theme
 from ui.footer import render_dashboard_footer
 
 
-def render_planning_home(*, st, pd, db, cdb, job_rows, fmt_prio, fmt_status):
-    """Maintenance Planning workspace with a single unified live work queue."""
-    ov = cdb("planning_overview")
-    today = date.today()
-    new_count = sum(1 for w in ov["new_wr"] if w["status"] == "NEW")
-    study_count = sum(1 for w in ov["new_wr"] if w["status"] == "STUDY")
-    pending_sr_acceptance = sum(
-        1 for x in ov["open_sr"]
-        if x["status"] == "C" and not x.get("accepted_date")
-    )
-    open_wo_count = len(ov["open_wo"])
+def render_planning_home(*, st, pd, view_model):
+    """Render Planning dashboard from a prepared view model."""
+    new_count = view_model["new_work_requests"]
+    study_count = view_model["under_study"]
+    pending_sr_acceptance = view_model["awaiting_acceptance"]
+    open_wo_count = view_model["open_work_orders"]
+    queue = list(view_model["queue"])
 
     apply_planning_theme(st)
 
@@ -47,42 +43,6 @@ def render_planning_home(*, st, pd, db, cdb, job_rows, fmt_prio, fmt_status):
             f'</div></div>',
             unsafe_allow_html=True
         )
-
-    # Build one operational register from the existing WR, WO and SR overview data.
-    queue = []
-    for w in ov["new_wr"]:
-        queue.append({
-            "type": "Work Request",
-            "reference": w.get("doc_no", ""),
-            "description": w.get("description", ""),
-            "department_company": w.get("exec_dept") or w.get("requesting_dept") or "—",
-            "status": db.WR_STATUS.get(w.get("status"), w.get("status", "—")),
-            "priority": fmt_prio(w.get("priority")) or "—",
-            "date": w.get("doc_date", ""),
-        })
-    for j in job_rows(ov["open_wo"]):
-        queue.append({
-            "type": "Work Order",
-            "reference": j.get("doc_no", ""),
-            "description": j.get("description", ""),
-            "department_company": db.dept_en(j.get("exec_dept")) or "—",
-            "status": fmt_status(j.get("status") or j.get("stage") or "Open"),
-            "priority": j.get("priority") or "—",
-            "date": j.get("doc_date", ""),
-        })
-    for x in ov["open_sr"]:
-        sr_status = ("Awaiting Requester Acceptance"
-                     if x.get("status") == "C" and not x.get("accepted_date")
-                     else fmt_status(x.get("status")))
-        queue.append({
-            "type": "Service Request",
-            "reference": x.get("doc_no", ""),
-            "description": x.get("description", ""),
-            "department_company": x.get("executor") or "—",
-            "status": sr_status,
-            "priority": fmt_prio(x.get("priority")) if x.get("priority") else "—",
-            "date": x.get("doc_date", ""),
-        })
 
     # Priority order is consistent across the quick filters and sorting.
     priority_order = {"Emergency": 0, "Urgent": 1, "Shutdown": 2, "Normal": 3, "—": 4}
