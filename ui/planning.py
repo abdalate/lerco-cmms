@@ -48,13 +48,7 @@ def render_planning_home(*, st, pd, view_model):
         p: sum(1 for row in queue if row.get("priority") == p)
         for p in ("Emergency", "Urgent", "Shutdown", "Normal")
     }
-    priority_options = [
-        f"All ({len(queue)})",
-        f"Emergency ({priority_counts['Emergency']})",
-        f"Urgent ({priority_counts['Urgent']})",
-        f"Shutdown ({priority_counts['Shutdown']})",
-        f"Normal ({priority_counts['Normal']})",
-    ]
+    priority_options = ["All", "Emergency", "Urgent", "Shutdown", "Normal"]
 
     st.markdown(
         '<div class="planning-queue-heading">▤ &nbsp; Work Queue</div>'
@@ -62,30 +56,31 @@ def render_planning_home(*, st, pd, view_model):
         unsafe_allow_html=True
     )
 
-    # Quick priority tabs use the exact LERCO-approved meaning and color convention.
-    priority_choice = st.segmented_control(
+    st.markdown('<div class="planning-queue-panel">', unsafe_allow_html=True)
+
+    # Compact filter strip follows the approved Canva dashboard hierarchy.
+    filter_cols = st.columns([2.75, .85, .85, 3.0, 1.0], gap="small")
+    priority_choice = filter_cols[0].segmented_control(
         "Priority filter", priority_options, default=priority_options[0],
         key="planning_priority_filter", label_visibility="collapsed"
     ) or priority_options[0]
-    selected_priority = priority_choice.split(" (", 1)[0]
+    selected_priority = priority_choice
 
-    filter_cols = st.columns([1.35, 1.35, 2.7, 1.75], gap="small")
     type_options = ["All"] + sorted({row["type"] for row in queue})
     status_options = ["All"] + sorted({row["status"] for row in queue})
-    selected_type = filter_cols[0].selectbox(
+    selected_type = filter_cols[1].selectbox(
         "Type", type_options, key="planning_queue_type"
     )
-    selected_status = filter_cols[1].selectbox(
+    selected_status = filter_cols[2].selectbox(
         "Status", status_options, key="planning_queue_status"
     )
-    search_text = filter_cols[2].text_input(
+    search_text = filter_cols[3].text_input(
         "Search", key="planning_queue_search",
-        placeholder="Search by reference or description..."
+        placeholder="Search reference or description..."
     )
-    sort_choice = filter_cols[3].selectbox(
-        "Sort by",
-        ["Priority (highest first)", "Date (newest first)", "Date (oldest first)",
-         "Type", "Reference"],
+    sort_choice = filter_cols[4].selectbox(
+        "Sort by", ["Date (newest first)", "Date (oldest first)",
+                    "Priority (highest first)", "Type", "Reference"],
         key="planning_queue_sort"
     )
 
@@ -166,4 +161,5 @@ def render_planning_home(*, st, pd, view_model):
     else:
         st.info("No active work items match the selected filters.")
 
+    st.markdown('</div>', unsafe_allow_html=True)
     render_dashboard_footer(st)
