@@ -17,7 +17,6 @@ def render_planning_home(*, st, pd, view_model):
 
     apply_planning_theme(st)
 
-    st.markdown('<div class="planning-page-title">Maintenance Planning</div><div class="planning-page-subtitle">Daily maintenance coordination and execution overview</div>', unsafe_allow_html=True)
     st.markdown('<div class="planning-section-label">Operational Overview</div>', unsafe_allow_html=True)
     cards = [
         ("NEW WORK REQUESTS", new_count, "Awaiting initial review", "",
