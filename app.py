@@ -24,8 +24,6 @@ st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
 
 apply_global_theme(st)
 
-apply_global_theme(st)
-
 
 @st.cache_resource
 def _init():
@@ -3535,7 +3533,6 @@ else:
 # Never expose the administrator page in a department user's navigation menu.
 
 _badge = _badges()
-_menu_key = f"menu_{ROLE}"
 _choice = render_navigation(st, ROLE, MENU, _badge)
 
 _msg = st.session_state.pop("_flash", None)
