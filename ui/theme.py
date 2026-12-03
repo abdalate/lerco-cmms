@@ -251,6 +251,50 @@ div[data-testid="stForm"] {
   color:#65745B!important; font-size:.82rem!important;
   line-height:1.3!important;
 }
+/* Shared hierarchy and interaction polish across all workspaces. */
+[data-testid="stSubheader"] {
+  color:#24452B!important; font-weight:850!important;
+  padding:5px 0 7px!important; border-bottom:1px solid #C8D8B8!important;
+}
+[data-testid="stMarkdownContainer"] h2,
+[data-testid="stMarkdownContainer"] h3 {
+  color:#24452B!important; font-weight:850!important;
+}
+[data-testid="stMarkdownContainer"] h3 {
+  border-left:4px solid #8AB851!important; padding-left:10px!important;
+}
+[data-testid="stDataFrame"],[data-testid="stDataEditor"] {
+  border:1px solid #C2D4AE!important; border-radius:12px!important;
+  box-shadow:0 3px 10px rgba(36,69,43,.045)!important;
+}
+[data-testid="stDataFrame"] [role="columnheader"],
+[data-testid="stDataEditor"] [role="columnheader"] {
+  background:#EDF5DF!important; color:#354A39!important;
+  font-weight:800!important;
+}
+[data-testid="stAlert"] {
+  border:1px solid #D5E1C8!important; border-radius:11px!important;
+  box-shadow:0 2px 7px rgba(36,69,43,.035)!important;
+}
+[data-testid="stCheckbox"] label,[data-testid="stRadio"] label {
+  color:#354A39!important; font-weight:650!important;
+}
+.stButton button:focus-visible,.stDownloadButton button:focus-visible,
+[data-testid="stFormSubmitButton"] button:focus-visible {
+  outline:2px solid #789F43!important; outline-offset:2px!important;
+}
+[data-testid="stNumberInput"] button {
+  color:#455338!important; border-color:#B4C59F!important;
+}
+[data-testid="stSelectbox"] [data-baseweb="select"]>div:focus-within,
+[data-testid="stMultiSelect"] [data-baseweb="select"]>div:focus-within {
+  border-color:#8AB851!important; box-shadow:0 0 0 2px rgba(138,184,81,.18)!important;
+}
+@media (max-width: 900px) {
+  .block-container { padding:.75rem .8rem .6rem!important; }
+  [data-testid="stMetric"] { min-height:80px!important; padding:10px 11px!important; }
+  [data-testid="stMetricValue"] { font-size:1.65rem!important; }
+}
 [data-testid="stCaptionContainer"] { color:#65745B!important; }
 </style>"""
 
@@ -315,10 +359,10 @@ PLANNING_CSS = """
   font-weight:800!important; border:1px solid #cbd8c2!important;
   background:#fff!important; color:#455338!important;
 }
-.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(2)::before { content:"● "; color:#C83B43; }
-.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(3)::before { content:"● "; color:#E3B82F; }
-.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(4)::before { content:"● "; color:#D98A45; }
-.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(5)::before { content:"● "; color:#9AA58C; }
+.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(2)::before { content:"● "; color:#DC3545; }
+.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(3)::before { content:"● "; color:#FFD54F; }
+.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(4)::before { content:"● "; color:#F4B183; }
+.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(5)::before { content:"● "; color:#FFFFFF; text-shadow:0 0 1px #64745B; }
 .st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:focus,
 .st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:focus-visible {
   outline:none!important; box-shadow:none!important;
