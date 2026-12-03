@@ -5,6 +5,7 @@ presentation-ready view model and does not access the database.
 """
 from ui.theme import apply_planning_theme
 from ui.footer import render_dashboard_footer
+from ui.kpi import render_kpi_cards
 
 
 def render_planning_home(*, st, pd, view_model, render_details=None):
@@ -19,27 +20,12 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
 
     st.markdown('<div class="planning-section-label">Operational Overview</div>', unsafe_allow_html=True)
     cards = [
-        ("NEW WORK REQUESTS", new_count, "Awaiting initial review", "",
-         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.8h8l3 3V20H7z"/><path d="M15 3.8v3.5h3"/><path d="M10 11h5M10 14.5h5M10 18h3"/></svg>'),
-        ("UNDER STUDY", study_count, "Planning assessment in progress", "gold",
-         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>'),
-        ("OPEN WORK ORDERS", open_wo_count, "Execution in progress", "blue",
-         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 13.5a7 7 0 0 0 0-3l2-1.5-2-3.4-2.4 1a7 7 0 0 0-2.6-1.5L13.6 2h-3.2L10 5.1a7 7 0 0 0-2.6 1.5l-2.4-1L3 9l2 1.5a7 7 0 0 0 0 3L3 15l2 3.4 2.4-1a7 7 0 0 0 2.6 1.5l.4 3.1h3.2l.4-3.1a7 7 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg>'),
-        ("AWAITING ACCEPTANCE", pending_sr_acceptance, "Completed service requests", "olive",
-         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m7.5 12.2 3 3 6-6.3"/></svg>'),
+        ("NEW WORK REQUESTS", new_count, "Awaiting initial review", "", "request"),
+        ("UNDER STUDY", study_count, "Planning assessment in progress", "gold", "clock"),
+        ("OPEN WORK ORDERS", open_wo_count, "Execution in progress", "blue", "work"),
+        ("AWAITING ACCEPTANCE", pending_sr_acceptance, "Completed service requests", "olive", "check"),
     ]
-    cols = st.columns(4, gap="medium")
-    for col, (label, value, note, tone, icon_svg) in zip(cols, cards):
-        col.markdown(
-            f'<div class="planning-kpi {tone}">'
-            f'<div class="planning-kpi-icon">{icon_svg}</div>'
-            f'<div class="planning-kpi-content">'
-            f'<div class="planning-kpi-value">{value:,}</div>'
-            f'<div class="planning-kpi-label">{label}</div>'
-            f'<div class="planning-kpi-note">{note}</div>'
-            f'</div></div>',
-            unsafe_allow_html=True
-        )
+    render_kpi_cards(st, cards, columns=4)
 
     # Priority order is retained for sorting; priority filtering has been removed.
     priority_order = {"Emergency": 0, "Urgent": 1, "Shutdown": 2, "Normal": 3, "—": 4}
