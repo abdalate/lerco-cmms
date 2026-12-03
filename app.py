@@ -1265,7 +1265,7 @@ def page_dashboard():
         ("Under Study", wr_study, "Requests being assessed by Planning", "gold", "clock"),
         ("Converted to WO / SR", wr_converted, "Requests converted to execution documents", "blue", "work"),
         ("Rejected", wr_rejected, "Requests not accepted for execution", "", "alert"),
-    ])
+    ], columns=5, top_margin=14)
 
     st.subheader("Execution Documents")
     render_kpi_cards(st, [
