@@ -13,18 +13,10 @@ def render_lerco_brand(st, department=None, user_name=None, detail=None):
     Authentication and logout remain owned by the calling application.
     """
     assets_dir = Path(__file__).resolve().parents[1] / "assets"
-    logo_path = assets_dir / "lerco_logo.jpg.b64"
+    logo_path = assets_dir / "lerco_logo_3d.webp.b64"
     logo_data = logo_path.read_text(encoding="ascii")
+    # The new 3D logo is stored as a compact WebP with a real transparent background.
     logo_image = Image.open(io.BytesIO(base64.b64decode(logo_data))).convert("RGBA")
-
-    # Remove the near-white logo background while preserving the logo artwork.
-    pixels = logo_image.load()
-    for y in range(logo_image.height):
-        for x in range(logo_image.width):
-            red, green, blue, _alpha = pixels[x, y]
-            brightness = min(red, green, blue)
-            alpha = max(0, min(255, int((255 - brightness) * 12.75)))
-            pixels[x, y] = (red, green, blue, alpha)
 
     logo_buffer = io.BytesIO()
     logo_image.save(logo_buffer, format="PNG")
@@ -56,14 +48,14 @@ def render_lerco_brand(st, department=None, user_name=None, detail=None):
                 st.markdown(
                     '<div class="lerco-header-company">الشركة الليبية الإماراتية لتكرير النفط</div>'
                     '<div class="lerco-header-en">LIBYAN EMIRATI REFINING COMPANY</div>'
-                    '<div class="lerco-header-sub">LERCO CMMS</div>',
+                    '<div class="lerco-header-sub">Maintenance Management System</div>',
                     unsafe_allow_html=True,
                 )
 
         if department:
             with dept_col:
                 st.markdown(
-                    f'<div class="lerco-header-dept">{department}</div>'
+                    f'<div class="lerco-header-dept">{str(department).upper()}</div>'
                     f'<div class="lerco-header-user">{user_name or ""}'
                     f'{" · " + detail if detail else ""}</div>',
                     unsafe_allow_html=True,
