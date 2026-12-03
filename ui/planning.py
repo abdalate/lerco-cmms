@@ -152,40 +152,70 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
                 longest = max([len(str(column))] + [len(str(v)) for v in df[column].fillna("")])
                 column_widths[column] = max(72, min(230, 24 + longest * 7))
 
-        table_col, detail_col = st.columns([2.15, 1], gap="medium")
-        with table_col:
-            st.caption(f"Showing {len(filtered)} of {len(queue)} active records. Select a row to view its full details.")
-            selection = st.dataframe(
+        import hashlib
+        identity = [str(row.get("reference", "")) for row in filtered]
+        signature = hashlib.md5("|".join(identity).encode("utf-8")).hexdigest()[:10]
+        table_key = f"planning_work_queue_table_{signature}"
+        hide_key = "planning_work_queue_hide_details"
+        if st.session_state.pop(hide_key, False):
+            st.session_state.pop(table_key, None)
+
+        selection_state = st.session_state.get(table_key, {})
+        selected_rows = []
+        try:
+            selected_rows = list(selection_state["selection"]["rows"])
+        except (KeyError, TypeError, AttributeError):
+            try:
+                selected_rows = list(selection_state.selection.rows)
+            except (AttributeError, TypeError):
+                selected_rows = []
+        selected_record = (
+            filtered[selected_rows[0]]
+            if selected_rows and 0 <= selected_rows[0] < len(filtered)
+            else None
+        )
+
+        def render_queue_table():
+            st.dataframe(
                 styled_df, hide_index=True, width="stretch",
-                height=min(560, max(300, 38 * min(len(filtered), 13) + 45)),
+                height=480,
                 column_config={
                     column: st.column_config.TextColumn(width=column_widths[column])
                     for column in df.columns if column != "#"
                 } | {"#": st.column_config.NumberColumn(width=column_widths["#"])},
                 on_select="rerun",
                 selection_mode="single-row",
-                key="planning_work_queue_table",
+                key=table_key,
             )
 
-        with detail_col:
-            st.markdown("#### Selected Document Details")
-            selected_rows = selection.selection.rows
-            if selected_rows:
-                selected_index = selected_rows[0]
-                if 0 <= selected_index < len(filtered):
-                    selected_record = filtered[selected_index]
-                    with st.container(border=True):
-                        st.caption(selected_record.get("type", "Record"))
-                        st.markdown(f"**{selected_record.get('reference', '—')}**")
-                        if render_details:
-                            render_details(selected_record)
-                        else:
-                            st.markdown("**Description**")
-                            st.write(selected_record.get("description") or "—")
-                            st.markdown("**Notes**")
-                            st.write(selected_record.get("notes") or "—")
-            else:
-                st.info("Select a row from Work Queue to display its document details here.")
+        if selected_record is None:
+            with st.container(border=True):
+                st.markdown("### Work Queue")
+                st.caption(f"Showing {len(filtered)} of {len(queue)} active records. Select a row to view its details.")
+                render_queue_table()
+        else:
+            table_col, detail_col = st.columns([4, 6], gap="medium")
+            with table_col:
+                with st.container(border=True):
+                    st.markdown("### Work Queue")
+                    st.caption(f"{len(filtered)} records — Select another row to change the details.")
+                    render_queue_table()
+            with detail_col:
+                with st.container(border=True):
+                    head, close = st.columns([5, 2])
+                    head.markdown(f"### {selected_record.get('type', 'Record')} Details")
+                    if close.button("↩ Hide Details", key="planning_work_queue_hide_button",
+                                    use_container_width=True):
+                        st.session_state[hide_key] = True
+                        st.rerun()
+                    st.caption(selected_record.get("reference", "—"))
+                    if render_details:
+                        render_details(selected_record)
+                    else:
+                        st.markdown("**Description**")
+                        st.write(selected_record.get("description") or "—")
+                        st.markdown("**Notes**")
+                        st.write(selected_record.get("notes") or "—")
     else:
         st.info("No active work items match the selected filters.")
 
