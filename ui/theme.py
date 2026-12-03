@@ -225,6 +225,41 @@ div[data-testid="stForm"] {
 [data-testid="stNumberInput"] input:focus,[data-testid="stDateInput"] input:focus {
   border-color:#8AB851!important; box-shadow:0 0 0 2px rgba(138,184,81,.18)!important;
 }
+
+/* Consistent input states across forms and data-entry pages */
+[data-testid="stTextInput"] input:hover,
+[data-testid="stTextArea"] textarea:hover,
+[data-testid="stNumberInput"] input:hover,
+[data-testid="stDateInput"] input:hover,
+[data-testid="stSelectbox"] div[data-baseweb="select"]>div:hover,
+[data-testid="stMultiSelect"] div[data-baseweb="select"]>div:hover {
+  border-color:#91B66B!important;
+}
+[data-testid="stSelectbox"] div[data-baseweb="select"]>div:focus-within,
+[data-testid="stMultiSelect"] div[data-baseweb="select"]>div:focus-within {
+  border-color:#8AB851!important;
+  box-shadow:0 0 0 2px rgba(138,184,81,.18)!important;
+}
+[data-testid="stTextInput"] input:disabled,
+[data-testid="stTextArea"] textarea:disabled,
+[data-testid="stNumberInput"] input:disabled,
+[data-testid="stDateInput"] input:disabled {
+  background:#F1F4EC!important;
+  color:#788474!important;
+  border-color:#D5DDCE!important;
+  cursor:not-allowed!important;
+}
+[data-testid="stTextInput"] input::placeholder,
+[data-testid="stTextArea"] textarea::placeholder {
+  color:#899585!important;
+  opacity:1!important;
+}
+[data-testid="stForm"] label,
+[data-testid="stWidgetLabel"] {
+  color:#354A39!important;
+  font-weight:700!important;
+}
+
 [data-testid="stTextInput"] label,[data-testid="stTextArea"] label,
 [data-testid="stNumberInput"] label,[data-testid="stSelectbox"] label,
 [data-testid="stMultiSelect"] label,[data-testid="stDateInput"] label,
