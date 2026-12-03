@@ -14,6 +14,7 @@ import report
 import monthly
 import tir_form
 from ui.planning import render_planning_home
+from ui.kpi import render_kpi_cards
 from ui.header import render_lerco_brand
 from ui.navigation import render_navigation
 from ui.theme import apply_global_theme
@@ -1154,13 +1155,13 @@ def _render_annual_plan_dashboard(prod_dept=None, maint_dept=None):
     overdue = sum(1 for item in items
                   if item["month"] < today.month and item.get("status") != "C")
 
-    cards = st.columns(5)
-    for col, label, value in zip(
-            cards,
-            ["Planned Items (Year)", "Due This Month", "Work Requests Submitted",
-             "Completed", "Overdue"],
-            [len(items), len(due_month), submitted, completed, overdue]):
-        col.metric(label, value)
+    render_kpi_cards(st, [
+        ("Planned Items (Year)", len(items), "Items registered in the annual plan", "", "equipment"),
+        ("Due This Month", len(due_month), "Planned items scheduled for this month", "", "clock"),
+        ("Work Requests Submitted", submitted, "Items with a work request issued", "", "request"),
+        ("Completed", completed, "Annual plan items marked completed", "", "check"),
+        ("Overdue", overdue, "Earlier-month items not yet completed", "", "alert"),
+    ])
 
     detail_rows = [{
         "Item Code": item.get("code") or "—",
@@ -1217,26 +1218,29 @@ def page_dashboard():
     _render_annual_plan_dashboard()
 
     st.subheader("Work Request Pipeline")
-    m = st.columns(5)
-    for col, label, value in zip(m, ["Total Work Requests", "New / Pending Review",
-            "Under Study", "Converted to WO / SR", "Rejected"],
-            [wr_total, wr_pending, wr_study, wr_converted, wr_rejected]):
-        col.metric(label, value)
+    render_kpi_cards(st, [
+        ("Total Work Requests", wr_total, "All work requests in the system", "", "request"),
+        ("New / Pending Review", wr_pending, "Requests awaiting initial review", "", "clock"),
+        ("Under Study", wr_study, "Requests being assessed by Planning", "gold", "clock"),
+        ("Converted to WO / SR", wr_converted, "Requests converted to execution documents", "blue", "work"),
+        ("Rejected", wr_rejected, "Requests not accepted for execution", "", "alert"),
+    ])
 
     st.subheader("Execution Documents")
-    m = st.columns(4)
-    for col, label, value in zip(m, ["Total Work Orders", "Open Work Orders",
-            "Total Service Requests", "Open Service Requests"],
-            [wo_total, wo_open, sr_total, sr_open]):
-        col.metric(label, value)
+    render_kpi_cards(st, [
+        ("Total Work Orders", wo_total, "All work orders issued", "", "work"),
+        ("Open Work Orders", wo_open, "Work orders not yet completed", "", "clock"),
+        ("Total Service Requests", sr_total, "All service requests issued", "", "request"),
+        ("Open Service Requests", sr_open, "Service requests not yet completed", "", "clock"),
+    ])
 
     st.subheader("Work Groups — Overall Progress")
-    m = st.columns(4)
-    for col, label, value in zip(m, ["Active Work Groups", "Not Started",
-            "In Progress", "Average Progress"],
-            [group_total, group_pending, group_in_progress,
-             f"{group_progress:.1f}%" if group_total else "—"]):
-        col.metric(label, value)
+    render_kpi_cards(st, [
+        ("Active Work Groups", group_total, "Work groups currently registered", "", "people"),
+        ("Not Started", group_pending, "Work groups awaiting execution", "", "clock"),
+        ("In Progress", group_in_progress, "Work groups with execution underway", "blue", "work"),
+        ("Average Progress", f"{group_progress:.1f}%" if group_total else "—", "Mean recorded progress across work groups", "", "check"),
+    ])
 
     t1, t2, t3, t4 = st.tabs([
         "Work Request Status", "Work Orders by Department",
@@ -1290,10 +1294,11 @@ def page_dashboard():
 
     st.divider()
     st.subheader("Current Planning Follow-up")
-    follow = st.columns(3)
-    follow[0].metric("Work Requests Awaiting Review", wr_pending + wr_study)
-    follow[1].metric("Open Work Orders", wo_open)
-    follow[2].metric("Open Service Requests", sr_open)
+    render_kpi_cards(st, [
+        ("Work Requests Awaiting Review", wr_pending + wr_study, "New and under-study requests", "", "clock"),
+        ("Open Work Orders", wo_open, "Work orders not yet completed", "", "work"),
+        ("Open Service Requests", sr_open, "Service requests awaiting completion", "", "request"),
+    ])
     if ov["open_wo"]:
         st.caption(f"Open Work Order backlog: {ov['backlog_hours']:g} estimated hours · "
                    f"{ov['aged']} Work Orders older than 14 days.")
@@ -1347,20 +1352,22 @@ def page_department_dashboard():
     capacity = db.get_daily_labor_capacity(today, dept)
 
     st.subheader("Work Orders")
-    wo_cards = st.columns(5)
-    wo_cards[0].metric("Total Work Orders", wo_total)
-    wo_cards[1].metric("Open Work Orders", doc_open("WO"))
-    wo_cards[2].metric("Completed", wo_completed)
-    wo_cards[3].metric("Pending", wo_pending)
-    wo_cards[4].metric("In Progress", wo_progress)
-    st.metric("Work Order Completion Rate", f"{wo_completion:.1f}%")
+    render_kpi_cards(st, [
+        ("Total Work Orders", wo_total, "Work orders assigned to this department", "", "work"),
+        ("Open Work Orders", doc_open("WO"), "Work orders not yet completed", "", "clock"),
+        ("Completed", wo_completed, "Work orders closed successfully", "", "check"),
+        ("Pending", wo_pending, "Work orders awaiting execution", "", "clock"),
+        ("In Progress", wo_progress, "Work orders currently being executed", "blue", "work"),
+        ("Work Order Completion Rate", f"{wo_completion:.1f}%", "Completed work orders as a share of total", "", "check"),
+    ])
     if wo_total:
         st.progress(wo_completion / 100)
 
     st.subheader("Job Cards — Daily Activity")
-    jc_cards = st.columns(2)
-    jc_cards[0].metric("Job Cards Issued Today", jc_issued_today)
-    jc_cards[1].metric("Job Cards Completed Today", jc_completed_today)
+    render_kpi_cards(st, [
+        ("Job Cards Issued Today", jc_issued_today, "Job cards issued on the selected date", "", "request"),
+        ("Job Cards Completed Today", jc_completed_today, "Job cards completed on the selected date", "", "check"),
+    ])
 
     st.subheader("Work Order Completion Rate")
     chart_rows = []
@@ -1408,11 +1415,12 @@ def page_department_dashboard():
         st.info("No Work Orders or Job Cards are assigned to this department yet.")
 
     st.subheader(f"Manpower & Hours — {today.isoformat()}")
-    manpower_cards = st.columns(4)
-    manpower_cards[0].metric("Approved Technicians", mp.get("approved", 0))
-    manpower_cards[1].metric("Technicians Present", mp.get("technicians", 0))
-    manpower_cards[2].metric("Regular Hours Capacity", f'{capacity["capacity"]:g} h')
-    manpower_cards[3].metric("Regular Technician Hours Used", f'{capacity["used"]:g} h')
+    render_kpi_cards(st, [
+        ("Approved Technicians", mp.get("approved", 0), "Approved technician strength for this department", "", "people"),
+        ("Technicians Present", mp.get("technicians", 0), "Technicians recorded as present today", "", "people"),
+        ("Regular Hours Capacity", f'{capacity["capacity"]:g} h', "Present technicians × standard daily hours", "", "hours"),
+        ("Regular Technician Hours Used", f'{capacity["used"]:g} h', "Regular technician hours recorded today", "", "hours"),
+    ])
     if int(mp.get("technicians", 0) or 0) < int(mp.get("approved", 0) or 0):
         st.warning(f'Technician attendance is below approved strength by {int(mp.get("approved",0))-int(mp.get("technicians",0))} technician(s).')
     hours_cards = st.columns(5)
