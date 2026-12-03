@@ -226,9 +226,30 @@ div[data-testid="stForm"] {
   overflow:hidden!important; background:#FFFFFF!important;
 }
 [data-testid="stAlert"] { border-radius:10px!important; }
+/* Unified KPI cards: match the Planning home visual identity across all pages. */
 [data-testid="stMetric"] {
-  border:1px solid #D2DEC7!important; border-radius:11px!important;
-  background:#FFFFFF!important; padding:12px 14px!important;
+  position:relative!important; min-height:88px!important;
+  border:1px solid #D0DDC4!important; border-top:3px solid #8AB851!important;
+  border-radius:12px!important; background:#FFFFFF!important;
+  padding:12px 14px!important; overflow:hidden!important;
+  box-shadow:0 3px 10px rgba(36,69,43,.07)!important;
+  transition:transform .16s ease,box-shadow .16s ease!important;
+}
+[data-testid="stMetric"]:hover {
+  transform:translateY(-2px); box-shadow:0 8px 20px rgba(36,69,43,.13)!important;
+}
+[data-testid="stMetricLabel"] {
+  color:#455338!important; font-size:.88rem!important;
+  font-weight:850!important; line-height:1.25!important;
+}
+[data-testid="stMetricValue"] {
+  color:#24452B!important; font-size:1.9rem!important;
+  font-weight:900!important; line-height:1.08!important;
+  margin-top:4px!important;
+}
+[data-testid="stMetricDelta"] {
+  color:#65745B!important; font-size:.82rem!important;
+  line-height:1.3!important;
 }
 [data-testid="stCaptionContainer"] { color:#65745B!important; }
 </style>"""
