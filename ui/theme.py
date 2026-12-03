@@ -251,6 +251,33 @@ div[data-testid="stForm"] {
   color:#65745B!important; font-size:.82rem!important;
   line-height:1.3!important;
 }
+/* Consistent priority selector palette in Work Request, Job Card and Work Order forms. */
+.st-key-wr_prio [data-testid="stSegmentedControl"] button:nth-child(1),
+.st-key-jc_prio [data-testid="stSegmentedControl"] button:nth-child(1),
+.st-key-wo_prio [data-testid="stSegmentedControl"] button:nth-child(1) {
+  background:#FFFFFF!important; border-color:#C8D8B8!important; color:#354A39!important;
+}
+.st-key-wr_prio [data-testid="stSegmentedControl"] button:nth-child(2),
+.st-key-jc_prio [data-testid="stSegmentedControl"] button:nth-child(2),
+.st-key-wo_prio [data-testid="stSegmentedControl"] button:nth-child(2) {
+  background:#FFF3B8!important; border-color:#E5C94F!important; color:#594600!important;
+}
+.st-key-wr_prio [data-testid="stSegmentedControl"] button:nth-child(3),
+.st-key-jc_prio [data-testid="stSegmentedControl"] button:nth-child(3),
+.st-key-wo_prio [data-testid="stSegmentedControl"] button:nth-child(3) {
+  background:#F4B183!important; border-color:#D98A45!important; color:#56300B!important;
+}
+.st-key-wr_prio [data-testid="stSegmentedControl"] button:nth-child(4),
+.st-key-jc_prio [data-testid="stSegmentedControl"] button:nth-child(4),
+.st-key-wo_prio [data-testid="stSegmentedControl"] button:nth-child(4) {
+  background:#DC3545!important; border-color:#B52A37!important; color:#FFFFFF!important;
+}
+.st-key-wr_prio [data-testid="stSegmentedControl"] button[aria-pressed="true"],
+.st-key-jc_prio [data-testid="stSegmentedControl"] button[aria-pressed="true"],
+.st-key-wo_prio [data-testid="stSegmentedControl"] button[aria-pressed="true"] {
+  box-shadow:inset 0 0 0 2px rgba(36,69,43,.28)!important;
+  font-weight:900!important;
+}
 /* Shared hierarchy and interaction polish across all workspaces. */
 [data-testid="stSubheader"] {
   color:#24452B!important; font-weight:850!important;
