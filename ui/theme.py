@@ -20,6 +20,23 @@ html, body, [data-testid="stAppViewContainer"], .stMarkdown, label,
   max-width:100%!important; padding:1rem 1.5rem .7rem!important;
 }
 div[data-testid="stVerticalBlock"] { gap:.65rem; }
+/* Consistent breathing room after every page and section heading. */
+div[data-testid="stElementContainer"]:has(h1,h2,h3,h4,[data-testid="stSubheader"],.planning-page-title,.planning-section-label) {
+  margin-bottom:14px!important;
+}
+[data-testid="stMarkdownContainer"] h1,
+[data-testid="stMarkdownContainer"] h2,
+[data-testid="stMarkdownContainer"] h3,
+[data-testid="stMarkdownContainer"] h4,
+[data-testid="stSubheader"],
+.planning-page-title,
+.planning-section-label {
+  display:block!important;
+  box-sizing:border-box!important;
+  padding-top:3px!important;
+  padding-bottom:9px!important;
+  line-height:1.3!important;
+}
 h1,h2,h3,h4 { padding:.1rem 0!important; margin:0!important; color:var(--lerco-deep); line-height:1.22!important; }
 h1 { font-size:1.55rem!important; font-weight:850!important; }
 h2 { font-size:1.38rem!important; font-weight:820!important; }
