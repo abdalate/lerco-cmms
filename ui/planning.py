@@ -123,19 +123,22 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
         df = pd.DataFrame(table_rows)
 
         def _row_priority_style(row):
-            priority = str(row.get("Priority", ""))
-            backgrounds = {
-                "Emergency": ("background-color:#F8D7DA;", "color:#842029;"),
-                "Urgent": ("background-color:#FFF0A6;", "color:#664D03;"),
-                "Shutdown": ("background-color:#F9DFC5;", "color:#854D0E;"),
+            priority = str(row.get("Priority", "")).strip()
+            row_styles = {
+                "Emergency": ("background-color:#FDEBED;color:#542126;",
+                              "background-color:#DC3545;color:#FFFFFF;"),
+                "Urgent": ("background-color:#FFF9DF;color:#594600;",
+                           "background-color:#FFD54F;color:#493800;"),
+                "Shutdown": ("background-color:#FDF0E5;color:#65401F;",
+                             "background-color:#F4B183;color:#56300B;"),
             }
-            if priority not in backgrounds:
+            if priority not in row_styles:
                 return [""] * len(row)
-            background, foreground = backgrounds[priority]
+            row_style, priority_style = row_styles[priority]
             return [
-                background + foreground + "font-weight:600;"
-                if column != "Priority" else
-                background + foreground + "font-weight:800;text-align:center;"
+                (priority_style if column == "Priority" else row_style)
+                + ("font-weight:800;text-align:center;" if column == "Priority"
+                   else "font-weight:600;")
                 for column in row.index
             ]
 
