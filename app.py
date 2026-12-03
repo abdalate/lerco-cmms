@@ -1292,7 +1292,9 @@ def page_dashboard():
             ("New", wr_pending), ("Under Study", wr_study),
             ("Converted", wr_converted), ("Rejected", wr_rejected)] if count]
         if rows:
-            st.bar_chart(pd.DataFrame(rows).set_index("Status"), height=260)
+            chart_left, chart_center, chart_right = st.columns([1, 6, 1], gap="small")
+            with chart_center:
+                st.bar_chart(pd.DataFrame(rows).set_index("Status"), height=260)
         else:
             st.info("No Work Requests recorded.")
     with t2:
@@ -1302,7 +1304,9 @@ def page_dashboard():
                 for r in wo_rows])
             pivot = df.pivot_table(index="Department", columns="Status",
                 values="Work Orders", aggfunc="sum", fill_value=0)
-            st.bar_chart(pivot, height=300)
+            chart_left, chart_center, chart_right = st.columns([1, 6, 1], gap="small")
+            with chart_center:
+                st.bar_chart(pivot, height=300)
         else:
             st.info("No Work Orders recorded.")
         st.caption(f"Completed Work Orders: {wo_completed} · Open Work Orders: {wo_open} · "
@@ -1311,7 +1315,9 @@ def page_dashboard():
         rows = [{"Status": fmt_status(status), "Count": count}
                 for status, count in sorted(sr_counts.items()) if count]
         if rows:
-            st.bar_chart(pd.DataFrame(rows).set_index("Status"), height=260)
+            chart_left, chart_center, chart_right = st.columns([1, 6, 1], gap="small")
+            with chart_center:
+                st.bar_chart(pd.DataFrame(rows).set_index("Status"), height=260)
         else:
             st.info("No Service Requests recorded.")
         st.caption(f"Completed Service Requests: {sr_completed} · Open: {sr_open}")
@@ -1661,32 +1667,37 @@ def _job_editable(job):
 
 
 def page_tracking():
-    f = st.columns([4, 4, 3])
-    dept = ROLE if ROLE in MAINT else f[0].segmented_control(
-        "Executing Department", [""] + MAINT, default="", key="trk_dept",
+    # Match the compact search/filter control pattern used on the Planning home page.
+    f = st.columns([2, 2, 2, 4], gap="medium")
+    dept_options = [""] + list(MAINT)
+    dept = ROLE if ROLE in MAINT else f[0].selectbox(
+        "Executing Department", dept_options, key="trk_dept",
         format_func=lambda x: "All" if not x else db.dept_en(x))
-    stat = f[1].segmented_control("Status", ["", "P", "O", "C"], default="", key="trk_stat",
-                                  format_func=lambda x: "All" if not x else fmt_status(x))
-    if ROLE == "PLN":
-        typ = f[2].segmented_control(
-            "Type", ["WO", "JC", ""], default="WO", key="trk_typ_pln",
-            format_func=lambda x: {"WO": "Work Orders", "JC": "Job Cards (excluded from Planning reports)",
-                                   "": "All"}[x])
-    else:
-        typ = f[2].segmented_control("Type", ["", "WO", "JC"], default="", key="trk_typ",
-                                     format_func=lambda x: "All" if not x else x)
+    stat = f[1].selectbox(
+        "Status", ["", "P", "O", "C"], key="trk_stat",
+        format_func=lambda x: "All" if not x else fmt_status(x))
+    type_options = ["WO", "JC", ""] if ROLE == "PLN" else ["", "WO", "JC"]
+    typ = f[2].selectbox(
+        "Type", type_options, key="trk_typ_pln" if ROLE == "PLN" else "trk_typ",
+        format_func=lambda x: {"WO": "Work Orders", "JC": "Job Card", "": "All"}[x])
+    sort_order = f[3].selectbox(
+        "Sort by", ["Date (newest first)", "Date (oldest first)", "Document No. (A–Z)"],
+        key="trk_sort_order")
     sql, params = "SELECT * FROM jobs WHERE 1=1", []
     for col, val in (("exec_dept", dept), ("status", stat), ("doc_type", typ)):
         if val:
             sql += f" AND {col}=?"
             params.append(val)
-    jobs = db.query(sql + " ORDER BY doc_date DESC, doc_no DESC", params)
+    sort_sql = ("doc_date ASC, doc_no ASC" if sort_order == "Date (oldest first)"
+                else "doc_no ASC" if sort_order == "Document No. (A–Z)"
+                else "doc_date DESC, doc_no DESC")
+    jobs = db.query(sql + " ORDER BY " + sort_sql, params)
     view = [dict(j,
                  status="" if j["doc_type"] == "JC" else fmt_status(j["status"]),
                  progress=None if j["doc_type"] == "JC" else j["progress"],
                  category=fmt_cat(j["category"] if j["cat_set"] else None),
                  exec_dept=db.dept_en(j["exec_dept"])) for j in with_equip(jobs)]
-    tracking_columns = {"doc_no": "No.", "plan_code": "Plan Code", "exec_dept": "Department",
+    tracking_columns = {"doc_no": "No.", "exec_dept": "Department",
                         "equip": "Equipment", "description": "Description", "category": "Type",
                         "status": "Status"}
     if typ != "JC":
@@ -2368,8 +2379,8 @@ def page_wr_review():
                             need_ar=NEED_LABELS.get(w["need"], w["need"] or ""),
                             prio=fmt_prio(w["priority"]),
                             st_ar=db.WR_STATUS.get(w["status"], w["status"])) for w in wrs])
-    rename = {"doc_no": "No.", "plan_code": "Plan Code", "doc_date": "Date", "req": "Requester",
-              "src": "Source", "ex": "Executor", "need_ar": "Requested", "equip": "Equipment",
+    rename = {"doc_no": "No.", "doc_date": "Date", "req": "Requester",
+              "src": "Source", "ex": "Executor", "equip": "Equipment",
               "description": "Description", "prio": "Priority", "st_ar": "Status"}
 
     # عند طلب العودة إلى عرض الجدول , نمسح اختيار الصف قبل إنشاء الجدول مجدداً.
@@ -2752,18 +2763,23 @@ def page_sr():
     st.subheader("Service Requests (SR)")
     st.caption("Service Requests are issued from Work Request Review after the Work Request has been reviewed. "
                "Track their status and record daily work hours and consumed materials here.")
-    flt = st.segmented_control("View", ["Open", "All"], default="Open", key="sr_flt",
-                               label_visibility="collapsed") or "Open"
+    flt_col, sort_col = st.columns([2, 3], gap="medium")
+    flt = flt_col.selectbox("View", ["Open", "All"], index=0, key="sr_flt")
+    sr_sort = sort_col.selectbox(
+        "Sort by", ["Date (newest first)", "Date (oldest first)", "Request No. (A–Z)"],
+        key="sr_sort_order")
     rows = with_equip(db.query(
         "SELECT * FROM service_requests" +
         (" WHERE status!='C' OR accepted_date IS NULL" if flt == "Open" else "")
-        + " ORDER BY doc_date DESC, doc_no DESC"))
+        + (" ORDER BY doc_date ASC, doc_no ASC" if sr_sort == "Date (oldest first)"
+           else " ORDER BY doc_no ASC" if sr_sort == "Request No. (A–Z)"
+           else " ORDER BY doc_date DESC, doc_no DESC")))
     for r in rows:
         r["service_ar"] = db.SERVICE_TYPES.get(r["service_type"], r["service_type"])
         r["status_ar"] = ("Awaiting Requester Acceptance"
                           if r["status"] == "C" and not r.get("accepted_date")
                           else fmt_status(r["status"]))
-    sel, detail = record_browser(rows, {"doc_no": "No.", "plan_code": "Plan Code", "service_ar": "Service",
+    sel, detail = record_browser(rows, {"doc_no": "No.", "service_ar": "Service",
                                         "executor": "Executing Party", "status_ar": "Status",
                                         "progress": "Progress %", "doc_date": "Date",
                                         "wr_no": "Work Request", "job_no": "Work Order",
