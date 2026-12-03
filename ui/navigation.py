@@ -36,7 +36,7 @@ def render_navigation(st, role, menu, badges=None):
             columns = st.columns(6, gap="small")
             for column, (key, label, _page) in zip(columns, row_items):
                 display_label = re.sub(r"^[^\w]+", "", label).strip()
-                if badges.get(key) and key != "sr":
+                if badges.get(key) and key not in ("sr", "review", "tir"):
                     display_label = f"{display_label}  ·  {badges[key]}"
                 active = st.session_state.get(menu_key) == key
                 with column:
