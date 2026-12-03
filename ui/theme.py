@@ -291,10 +291,11 @@ div[data-testid="stForm"] {
 [data-testid="stAlert"] { border-radius:10px!important; }
 /* Unified KPI cards: match the Planning home visual identity across all pages. */
 [data-testid="stMetric"] {
-  position:relative!important; min-height:88px!important;
+  position:relative!important; box-sizing:border-box!important;
+  min-height:108px!important; height:100%!important;
   border:1px solid #D0DDC4!important; border-top:3px solid #8AB851!important;
   border-radius:12px!important; background:#FFFFFF!important;
-  padding:12px 14px!important; overflow:hidden!important;
+  padding:15px 17px!important; overflow:hidden!important;
   box-shadow:0 3px 10px rgba(36,69,43,.07)!important;
   transition:transform .16s ease,box-shadow .16s ease!important;
 }
@@ -303,16 +304,17 @@ div[data-testid="stForm"] {
 }
 [data-testid="stMetricLabel"] {
   color:#455338!important; font-size:.88rem!important;
-  font-weight:850!important; line-height:1.25!important;
+  font-weight:850!important; line-height:1.3!important;
+  margin-bottom:4px!important;
 }
 [data-testid="stMetricValue"] {
   color:#24452B!important; font-size:1.9rem!important;
-  font-weight:900!important; line-height:1.08!important;
-  margin-top:4px!important;
+  font-weight:900!important; line-height:1.12!important;
+  margin:2px 0 5px!important;
 }
 [data-testid="stMetricDelta"] {
   color:#65745B!important; font-size:.82rem!important;
-  line-height:1.3!important;
+  line-height:1.35!important; margin-top:2px!important;
 }
 /* Consistent priority selector palette in Work Request, Job Card and Work Order forms. */
 .st-key-wr_prio [data-testid="stSegmentedControl"] button:nth-child(1),
@@ -382,14 +384,19 @@ div[data-testid="stForm"] {
 }
 @media (max-width: 900px) {
   .block-container { padding:.75rem .8rem .6rem!important; }
-  [data-testid="stMetric"] { min-height:80px!important; padding:10px 11px!important; }
+  [data-testid="stMetric"] { min-height:96px!important; padding:12px 13px!important; }
   [data-testid="stMetricValue"] { font-size:1.65rem!important; }
+  .planning-kpi { min-height:96px!important; padding:12px 13px!important; gap:11px!important; }
+  .planning-kpi-icon { width:40px!important; height:40px!important; min-width:40px!important; flex-basis:40px!important; }
+  .planning-kpi-icon svg { width:20px!important; height:20px!important; min-width:20px!important; }
+  .planning-kpi-value { font-size:1.65rem!important; }
 }
 /* KPI card component styles must be global because KPI cards are used on every page. */
 .planning-kpi {
-  display:flex!important; align-items:center!important; gap:12px!important;
-  min-height:88px!important; width:100%!important; box-sizing:border-box!important;
-  padding:12px 13px!important; border-radius:12px!important; background:#FFFFFF!important;
+  display:flex!important; align-items:center!important; gap:15px!important;
+  min-height:108px!important; width:100%!important; box-sizing:border-box!important;
+  padding:15px 17px!important; margin:3px 0 5px!important;
+  border-radius:12px!important; background:#FFFFFF!important;
   border:1px solid #D0DDC4!important; border-top:3px solid #8AB851!important;
   box-shadow:0 3px 10px rgba(36,69,43,.07)!important;
   transition:transform .16s ease,box-shadow .16s ease!important;
@@ -398,17 +405,17 @@ div[data-testid="stForm"] {
 .planning-kpi.gold { border-top-color:#DEE244!important; }
 .planning-kpi.blue,.planning-kpi.olive { border-top-color:#A6CC3A!important; }
 .planning-kpi-icon {
-  width:42px!important; height:42px!important; min-width:42px!important;
-  flex:0 0 42px!important; border-radius:11px!important;
+  width:46px!important; height:46px!important; min-width:46px!important;
+  flex:0 0 46px!important; border-radius:11px!important;
   display:flex!important; align-items:center!important; justify-content:center!important;
   background:#EAF3D8!important; color:#455338!important;
 }
 .planning-kpi.gold .planning-kpi-icon { background:#F7F6D8!important; color:#6B7040!important; }
-.planning-kpi-icon svg { width:22px!important; height:22px!important; min-width:22px!important; display:block!important; }
-.planning-kpi-content { min-width:0!important; flex:1 1 auto!important; }
-.planning-kpi-label { color:#455338!important; font-size:.88rem!important; font-weight:850!important; line-height:1.25!important; }
-.planning-kpi-value { color:#24452B!important; font-size:1.9rem!important; font-weight:900!important; line-height:1.05!important; margin:4px 0!important; }
-.planning-kpi-note { color:#65745B!important; font-size:.82rem!important; line-height:1.3!important; }
+.planning-kpi-icon svg { width:23px!important; height:23px!important; min-width:23px!important; display:block!important; }
+.planning-kpi-content { min-width:0!important; flex:1 1 auto!important; display:flex!important; flex-direction:column!important; justify-content:center!important; }
+.planning-kpi-label { color:#455338!important; font-size:.88rem!important; font-weight:850!important; line-height:1.3!important; }
+.planning-kpi-value { color:#24452B!important; font-size:1.9rem!important; font-weight:900!important; line-height:1.12!important; margin:4px 0 5px!important; }
+.planning-kpi-note { color:#65745B!important; font-size:.82rem!important; line-height:1.35!important; }
 @media (max-width: 900px) {
   .planning-kpi { min-height:80px!important; padding:10px 11px!important; gap:9px!important; }
   .planning-kpi-icon { width:36px!important; height:36px!important; min-width:36px!important; flex-basis:36px!important; }
@@ -437,8 +444,9 @@ PLANNING_CSS = """
   background:#8AB851; border-radius:5px;
 }
 .planning-kpi {
-  display:flex; align-items:center; gap:12px; min-height:88px;
-  padding:12px 13px; border-radius:12px; background:#fff;
+  display:flex; align-items:center; gap:15px; min-height:108px; width:100%;
+  box-sizing:border-box; padding:15px 17px; margin:3px 0 5px;
+  border-radius:12px; background:#fff;
   border:1px solid #d0ddc4; border-top:3px solid #8AB851;
   box-shadow:0 3px 10px rgba(36,69,43,.07);
   transition:transform .16s ease,box-shadow .16s ease;
@@ -447,16 +455,16 @@ PLANNING_CSS = """
 .planning-kpi.gold { border-top-color:#DEE244; }
 .planning-kpi.blue,.planning-kpi.olive { border-top-color:#A6CC3A; }
 .planning-kpi-icon {
-  width:42px; height:42px; flex:0 0 42px; border-radius:11px;
+  width:46px; height:46px; min-width:46px; flex:0 0 46px; border-radius:11px;
   display:flex; align-items:center; justify-content:center;
   background:#EAF3D8; color:#455338;
 }
 .planning-kpi.gold .planning-kpi-icon { background:#F7F6D8; color:#6B7040; }
-.planning-kpi-icon svg { width:22px; height:22px; display:block; }
-.planning-kpi-content { min-width:0; }
-.planning-kpi-label { color:#455338; font-size:.88rem; font-weight:850; line-height:1.25; }
-.planning-kpi-value { color:#24452B; font-size:1.9rem; font-weight:900; line-height:1.05; margin:4px 0; }
-.planning-kpi-note { color:#65745B; font-size:.82rem; line-height:1.3; }
+.planning-kpi-icon svg { width:23px; height:23px; display:block; }
+.planning-kpi-content { min-width:0; flex:1 1 auto; display:flex; flex-direction:column; justify-content:center; }
+.planning-kpi-label { color:#455338; font-size:.88rem; font-weight:850; line-height:1.3; }
+.planning-kpi-value { color:#24452B; font-size:1.9rem; font-weight:900; line-height:1.12; margin:4px 0 5px; }
+.planning-kpi-note { color:#65745B; font-size:.82rem; line-height:1.35; }
 .planning-queue-header-frame {
   margin:12px 0 9px; padding:8px 13px 9px;
   background:#F7F9EF; border:1px solid #BFD29E;
