@@ -192,15 +192,13 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
 
         if selected_record is None:
             with st.container(border=True, height=560):
-                st.markdown("### Work Queue")
                 st.caption(f"Showing {len(filtered)} of {len(queue)} active records. Select a row to view its details.")
                 render_queue_table()
         else:
             table_col, detail_col = st.columns([1, 1], gap="medium")
             with table_col:
                 with st.container(border=True, height=560):
-                    st.markdown("### Work Queue")
-                    st.caption(f"{len(filtered)} records — Select another row to change the details.")
+                        st.caption(f"{len(filtered)} records — Select another row to change the details.")
                     render_queue_table()
             with detail_col:
                 with st.container(border=True, height=560):
