@@ -128,6 +128,20 @@ div[data-testid="stForm"] {
   font-weight:750!important; white-space:normal!important; line-height:1.22!important;
   box-shadow:0 2px 6px rgba(24,68,46,.045)!important;
 }
+.st-key-lerco_navigation .stButton button [data-testid="stIconMaterial"],
+.st-key-lerco_navigation .stButton button .material-symbols-rounded {
+  width:29px!important; height:29px!important; min-width:29px!important;
+  display:inline-flex!important; align-items:center!important;
+  justify-content:center!important; border-radius:50%!important;
+  background:#EAF3D8!important; color:#455338!important;
+  font-size:18px!important; line-height:1!important;
+  padding:5px!important; margin-right:8px!important;
+  vertical-align:middle!important;
+}
+.st-key-lerco_navigation .stButton button[kind="primary"] [data-testid="stIconMaterial"],
+.st-key-lerco_navigation .stButton button[kind="primary"] .material-symbols-rounded {
+  background:#DDEBBF!important; color:#24452B!important;
+}
 .st-key-lerco_navigation .stButton button[kind="primary"] {
   background:#8AB851!important; color:#24452B!important;
   border:1px solid #789f43!important; box-shadow:0 3px 8px rgba(96,125,57,.13)!important;
