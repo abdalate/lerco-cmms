@@ -2651,12 +2651,13 @@ def page_hours(embedded=False):
     ot_total = _num(edited_hours["OV.T"].sum())
     cont_total = _num(edited_hours["CONT"].sum())
     total = spv_total + tech_total + ot_total + cont_total
-    summary = st.columns(5)
-    summary[0].metric("Supervisor Hours", f"{spv_total:g} h")
-    summary[1].metric("Technician Hours", f"{tech_total:g} h")
-    summary[2].metric("Overtime Hours", f"{ot_total:g} h")
-    summary[3].metric("Contractor Hours", f"{cont_total:g} h")
-    summary[4].metric("Total Hours", f"{total:g} h")
+    render_kpi_cards(st, [
+        ("Supervisor Hours", f"{spv_total:g} h", "Supervisor hours recorded for this date", "", "people"),
+        ("Technician Hours", f"{tech_total:g} h", "Technician execution hours recorded", "", "hours"),
+        ("Overtime Hours", f"{ot_total:g} h", "Overtime hours recorded", "", "hours"),
+        ("Contractor Hours", f"{cont_total:g} h", "Contractor hours recorded", "", "people"),
+        ("Total Hours", f"{total:g} h", "Combined hours across all workforce categories", "", "hours"),
+    ])
     st.caption(f"Work Orders: {len(wo_edited)} · Job Cards: {len(jc_edited)}")
 
     if st.button("Save Daily Hours", type="primary", key=f"save_{dept}_{d}"):
@@ -3231,11 +3232,11 @@ def page_tir():
 def _pm_type_table(year, prod, dept, ptype, etype, hdr, idx):
     grid = cdb("plan_grid", year, prod, dept, ptype, etype)
     counts = {m: sum(1 for g in grid if m in g["months"]) for m in range(1, 13)}
-    k = st.columns(3)
-    k[0].metric("Equipment", len(grid))
-    k[1].metric("Items (Equipment × Month)", sum(counts.values()))
-    k[2].metric("No Work Request Issued",
-                sum(1 for g in grid for i in g["months"].values() if i["status"] == "PLANNED"))
+    render_kpi_cards(st, [
+        ("Equipment", len(grid), "Equipment included in this plan category", "", "equipment"),
+        ("Items (Equipment × Month)", sum(counts.values()), "Total scheduled equipment-month entries", "", "request"),
+        ("No Work Request Issued", sum(1 for g in grid for i in g["months"].values() if i["status"] == "PLANNED"), "Planned entries without an issued work request", "", "alert"),
+    ])
     st.caption("Number of equipment items planned per month")
     st.dataframe(pd.DataFrame([{db.MONTHS_EN[m - 1]: n for m, n in counts.items()}]),
                  hide_index=True, width="stretch")
@@ -3351,11 +3352,12 @@ def _pm_import_tab():
         st.error("No valid items to import from this file.")
         return
     n = {k: sum(1 for p in prev if p["status"] == k) for k in ("MATCH", "SIMILAR", "NEW")}
-    m = st.columns(4)
-    m[0].metric("Rows", len(prev))
-    m[1].metric("Registered Equipment", n["MATCH"])
-    m[2].metric("Tag Similar to Registered", n["SIMILAR"])
-    m[3].metric("New Equipment", n["NEW"])
+    render_kpi_cards(st, [
+        ("Rows", len(prev), "Rows validated from the uploaded plan", "", "request"),
+        ("Registered Equipment", n["MATCH"], "Rows matched to registered equipment", "", "check"),
+        ("Tag Similar to Registered", n["SIMILAR"], "Rows requiring review against similar tags", "gold", "alert"),
+        ("New Equipment", n["NEW"], "Rows identified as new equipment", "", "equipment"),
+    ])
     links = {}
     sim = [p for p in prev if p["status"] == "SIMILAR"]
     if sim:
@@ -3474,12 +3476,12 @@ def _pm_follow_tab():
                "and Planning records the reason for retaining it.")
     for p in PROD:
         its = cdb("plan_due_items", p)
-        m = st.columns(4)
-        m[0].metric(f"{db.dept_en(p)} — Work Request not submitted",
-                    sum(1 for i in its if i["state"] in ("DUE", "OVERDUE")))
-        m[1].metric("Overdue (month elapsed)", sum(1 for i in its if i["state"] == "OVERDUE"))
-        m[2].metric("Overdue (month elapsed)", sum(1 for i in its if i["unexec"]))
-        m[3].metric("Request Submitted", sum(1 for i in its if i["state"] == "SENT"))
+        render_kpi_cards(st, [
+            (f"{db.dept_en(p)} — Work Request not submitted", sum(1 for i in its if i["state"] in ("DUE", "OVERDUE")), "Due plan items without a submitted work request", "", "request"),
+            ("Overdue (month elapsed)", sum(1 for i in its if i["state"] == "OVERDUE"), "Items past their planned month and still incomplete", "", "alert"),
+            ("Overdue — Unexecuted", sum(1 for i in its if i["unexec"]), "Items still unexecuted after their planned month", "gold", "alert"),
+            ("Request Submitted", sum(1 for i in its if i["state"] == "SENT"), "Plan items with a work request submitted", "", "check"),
+        ])
     un = [dict(r, prod_s=db.dept_en(r["prod_dept"])) for r in _due_rows(
         [i for p in PROD for i in cdb("plan_due_items", p) if i["unexec"]])]
     if not un:
