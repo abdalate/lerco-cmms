@@ -416,8 +416,12 @@ def table_pick(rows, rename, key, height=None, progress=None):
     return rows[idx[0]] if idx and idx[0] < len(rows) else None
 
 
+RECORD_BROWSER_PANEL_HEIGHT = 580
+RECORD_BROWSER_TABLE_HEIGHT = 480
+
+
 def record_browser(rows, rename, key, title="Records", height=None, progress=None):
-    """Show a full-width table until a row is selected, then use a 40/60 table/details layout."""
+    """Show a full-width table, then an equal-width table/details layout with internal scrolling."""
     if not rows:
         st.info("No data available.")
         return None, None
@@ -453,24 +457,24 @@ def record_browser(rows, rename, key, title="Records", height=None, progress=Non
         if progress and progress in df.columns:
             cfg[progress] = st.column_config.ProgressColumn(min_value=0, max_value=100,
                                                             format="%d%%")
-        st.dataframe(df, hide_index=True, width="stretch", height=height or _h(len(df)),
+        st.dataframe(df, hide_index=True, width="stretch", height=RECORD_BROWSER_TABLE_HEIGHT,
                      on_select="rerun", selection_mode="single-row", key=table_key,
                      column_config=cfg)
 
     if selected is None:
-        with st.container(border=True):
+        with st.container(border=True, height=RECORD_BROWSER_PANEL_HEIGHT):
             st.markdown(f"### {title}")
             st.caption(f"{len(filtered)} records — Select a row to view its details and available actions.")
             render_table()
         return None, None
 
-    left, right = st.columns([4, 6], gap="medium")
+    left, right = st.columns([1, 1], gap="medium")
     with left:
-        with st.container(border=True):
+        with st.container(border=True, height=RECORD_BROWSER_PANEL_HEIGHT):
             st.markdown(f"### {title}")
             st.caption(f"{len(filtered)} records — Select another row to change the details.")
             render_table()
-    detail_panel = right.container(border=True)
+    detail_panel = right.container(border=True, height=RECORD_BROWSER_PANEL_HEIGHT)
     with detail_panel:
         head, close = st.columns([5, 2])
         head.markdown("### Selected Record")
@@ -2335,26 +2339,26 @@ def page_wr_review():
     def render_request_table():
         df = pd.DataFrame(filtered)
         df = _show_blank(df[[c for c in rename if c in df.columns]].rename(columns=rename))
-        st.dataframe(df, hide_index=True, width="stretch", height=_h(len(df), 500),
+        st.dataframe(df, hide_index=True, width="stretch", height=RECORD_BROWSER_TABLE_HEIGHT,
                      on_select="rerun", selection_mode="single-row", key=table_key)
 
     if selected is None:
         # العرض الأولي: الجدول بكامل عرض الصفحة.
-        with st.container(border=True):
+        with st.container(border=True, height=RECORD_BROWSER_PANEL_HEIGHT):
             st.markdown("### Work Request List")
             st.caption(f"Requests in current view: {len(filtered)} — Select a row to view details and actions.")
             render_request_table()
         return
 
     # بعد اختيار طلب: تصغير الجدول وإظهار التفاصيل بجانبه.
-    left, right = st.columns([4, 6], gap="medium")
+    left, right = st.columns([1, 1], gap="medium")
     with left:
-        with st.container(border=True):
+        with st.container(border=True, height=RECORD_BROWSER_PANEL_HEIGHT):
             st.markdown("### Work Request List")
             st.caption(f"Requests: {len(filtered)} — Select another row to change the details.")
             render_request_table()
     with right:
-        with st.container(border=True):
+        with st.container(border=True, height=RECORD_BROWSER_PANEL_HEIGHT):
             head, close = st.columns([5, 2])
             head.markdown("### Request Details & Actions")
             if close.button("↩ Hide Details", key="rev_hide_details", use_container_width=True):
