@@ -3,7 +3,7 @@
 GLOBAL_CSS = """<style>
 :root {
   --lerco-leaf:#8AB851; --lerco-lime:#A6CC3A; --lerco-yellow:#DEE244;
-  --lerco-olive:#455338; --lerco-deep:#24452B; --lerco-canvas:#E8E99A;
+  --lerco-olive:#455338; --lerco-deep:#24452B; --lerco-canvas:#D9DDAF;
   --lerco-frame:#C6DB91;
 }
 html, body, [data-testid="stAppViewContainer"], .stMarkdown, label,
