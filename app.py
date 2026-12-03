@@ -2164,7 +2164,8 @@ def page_wr_review():
         return
 
     rows = with_equip([dict(w, req=(w.get("requesting_entity") or db.dept_en(w["requesting_dept"])),
-                            src="Maintenance" if w["requesting_dept"] in MAINT else "Production",
+                            src=("External" if w["requesting_dept"] == "OTH" else
+                                 "Maintenance" if w["requesting_dept"] in MAINT else "Production"),
                             ex=ex_label(w["exec_dept"], True),
                             need_ar=NEED_LABELS.get(w["need"], w["need"] or ""),
                             prio=fmt_prio(w["priority"]),
