@@ -33,22 +33,25 @@ def render_kpi_cards(st, cards, columns=None):
     """Render cards as (label, value, explanatory_note[, tone[, icon_key]])."""
     if not cards:
         return
-    cols = st.columns(columns or len(cards), gap="medium")
-    for col, card in zip(cols, cards):
-        label, value, note = card[:3]
-        tone = card[3] if len(card) > 3 else ""
-        icon_key = card[4] if len(card) > 4 else _icon_for(label)
-        icon = _ICONS.get(icon_key, _ICONS["request"])
-        safe_label = str(label).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        safe_note = str(note).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        safe_value = str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        col.markdown(
-            f'<div class="planning-kpi {tone}">'
-            f'<div class="planning-kpi-icon"><svg viewBox="0 0 24 24" fill="none" '
-            f'stroke="currentColor" stroke-width="1.9" stroke-linecap="round" '
-            f'stroke-linejoin="round">{icon}</svg></div>'
-            f'<div class="planning-kpi-content">'
-            f'<div class="planning-kpi-value">{safe_value}</div>'
-            f'<div class="planning-kpi-label">{safe_label}</div>'
-            f'<div class="planning-kpi-note">{safe_note}</div>'
-            f'</div></div>', unsafe_allow_html=True)
+    per_row = min(columns or 4, 4)
+    for start in range(0, len(cards), per_row):
+        batch = cards[start:start + per_row]
+        cols = st.columns(len(batch), gap="medium")
+        for col, card in zip(cols, batch):
+            label, value, note = card[:3]
+            tone = card[3] if len(card) > 3 else ""
+            icon_key = card[4] if len(card) > 4 else _icon_for(label)
+            icon = _ICONS.get(icon_key, _ICONS["request"])
+            safe_label = str(label).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            safe_note = str(note).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            safe_value = str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            col.markdown(
+                f'<div class="planning-kpi {tone}">'
+                f'<div class="planning-kpi-icon"><svg viewBox="0 0 24 24" fill="none" '
+                f'stroke="currentColor" stroke-width="1.9" stroke-linecap="round" '
+                f'stroke-linejoin="round">{icon}</svg></div>'
+                f'<div class="planning-kpi-content">'
+                f'<div class="planning-kpi-value">{safe_value}</div>'
+                f'<div class="planning-kpi-label">{safe_label}</div>'
+                f'<div class="planning-kpi-note">{safe_note}</div>'
+                f'</div></div>', unsafe_allow_html=True)
