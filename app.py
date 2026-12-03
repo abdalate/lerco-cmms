@@ -3670,7 +3670,7 @@ elif ROLE == "PLN":
             ("other", "Other", page_other_wr),
             ("review", "🔎 Work Request Review", page_wr_review),
             ("sr", "🚧 Service Requests", page_sr),
-            ("track", "👁️ Work Tracking", page_tracking),
+            ("track", "🧰 Work Order", page_tracking),
             ("groups", "🧩 Work Groups", page_groups),
             ("pm", "🗓️ Maintenance Plans", page_pm_plan),
             ("tir", "🔬 Technical Inspection", page_tir),
@@ -3687,7 +3687,7 @@ elif ROLE == "INSP":
 else:
     MENU = [("home", "🏠 Work Orders & Today's Hours", page_maint_home),
             ("dash", "📈 Department Dashboard", page_department_dashboard),
-            ("track", "🧰 Work Order Tracking", page_tracking),
+            ("track", "🧰 Work Order", page_tracking),
             ("my", "📨 My Requests", page_my_requests),
             ("pm", "🗓️ Maintenance Plan", page_pm_plan),
             ("daily", "📄 Daily Report", page_daily),
