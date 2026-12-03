@@ -462,6 +462,24 @@ div[data-testid="stElementContainer"]:has(.planning-kpi) {
   .planning-kpi-value { font-size:1.65rem!important; }
 }
 [data-testid="stCaptionContainer"] { color:#65745B!important; }
+/* Shared footer used by every department page. */
+.lerco-dashboard-footer {
+  margin-top:18px; min-height:42px; border-top:1px solid #b5ce83;
+  background:transparent; border-radius:0;
+}
+.lerco-footer-meta {
+  display:flex; justify-content:space-between; align-items:center;
+  flex-wrap:wrap; gap:8px 16px; padding:14px 14px 10px;
+  color:#24452B; font-size:.76rem; font-weight:750;
+}
+.lerco-footer-credit {
+  color:#66745A; font-size:.72rem; font-weight:650;
+  letter-spacing:.015em; text-align:right;
+}
+@media (max-width: 900px) {
+  .lerco-footer-meta { justify-content:center; text-align:center; }
+  .lerco-footer-credit { text-align:center; }
+}
 </style>"""
 
 
