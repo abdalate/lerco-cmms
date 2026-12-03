@@ -159,6 +159,78 @@ div[data-testid="stForm"] {
 .st-key-lerco_navigation .stButton button:hover {
   background:#EAF3D8!important; border-color:#9CC945!important; color:#24452B!important;
 }
+/* Shared page system: consistent surfaces, controls, tables and feedback */
+[data-testid="stVerticalBlockBorderWrapper"] {
+  border-radius:14px!important; border:1px solid #C8D8B8!important;
+  background:#FFFFFF!important; box-shadow:0 3px 12px rgba(36,69,43,.055)!important;
+}
+[data-testid="stForm"] {
+  border:1px solid #C8D8B8!important; border-radius:13px!important;
+  padding:16px 18px!important; background:rgba(255,255,255,.97)!important;
+}
+.stButton button,.stDownloadButton button,[data-testid="stFormSubmitButton"] button {
+  min-height:39px; border-radius:9px!important; font-weight:750!important;
+  transition:background .15s ease,border-color .15s ease,box-shadow .15s ease;
+}
+.stButton button[kind="secondary"],.stDownloadButton button {
+  border:1px solid #B8C9A8!important; background:#FFFFFF!important;
+  color:#354A39!important;
+}
+.stButton button[kind="secondary"]:hover,.stDownloadButton button:hover {
+  border-color:#8AB851!important; background:#F1F7E8!important; color:#24452B!important;
+}
+.stButton button[kind="primary"],[data-testid="stFormSubmitButton"] button[kind="primary"] {
+  background:#8AB851!important; color:#24452B!important;
+  border:1px solid #789F43!important; font-weight:850!important;
+}
+.stButton button[kind="primary"]:hover,[data-testid="stFormSubmitButton"] button[kind="primary"]:hover {
+  background:#A6CC3A!important; color:#24452B!important;
+}
+[data-testid="stTextInput"] input,[data-testid="stTextArea"] textarea,
+[data-testid="stNumberInput"] input,[data-testid="stDateInput"] input,
+[data-testid="stSelectbox"] div[data-baseweb="select"]>div,
+[data-testid="stMultiSelect"] div[data-baseweb="select"]>div {
+  border-radius:8px!important; border:1.4px solid #B4C59F!important;
+  background:#FFFFFF!important; color:#263B31!important;
+}
+[data-testid="stTextInput"] input:focus,[data-testid="stTextArea"] textarea:focus,
+[data-testid="stNumberInput"] input:focus,[data-testid="stDateInput"] input:focus {
+  border-color:#8AB851!important; box-shadow:0 0 0 2px rgba(138,184,81,.18)!important;
+}
+[data-testid="stTextInput"] label,[data-testid="stTextArea"] label,
+[data-testid="stNumberInput"] label,[data-testid="stSelectbox"] label,
+[data-testid="stMultiSelect"] label,[data-testid="stDateInput"] label,
+[data-testid="stCheckbox"] label,[data-testid="stRadio"] label {
+  color:#354A39!important; font-weight:650!important;
+}
+[data-testid="stTabs"] [data-baseweb="tab-list"] {
+  gap:5px!important; border-bottom:1px solid #C8D8B8!important;
+}
+[data-testid="stTabs"] button[role="tab"] {
+  border-radius:9px 9px 0 0!important; color:#53664B!important;
+  font-weight:750!important; padding:9px 14px!important;
+}
+[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+  color:#24452B!important; background:#EDF5DF!important;
+  border-bottom:3px solid #8AB851!important;
+}
+[data-testid="stExpander"] {
+  border:1px solid #C8D8B8!important; border-radius:11px!important;
+  background:#FFFFFF!important; overflow:hidden!important;
+}
+[data-testid="stExpander"] summary {
+  color:#354A39!important; font-weight:750!important;
+}
+[data-testid="stDataFrame"],[data-testid="stDataEditor"] {
+  border:1px solid #C2D4AE!important; border-radius:11px!important;
+  overflow:hidden!important; background:#FFFFFF!important;
+}
+[data-testid="stAlert"] { border-radius:10px!important; }
+[data-testid="stMetric"] {
+  border:1px solid #D2DEC7!important; border-radius:11px!important;
+  background:#FFFFFF!important; padding:12px 14px!important;
+}
+[data-testid="stCaptionContainer"] { color:#65745B!important; }
 </style>"""
 
 
