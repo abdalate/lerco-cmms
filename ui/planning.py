@@ -45,8 +45,10 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
     priority_order = {"Emergency": 0, "Urgent": 1, "Shutdown": 2, "Normal": 3, "—": 4}
 
     st.markdown(
+        '<div class="planning-queue-header-frame">'
         '<div class="planning-queue-heading">▤ &nbsp; Work Queue</div>'
-        '<div class="planning-queue-note">Unified live register for active Work Requests, Work Orders, and Service Requests, including completed service requests awaiting acceptance.</div>',
+        '<div class="planning-queue-note">Unified live register for active Work Requests, Work Orders, and Service Requests, including completed service requests awaiting acceptance.</div>'
+        '</div>',
         unsafe_allow_html=True
     )
 
