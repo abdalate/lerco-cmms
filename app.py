@@ -3624,16 +3624,17 @@ def page_monthly():
     st.markdown(f"### {db.dept_en(dept)} — {rep['label']}")
     for n_ in rep["notes"]:
         st.warning(n_)
-    # internal improvement index (never a ranking between departments)
-    k = st.columns([2, 5])
-    k[0].metric("Improvement index", "—" if idx["value"] is None else f"{idx['value']:g}",
-                help="Internal indicator: compare this department with its own previous months.")
-    if idx["band"]:
-        k[0].caption(idx["band"])
+    # Internal improvement index (never a ranking between departments).
+    kpi_col, chart_col = st.columns([2, 5], gap="medium")
+    render_kpi_cards(st, [
+        ("Improvement Index", "—" if idx["value"] is None else f"{idx['value']:g}",
+         "Internal comparison against this department's previous months" +
+         (f" · {idx['band']}" if idx["band"] else ""), "", "check"),
+    ], columns=1)
     pts = [(lab, v) for lab, v in series if v is not None]
     if len(pts) > 1:
-        k[1].line_chart(pd.DataFrame({"Improvement index": [v for _, v in pts]}, index=[lab for lab, _ in pts]),
-                        height=150)
+        chart_col.line_chart(pd.DataFrame({"Improvement index": [v for _, v in pts]}, index=[lab for lab, _ in pts]),
+                             height=150)
     if idx["components"]:
         df = pd.DataFrame([{"Component": c_["label"], "Result": str(c_["raw"]),
                             "Score": c_["score"], "Weight %": c_["weight"]} for c_ in idx["components"]])
