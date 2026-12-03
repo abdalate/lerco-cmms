@@ -202,7 +202,11 @@ PLANNING_CSS = """
 .planning-kpi-note { color:#65745B; font-size:.82rem; line-height:1.3; }
 .planning-queue-heading {
   display:flex; align-items:center; gap:10px; margin:12px 0 4px;
+  padding:9px 13px; min-height:42px;
   color:#24452B; font-size:1.12rem; font-weight:850;
+  background:#F7F9EF; border:1px solid #BFD29E;
+  border-left:4px solid #8AB851; border-radius:10px;
+  box-shadow:0 2px 7px rgba(36,69,43,.05);
 }
 .planning-queue-note { color:#64745B; font-size:.88rem; margin:0 0 9px; }
 .st-key-planning_priority_filter { margin:0!important; min-width:0!important; }
