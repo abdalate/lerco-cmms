@@ -198,7 +198,7 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
             table_col, detail_col = st.columns([1, 1], gap="medium")
             with table_col:
                 with st.container(border=True, height=560):
-                        st.caption(f"{len(filtered)} records — Select another row to change the details.")
+                    st.caption(f"{len(filtered)} records — Select another row to change the details.")
                     render_queue_table()
             with detail_col:
                 with st.container(border=True, height=560):
