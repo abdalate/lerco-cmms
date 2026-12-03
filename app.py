@@ -651,7 +651,7 @@ def _link_req(sel_req, doc_no):
 
 
 @st.dialog("New Work Request (WR)", width="large")
-def dlg_wr(parent=None, from_tir=None, from_jc=None):
+def dlg_wr(parent=None, from_tir=None, from_jc=None, external=False):
     """A Work Request can be submitted by any department for equipment maintenance or assistance. Planning determines the required document(s)."""
     maint_req = ROLE in MAINT
     if parent:
@@ -677,11 +677,17 @@ def dlg_wr(parent=None, from_tir=None, from_jc=None):
                    "(crane, scaffolding, transport, contractor, etc.) as required.")
         eq = {}
         base = {}
-    with st.form(f"wr_form_{eq.get('id', 0)}_{(parent or {}).get('doc_no', '')}"
+    with st.form(f"wr_form_{eq.get('id', 0)}_{(parent or {}).get('doc_no', '')}_{'external' if external else 'standard'}"
                  f"_{(from_tir or {}).get('doc_no', '')}_{(from_jc or {}).get('doc_no', '')}", border=False):
         c1, c2, c3 = st.columns(3)
         d = c1.date_input("Issue Date", value=date.today(), disabled=True)
-        if ROLE in PROD or maint_req:
+        requesting_entity = None
+        if external:
+            req = "OTH"
+            requesting_entity = c2.text_input("Requesting Department / Entity *",
+                                               placeholder="Enter the external department or entity name")
+            c2.caption("Issued by Planning on behalf of a department outside the system.")
+        elif ROLE in PROD or maint_req:
             req = ROLE
             c2.markdown(f"**Requesting Department:** {db.dept_label(ROLE)}")
         else:
@@ -711,7 +717,8 @@ def dlg_wr(parent=None, from_tir=None, from_jc=None):
                 no = db.create_wr(d, req, ex, desc, tag, prio, contact, legacy or None,
                                   equipment_name=ename, location=eloc, actor=ROLE,
                                   parent_job=(parent or {}).get("doc_no"),
-                                  cost_center=cc, materials=mats, special_equip=spec)
+                                  cost_center=cc, materials=mats, special_equip=spec,
+                                  requesting_entity=requesting_entity)
                 if from_jc:
                     db.link_wr_to_jc(no, from_jc["doc_no"], ROLE)
                 if from_tir:
@@ -2105,6 +2112,9 @@ def page_my_requests():
 # ----------------------------------------------------------------------------
 def page_planning_home():
     """Prepare live Planning data, then delegate presentation to the UI package."""
+    if st.button("Other", key="planning_other_wr", icon=":material/add_circle_outline:",
+                 help="Issue a Work Request on behalf of a department outside the system."):
+        dlg_wr(external=True)
     view_model = build_planning_view_model(
         cdb=cdb, db=db, job_rows=job_rows,
         fmt_prio=fmt_prio, fmt_status=fmt_status
@@ -2140,7 +2150,7 @@ def page_wr_review():
         st.success("No requests in this view.")
         return
 
-    rows = with_equip([dict(w, req=db.dept_en(w["requesting_dept"]),
+    rows = with_equip([dict(w, req=(w.get("requesting_entity") or db.dept_en(w["requesting_dept"])),
                             src="Maintenance" if w["requesting_dept"] in MAINT else "Production",
                             ex=ex_label(w["exec_dept"], True),
                             need_ar=NEED_LABELS.get(w["need"], w["need"] or ""),
@@ -2206,7 +2216,7 @@ def page_wr_review():
             info = db.my_items(w["requesting_dept"], only=w["doc_no"])
             stepper(info[0]["step"] if info else db.wr_stage(w)[0])
             st.markdown("#### Request Information")
-            st.markdown(f"**Requesting Department:** {db.dept_label(w['requesting_dept'])}  \n"
+            st.markdown(f"**Requesting Department:** {w.get('requesting_entity') or db.dept_label(w['requesting_dept'])}  \n"
                         f"**Requested Executing Department:** {ex_label(w['exec_dept'])}  \n"
                         f"**Requested Item:** {NEED_LABELS.get(w['need'], w['need'] or '')}  \n"
                         f"**Priority:** {fmt_prio(w['priority'])}  \n"
@@ -3021,7 +3031,7 @@ def _tir_detail(tir):
 
 
 def page_tir():
-    st.subheader("Technical Inspection (TIR)")
+    st.subheader("Technical Inspection")
     if ROLE == "PLN":
         st.caption("Inspection Requests are issued from Work Request Review. Inspection studies each request and sends "
                    "its requirements; Planning issues the documents, then reviews the report and sends it to the requester.")
@@ -3509,7 +3519,7 @@ elif ROLE == "PLN":
             ("track", "👁️ Work Tracking", page_tracking),
             ("groups", "🧩 Work Groups", page_groups),
             ("pm", "🗓️ Maintenance Plans", page_pm_plan),
-            ("tir", "🔬 Technical Inspection (TIR)", page_tir),
+            ("tir", "🔬 Technical Inspection", page_tir),
             ("daily", "📄 Daily Report", page_planning_daily),
             ("monthly", "📅 Monthly Report", page_monthly),
             ("settings", "⚙️ Planning Settings", page_planning_settings),
