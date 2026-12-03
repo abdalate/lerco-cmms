@@ -23,7 +23,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "type": "Work Request",
             "reference": row.get("doc_no", ""),
             "description": row.get("description", ""),
-            "notes": row.get("notes") or row.get("planning_note") or row.get("remarks") or "",
+            "notes": row.get("notes") or row.get("need") or row.get("planning_note") or row.get("remarks") or "",
             "department_company": row.get("exec_dept") or row.get("requesting_dept") or "—",
             "status": db.WR_STATUS.get(row.get("status"), row.get("status", "—")),
             "priority": fmt_prio(row.get("priority")) or "—",
