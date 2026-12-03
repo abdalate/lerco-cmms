@@ -2297,15 +2297,16 @@ def page_wr_review():
     cnt = {k: db.query("SELECT COUNT(*) n FROM work_requests WHERE status IN (%s)" %
                        ",".join("?" * len(v[1])), v[1])[0]["n"] for k, v in REVIEW_VIEWS.items()}
 
-    # مؤشرات سريعة تساعد المخطط على معرفة حجم العمل قبل فتح القائمة.
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Pending Review", db.query(
-        "SELECT COUNT(*) n FROM work_requests WHERE status='NEW'")[0]["n"])
-    m2.metric("Under Review", db.query(
-        "SELECT COUNT(*) n FROM work_requests WHERE status='STUDY'")[0]["n"])
-    m3.metric("Converted / Follow-up", cnt["follow"])
-    m4.metric("Total Requests", db.query(
-        "SELECT COUNT(*) n FROM work_requests")[0]["n"])
+    # Quick workload indicators before opening the request register.
+    pending_review = db.query("SELECT COUNT(*) n FROM work_requests WHERE status='NEW'")[0]["n"]
+    under_review = db.query("SELECT COUNT(*) n FROM work_requests WHERE status='STUDY'")[0]["n"]
+    total_requests = db.query("SELECT COUNT(*) n FROM work_requests")[0]["n"]
+    render_kpi_cards(st, [
+        ("Pending Review", pending_review, "New work requests awaiting Planning review", "", "clock"),
+        ("Under Review", under_review, "Work requests currently being assessed", "gold", "clock"),
+        ("Converted / Follow-up", cnt["follow"], "Requests converted to execution documents or follow-up", "", "work"),
+        ("Total Requests", total_requests, "All work requests recorded in the system", "", "request"),
+    ])
 
     view = st.segmented_control("Request Status", list(REVIEW_VIEWS), default="pending", key="rev_view",
                                 format_func=lambda k: f"{REVIEW_VIEWS[k][0]} ({cnt[k]})") or "pending"
