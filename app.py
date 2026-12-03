@@ -787,7 +787,7 @@ def dlg_wo(wr=None):
         est = c2.number_input("Estimated Duration (hours)", min_value=0.0, step=1.0)
         cc = c3.text_input("Cost Center", value=wr.get("cost_center") or "")
         req = wr.get("requesting_dept")
-        st.markdown(f"**Requesting Department:** {db.dept_label(req)}")
+        st.markdown(f"**Requesting Department / Entity:** {wr.get('requesting_entity') or db.dept_label(req)}")
         ex = seg("Executing Party", MAINT, "wo_ex", db.dept_label, default=wr.get("exec_dept"))
         cat = seg("Maintenance Category (set by Planning)", list(db.CATEGORY), "wo_cat", fmt_cat,
                   default="PM" if "Scheduled" in (wr.get("need") or "") else "CM")
@@ -852,7 +852,7 @@ def dlg_sr(wr=None, job_no=None):
                                index=(jobs.index(job_no) + 1) if job_no in jobs else 0,
                                format_func=lambda x: "—" if not x else x)
         req = wr.get("requesting_dept")
-        st.markdown(f"**Requesting Department:** {db.dept_label(req)}")
+        st.markdown(f"**Requesting Department / Entity:** {wr.get('requesting_entity') or db.dept_label(req)}")
         stype = seg("Service Type", list(db.SERVICE_TYPES), "sr_type", lambda x: db.SERVICE_TYPES[x],
                     default="OTHER" if pinfo and "OTH" in pinfo["depts"] else None)
         tag, ename, eloc = equip_inputs({"tag_no": wr.get("tag_no"),
