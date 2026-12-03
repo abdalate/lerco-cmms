@@ -1423,12 +1423,13 @@ def page_department_dashboard():
     ])
     if int(mp.get("technicians", 0) or 0) < int(mp.get("approved", 0) or 0):
         st.warning(f'Technician attendance is below approved strength by {int(mp.get("approved",0))-int(mp.get("technicians",0))} technician(s).')
-    hours_cards = st.columns(5)
-    hours_cards[0].metric("Supervisor Hours", f'{labor["spv"]:g} h')
-    hours_cards[1].metric("Technician Hours", f'{labor["tech"]:g} h')
-    hours_cards[2].metric("Overtime Hours", f'{labor["ot"]:g} h')
-    hours_cards[3].metric("Contractor Hours", f'{labor["cont"]:g} h')
-    hours_cards[4].metric("Total Hours Today", f'{sum(float(labor[k] or 0) for k in ("spv","tech","ot","cont")):g} h')
+    render_kpi_cards(st, [
+        ("Supervisor Hours", f'{labor["spv"]:g} h', "Supervisor hours recorded today", "", "people"),
+        ("Technician Hours", f'{labor["tech"]:g} h', "Technician execution hours recorded today", "", "hours"),
+        ("Overtime Hours", f'{labor["ot"]:g} h', "Overtime hours recorded today", "", "hours"),
+        ("Contractor Hours", f'{labor["cont"]:g} h', "Contractor hours recorded today", "", "people"),
+        ("Total Hours Today", f'{sum(float(labor[k] or 0) for k in ("spv","tech","ot","cont")):g} h', "Combined hours across workforce categories today", "", "hours"),
+    ])
 
     st.subheader("Open Work Orders & Job Cards")
     open_rows = db.query(
@@ -2818,16 +2819,11 @@ def page_daily():
 
     capacity = db.get_daily_labor_capacity(d, dept)
     st.subheader("Available Daily Work Hours")
-    cap = st.columns(3)
-    cap[0].metric("Technicians Available",
-                  f"{capacity['capacity']:g} h",
-                  f"{capacity['technicians']} × {capacity['shift_hours']:g} h")
-    cap[1].metric("Contractors Available",
-                  f"{capacity['contractor_capacity']:g} h",
-                  f"{capacity['contractors']} × {capacity['shift_hours']:g} h")
-    cap[2].metric("Supervisors — Administrative",
-                  f"{capacity['supervisor_capacity']:g} h",
-                  f"{capacity['supervisors']} × {capacity['shift_hours']:g} h")
+    render_kpi_cards(st, [
+        ("Technicians Available", f"{capacity['capacity']:g} h", f"{capacity['technicians']} technicians × {capacity['shift_hours']:g} h", "", "people"),
+        ("Contractors Available", f"{capacity['contractor_capacity']:g} h", f"{capacity['contractors']} contractors × {capacity['shift_hours']:g} h", "", "people"),
+        ("Supervisors — Administrative", f"{capacity['supervisor_capacity']:g} h", f"{capacity['supervisors']} supervisors × {capacity['shift_hours']:g} h", "", "people"),
+    ])
     st.caption("Supervisor hours are administrative capacity and are not included in technician execution capacity.")
 
     rows = db.daily_report(dept, d)
@@ -2846,12 +2842,13 @@ def page_daily():
     cont_total = sum((r["cont"] or 0) for r in rows)
     total = spv_total + tech_total + ot_total + cont_total
     st.subheader("Consumed Man-Hours Breakdown")
-    summary = st.columns(5)
-    summary[0].metric("Supervisor Hours", f"{spv_total:g} h")
-    summary[1].metric("Technician Hours", f"{tech_total:g} h")
-    summary[2].metric("Overtime Hours", f"{ot_total:g} h")
-    summary[3].metric("Contractor Hours", f"{cont_total:g} h")
-    summary[4].metric("Total Hours", f"{total:g} h")
+    render_kpi_cards(st, [
+        ("Supervisor Hours", f"{spv_total:g} h", "Supervisor hours in this daily report", "", "people"),
+        ("Technician Hours", f"{tech_total:g} h", "Technician execution hours in this daily report", "", "hours"),
+        ("Overtime Hours", f"{ot_total:g} h", "Overtime hours in this daily report", "", "hours"),
+        ("Contractor Hours", f"{cont_total:g} h", "Contractor hours in this daily report", "", "people"),
+        ("Total Hours", f"{total:g} h", "Combined man-hours for the selected date", "", "hours"),
+    ])
     xlsx = report.build_daily_xlsx(dept, d, rows, mp)
     st.download_button("Download Report (Excel)", xlsx,
                        file_name=f"Daily_Report_{db.dept_en(dept)}_{d.isoformat()}.xlsx",
