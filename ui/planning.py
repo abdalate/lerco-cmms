@@ -104,8 +104,21 @@ def render_planning_home(*, st, pd, view_model):
             return value if len(value) <= limit else value[:limit - 1].rstrip() + "…"
 
         table_rows = []
+        for idx, row in enumerate(filtered, 1):
+            full_description = str(row.get("description") or "")
+            full_notes = str(row.get("notes") or "")
+            table_rows.append({
+                "#": idx,
+                "Type": row["type"],
+                "Request / Order No.": row["reference"],
+                "Description": _short_text(full_description, 72),
+                "Department / Company": row["department_company"],
+                "Status": row["status"],
+                "Priority": row["priority"],
+                "Date": row["date"],
+                "Notes": _short_text(full_notes, 48),
+            })
         df = pd.DataFrame(table_rows)
-        tooltips = pd.DataFrame(tooltip_rows)
 
         def _row_priority_style(row):
             priority = str(row.get("Priority", ""))
