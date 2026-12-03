@@ -6,8 +6,8 @@ NAV_ICONS = {
     "home": "house", "my": "inbox", "dash": "dashboard",
     "pm": "calendar_month", "monthly": "calendar_view_month",
     "review": "fact_check", "sr": "handyman", "track": "monitoring",
-    "groups": "groups", "tir": "biotech", "daily": "today",
-    "settings": "settings",
+    "groups": "groups", "tir": "biotech", "other": "add_circle_outline",
+    "daily": "today", "settings": "settings",
 }
 
 def render_navigation(st, role, menu, badges=None):
