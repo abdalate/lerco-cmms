@@ -129,7 +129,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_equipment_name_loc
 
 CREATE TABLE IF NOT EXISTS work_requests(
     doc_no TEXT PRIMARY KEY, doc_date TEXT NOT NULL,
-    requesting_dept TEXT NOT NULL, exec_dept TEXT NOT NULL,
+    requesting_dept TEXT NOT NULL, requesting_entity TEXT, exec_dept TEXT NOT NULL,
     tag_no TEXT, equipment_name TEXT, location TEXT,
     description TEXT NOT NULL, priority TEXT DEFAULT 'Normal',
     contact TEXT, status TEXT NOT NULL DEFAULT 'NEW', linked_wo TEXT, linked_sr TEXT,
@@ -440,7 +440,7 @@ def _migrate(conn):
                          ("work_requests", ["equipment_name", "location", "submitted_at",
                                             "reviewed_at", "reject_reason", "group_no", "linked_sr",
                                         "parent_job", "need", "plan_ref", "plan_code", "src_tir", "src_jc",
-                                        "cost_center", "materials", "special_equip"]),
+                                        "cost_center", "materials", "special_equip", "requesting_entity"]),
                          ("service_requests", ["equipment_name", "location", "wr_no", "plan_code",
                               "executor", "accepted_date", "accepted_by"])):
         have = _cols(conn, table)
@@ -581,6 +581,8 @@ def dept_codes(kind=None):
 
 
 def dept_label(code):
+    if code == "OTH":
+        return "Other"
     for c, en, ar, _ in DEPARTMENTS:
         if c == code:
             return en
@@ -597,6 +599,8 @@ def plan_dept_label(code):
 
 
 def dept_en(code):
+    if code == "OTH":
+        return "Other"
     for c, en, _, _ in DEPARTMENTS:
         if c == code:
             return en
@@ -701,13 +705,18 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
               priority="Normal", contact=None, legacy_no=None,
               equipment_name=None, location=None, actor=None, parent_job=None,
               need=None, plan_ref=None, plan_code=None, cost_center=None, materials=None,
-              special_equip=None):
+              special_equip=None, requesting_entity=None):
     """طلب عمل من أي قسم في الشركة. الجهة المنفذة اختيارية (فارغة = غير محددة)،
     و need = المطلوب (نص يصف ما هو مطلوب).
     طلب الخدمة (SR) نفسه يصدره التخطيط وحده لأن الخدمات تأتي من خارج الشركة."""
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
     maint = dept_codes("MAINTENANCE")
     exec_dept = exec_dept or ""
+    requesting_entity = _clean(requesting_entity) or None
+    if requesting_dept == "OTH" and not requesting_entity:
+        raise ValueError("Requesting department / entity is required for Other requests")
+    if requesting_dept != "OTH":
+        requesting_entity = None
     if exec_dept:
         if exec_dept not in maint:
             raise ValueError("Executing department must be M, E, or I")
@@ -739,10 +748,10 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
     with tx() as conn:
         no = _next_number(conn, "WR", requesting_dept, _as_date(doc_date))
         conn.execute(
-            "INSERT INTO work_requests(doc_no,doc_date,requesting_dept,exec_dept,"
+            "INSERT INTO work_requests(doc_no,doc_date,requesting_dept,requesting_entity,exec_dept,"
             "tag_no,equipment_name,location,description,priority,contact,legacy_no,"
-            "parent_job,group_no,need,plan_ref,plan_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (no, _iso(doc_date), requesting_dept, exec_dept, tag_no or None,
+            "parent_job,group_no,need,plan_ref,plan_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (no, _iso(doc_date), requesting_dept, requesting_entity, exec_dept, tag_no or None,
              equipment_name, location, description.strip(), priority, contact, legacy_no,
              parent_job or None, group_no, need or None, plan_ref or None,
              plan_code or None))
