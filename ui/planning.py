@@ -111,12 +111,12 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
         def _row_priority_style(row):
             priority = str(row.get("Priority", "")).strip()
             row_styles = {
-                "Emergency": ("background-color:#FDEBED;color:#542126;",
-                              "background-color:#DC3545;color:#FFFFFF;"),
-                "Urgent": ("background-color:#FFF9DF;color:#594600;",
-                           "background-color:#FFD54F;color:#493800;"),
-                "Shutdown": ("background-color:#FDF0E5;color:#65401F;",
-                             "background-color:#F4B183;color:#56300B;"),
+                "Emergency": ("background-color:#FFE3E3;color:#542126;",
+                              "background-color:#FF4C4C;color:#FFFFFF;"),
+                "Urgent": ("background-color:#FFFFD6;color:#594600;",
+                           "background-color:#FFFF4C;color:#493800;"),
+                "Shutdown": ("background-color:#FFF0D9;color:#65401F;",
+                             "background-color:#FDBA55;color:#56300B;"),
             }
             if priority not in row_styles:
                 return [""] * len(row)
