@@ -2112,14 +2112,20 @@ def page_my_requests():
 # ----------------------------------------------------------------------------
 def page_planning_home():
     """Prepare live Planning data, then delegate presentation to the UI package."""
-    if st.button("Other", key="planning_other_wr", icon=":material/add_circle_outline:",
-                 help="Issue a Work Request on behalf of a department outside the system."):
-        dlg_wr(external=True)
     view_model = build_planning_view_model(
         cdb=cdb, db=db, job_rows=job_rows,
         fmt_prio=fmt_prio, fmt_status=fmt_status
     )
     render_planning_home(st=st, pd=pd, view_model=view_model)
+def page_other_wr():
+    """Planning issues a standard Work Request on behalf of an external requester."""
+    st.subheader("Other — External Work Request")
+    st.caption("Use this page to register a maintenance request received from a department or entity outside the system. "
+               "The request follows the standard Work Request review and conversion workflow.")
+    if st.button("Issue Work Request", type="primary", key="issue_external_wr"):
+        dlg_wr(external=True)
+
+
 REVIEW_VIEWS = {"pending": ("Pending Review", ("NEW", "STUDY")),
                 "follow": ("Converted — Follow-up", ("CONVERTED", "SERVICE")),
                 "all": ("All", ("NEW", "STUDY", "CONVERTED", "SERVICE", "REJECTED"))}
@@ -3514,6 +3520,7 @@ if ROLE in PROD:
             ("monthly", "📅 Monthly Report", page_monthly)]
 elif ROLE == "PLN":
     MENU = [("home", "🏠 Home", page_planning_home),
+            ("other", "Other", page_other_wr),
             ("review", "🔎 Work Request Review", page_wr_review),
             ("sr", "🚧 Service Requests", page_sr),
             ("track", "👁️ Work Tracking", page_tracking),
