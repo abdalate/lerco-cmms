@@ -323,17 +323,17 @@ div[data-testid="stForm"] {
 .st-key-wr_prio [data-testid="stSegmentedControl"] button:nth-child(2),
 .st-key-jc_prio [data-testid="stSegmentedControl"] button:nth-child(2),
 .st-key-wo_prio [data-testid="stSegmentedControl"] button:nth-child(2) {
-  background:#FFF3B8!important; border-color:#E5C94F!important; color:#594600!important;
+  background:#FFFF4C!important; border-color:#D6D63D!important; color:#594600!important;
 }
 .st-key-wr_prio [data-testid="stSegmentedControl"] button:nth-child(3),
 .st-key-jc_prio [data-testid="stSegmentedControl"] button:nth-child(3),
 .st-key-wo_prio [data-testid="stSegmentedControl"] button:nth-child(3) {
-  background:#F4B183!important; border-color:#D98A45!important; color:#56300B!important;
+  background:#FDBA55!important; border-color:#D28E2E!important; color:#56300B!important;
 }
 .st-key-wr_prio [data-testid="stSegmentedControl"] button:nth-child(4),
 .st-key-jc_prio [data-testid="stSegmentedControl"] button:nth-child(4),
 .st-key-wo_prio [data-testid="stSegmentedControl"] button:nth-child(4) {
-  background:#DC3545!important; border-color:#B52A37!important; color:#FFFFFF!important;
+  background:#FF4C4C!important; border-color:#D93636!important; color:#FFFFFF!important;
 }
 .st-key-wr_prio [data-testid="stSegmentedControl"] button[aria-pressed="true"],
 .st-key-jc_prio [data-testid="stSegmentedControl"] button[aria-pressed="true"],
@@ -479,9 +479,9 @@ PLANNING_CSS = """
   font-weight:800!important; border:1px solid #cbd8c2!important;
   background:#fff!important; color:#455338!important;
 }
-.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(2)::before { content:"● "; color:#DC3545; }
-.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(3)::before { content:"● "; color:#FFD54F; }
-.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(4)::before { content:"● "; color:#F4B183; }
+.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(2)::before { content:"● "; color:#FF4C4C; }
+.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(3)::before { content:"● "; color:#FFFF4C; }
+.st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(4)::before { content:"● "; color:#FDBA55; }
 .st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:nth-child(5)::before { content:"● "; color:#FFFFFF; text-shadow:0 0 1px #64745B; }
 .st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:focus,
 .st-key-planning_priority_filter [data-testid="stSegmentedControl"] button:focus-visible {
