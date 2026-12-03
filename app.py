@@ -1735,15 +1735,17 @@ def page_production_home():
 
     st.header(f"{db.dept_en(dept)} — Home")
     st.caption(f"Key operational indicators · {today_iso}")
-    k = st.columns(5)
-    k[0].metric("Total Work Requests", sum(counts.values()))
-    k[1].metric("New Requests", counts.get("NEW", 0))
-    k[2].metric("Under Review", counts.get("STUDY", 0))
-    k[3].metric("Open Work Orders", int(wo or 0))
-    k[4].metric("Open Service Requests", int(sr or 0))
-    jc_cards = st.columns(2)
-    jc_cards[0].metric("Job Cards Issued Today", jc_issued_today)
-    jc_cards[1].metric("Job Cards Completed Today", jc_completed_today)
+    render_kpi_cards(st, [
+        ("Total Work Requests", sum(counts.values()), "All requests submitted by this department", "", "request"),
+        ("New Requests", counts.get("NEW", 0), "Requests awaiting Planning review", "", "clock"),
+        ("Under Review", counts.get("STUDY", 0), "Requests currently under assessment", "gold", "clock"),
+        ("Open Work Orders", int(wo or 0), "Work orders not yet completed", "", "work"),
+        ("Open Service Requests", int(sr or 0), "Service requests not yet completed", "", "request"),
+    ])
+    render_kpi_cards(st, [
+        ("Job Cards Issued Today", jc_issued_today, "Job cards issued today", "", "request"),
+        ("Job Cards Completed Today", jc_completed_today, "Job cards completed today", "", "check"),
+    ])
     st.divider()
     page_my_requests()
 
@@ -1757,12 +1759,13 @@ def page_inspection_home():
     counts = {k: sum(1 for r in rows if r["status"] == k) for k in ("P", "O", "C")}
     st.header("Technical Inspection — Home")
     st.caption(f"Key operational indicators · {today}")
-    k = st.columns(5)
-    k[0].metric("Total Inspection Requests", len(rows))
-    k[1].metric("Awaiting Inspection", counts["P"])
-    k[2].metric("Inspection in Progress", counts["O"])
-    k[3].metric("Reports Issued", counts["C"])
-    k[4].metric("Overdue Requests", len(overdue))
+    render_kpi_cards(st, [
+        ("Total Inspection Requests", len(rows), "All technical inspection requests", "", "request"),
+        ("Awaiting Inspection", counts["P"], "Requests waiting for Inspection action", "", "clock"),
+        ("Inspection in Progress", counts["O"], "Requests currently being inspected", "blue", "work"),
+        ("Reports Issued", counts["C"], "Requests with reports issued", "", "check"),
+        ("Overdue Requests", len(overdue), "Open requests past their required date", "", "alert"),
+    ])
     st.divider()
     page_tir()
 
@@ -1790,12 +1793,13 @@ def page_inspection_dashboard():
 
     st.header("Technical Inspection — Dashboard")
     st.caption("Read-only overview of inspection workload, request stages and preparation requirements.")
-    k = st.columns(5)
-    k[0].metric("Total Requests", len(rows))
-    k[1].metric("Open Requests", len(open_rows))
-    k[2].metric("Overdue Requests", len(overdue))
-    k[3].metric("Requirements", req_total)
-    k[4].metric("Requirements Awaiting Planning Document", req_waiting)
+    render_kpi_cards(st, [
+        ("Total Requests", len(rows), "All inspection requests recorded", "", "request"),
+        ("Open Requests", len(open_rows), "Requests not yet closed", "", "clock"),
+        ("Overdue Requests", len(overdue), "Open requests past their required date", "", "alert"),
+        ("Requirements", req_total, "Preparation requirements recorded in requests", "", "equipment"),
+        ("Requirements Awaiting Planning Document", req_waiting, "Requirements without a linked planning document", "", "clock"),
+    ])
 
     left, right = st.columns(2)
     with left:
@@ -1837,11 +1841,12 @@ def page_inspection_daily():
     submitted = [r for r in rows if (r.get("submitted_at") or "")[:10] == day]
     sent = [r for r in rows if (r.get("sent_at") or "")[:10] == day]
 
-    k = st.columns(4)
-    k[0].metric("Requests Issued", len(issued))
-    k[1].metric("Requests Studied", len(studied))
-    k[2].metric("Reports Submitted", len(submitted))
-    k[3].metric("Reports Sent to Requester", len(sent))
+    render_kpi_cards(st, [
+        ("Requests Issued", len(issued), "Inspection requests issued on the selected date", "", "request"),
+        ("Requests Studied", len(studied), "Requests studied on the selected date", "", "clock"),
+        ("Reports Submitted", len(submitted), "Inspection reports submitted on the selected date", "", "check"),
+        ("Reports Sent to Requester", len(sent), "Reports transmitted to requesting departments", "", "request"),
+    ])
 
     activity = {}
     for event, subset in (("Request Issued", issued), ("Request Studied", studied),
@@ -1920,19 +1925,19 @@ def page_production_dashboard():
     st.header(f"{dept_name} — Department Dashboard")
     st.caption(f"Read-only operational overview for {dept_name}. Data is restricted to this requesting department.")
     _render_annual_plan_dashboard(prod_dept=dept)
-    k = st.columns(5)
-    k[0].metric("Work Requests", wr_total)
-    k[1].metric("New / Under Review", new_count + study_count)
-    k[2].metric("Open Work Orders", wo_open)
-    k[3].metric("Open Service Requests", sr_open)
     all_groups_for_dept = cdb("list_groups", True)
     dept_groups_for_kpi = [
         g for g in all_groups_for_dept
         if g.get("requesting_dept") == dept
         or any(w.get("requesting_dept") == dept for w in g.get("wrs", []))
     ]
-    k[4].metric("Active Work Groups",
-                sum(1 for g in dept_groups_for_kpi if g.get("status") != "C"))
+    render_kpi_cards(st, [
+        ("Work Requests", wr_total, "Requests submitted by this department", "", "request"),
+        ("New / Under Review", new_count + study_count, "Requests awaiting or undergoing review", "", "clock"),
+        ("Open Work Orders", wo_open, "Work orders not yet completed", "", "work"),
+        ("Open Service Requests", sr_open, "Service requests awaiting completion", "", "request"),
+        ("Active Work Groups", sum(1 for g in dept_groups_for_kpi if g.get("status") != "C"), "Work groups linked to this department and still active", "", "people"),
+    ])
 
     st.divider()
     left, right = st.columns(2)
@@ -2474,18 +2479,18 @@ def page_maint_home():
     if not today_capacity["has_manpower"]:
         st.warning("Daily manpower has not been entered. Save technician attendance before recording regular TECH hours.")
     else:
-        cap = st.columns(4)
-        cap[0].metric("Available Technician Hours", f'{today_capacity["capacity"]:g} h')
-        cap[1].metric("Consumed Technician Hours", f'{today_capacity["used"]:g} h')
-        cap[2].metric("Remaining Technician Hours", f'{today_capacity["remaining"]:g} h')
-        cap[3].metric("Hours Utilization",
-                      f'{(today_capacity["used"] / today_capacity["capacity"] * 100):.1f}%'
-                      if today_capacity["capacity"] else "0.0%")
-    summary = st.columns(4)
-    summary[0].metric("Open Work Orders", all_open)
-    summary[1].metric("Awaiting Inspection / Stock Check", len(g["new"]))
-    summary[2].metric("Ready / In Progress", len(g["ready"]) + len(g["in_progress"]))
-    summary[3].metric("Awaiting Requester Acceptance", len(g["awaiting"]))
+        render_kpi_cards(st, [
+            ("Available Technician Hours", f'{today_capacity["capacity"]:g} h', "Daily capacity: technicians present × standard hours", "", "hours"),
+            ("Consumed Technician Hours", f'{today_capacity["used"]:g} h', "Regular technician hours already recorded", "", "hours"),
+            ("Remaining Technician Hours", f'{today_capacity["remaining"]:g} h', "Available capacity not yet used", "", "hours"),
+            ("Hours Utilization", f'{(today_capacity["used"] / today_capacity["capacity"] * 100):.1f}%' if today_capacity["capacity"] else "0.0%", "Consumed hours as a share of available capacity", "", "hours"),
+        ])
+    render_kpi_cards(st, [
+        ("Open Work Orders", all_open, "Work orders currently in the maintenance workflow", "", "work"),
+        ("Awaiting Inspection / Stock Check", len(g["new"]), "New orders awaiting inspection or material check", "", "clock"),
+        ("Ready / In Progress", len(g["ready"]) + len(g["in_progress"]), "Orders ready for or undergoing execution", "blue", "work"),
+        ("Awaiting Requester Acceptance", len(g["awaiting"]), "Completed work awaiting requester acceptance", "", "check"),
+    ])
     t1, t2 = st.tabs(["📋 Work Orders", "⏱️ Daily Hours Entry"])
     with t1:
         names = {"all": "All", "new": "New (Awaiting Inspection)", "ready": "Ready for Execution",
@@ -2576,11 +2581,12 @@ def page_hours(embedded=False):
 
     capacity = db.get_daily_labor_capacity(d, dept)
     if capacity["has_manpower"]:
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Technicians Present", capacity["technicians"])
-        m2.metric("Regular Hours Capacity", f'{capacity["capacity"]:g} h')
-        m3.metric("Regular TECH Hours Used", f'{capacity["used"]:g} h')
-        m4.metric("Remaining Capacity", f'{capacity["remaining"]:g} h')
+        render_kpi_cards(st, [
+            ("Technicians Present", capacity["technicians"], "Technicians recorded present for this date", "", "people"),
+            ("Regular Hours Capacity", f'{capacity["capacity"]:g} h', "Present technicians × standard daily hours", "", "hours"),
+            ("Regular TECH Hours Used", f'{capacity["used"]:g} h', "Regular technician hours recorded", "", "hours"),
+            ("Remaining Capacity", f'{capacity["remaining"]:g} h', "Available regular hours remaining", "", "hours"),
+        ])
         if capacity["technicians"] < approved_technicians:
             shortage = approved_technicians - capacity["technicians"]
             st.warning(
@@ -3094,13 +3100,14 @@ def page_planning_daily():
             return
     wr_all = [x for w in works for x in (w["wrs"] if w["kind"] == "WG" else [w])]
     docs = [c for w in wr_all for c in w["children"]]
-    m = st.columns(6)
-    m[0].metric("Work Groups", sum(1 for w in works if w["kind"] == "WG"))
-    m[1].metric("Work Requests", len(wr_all))
-    m[2].metric("Work Orders", sum(1 for c in docs if c["kind"] == "WO"))
-    m[3].metric("Service Requests", sum(1 for c in docs if c["kind"] == "SR"))
-    m[4].metric("Inspection Requests", sum(1 for c in docs if c["kind"] == "TIR"))
-    m[5].metric("Today's Hours", f"{sum(c['mh_today'] for c in docs):g}")
+    render_kpi_cards(st, [
+        ("Work Groups", sum(1 for w in works if w["kind"] == "WG"), "Top-level work groups in the filtered view", "", "people"),
+        ("Work Requests", len(wr_all), "Requests included in the filtered work groups", "", "request"),
+        ("Work Orders", sum(1 for c in docs if c["kind"] == "WO"), "Work orders linked to the displayed requests", "", "work"),
+        ("Service Requests", sum(1 for c in docs if c["kind"] == "SR"), "Service requests linked to the displayed requests", "", "request"),
+        ("Inspection Requests", sum(1 for c in docs if c["kind"] == "TIR"), "Inspection requests linked to the displayed requests", "", "equipment"),
+        ("Today's Hours", f"{sum(c['mh_today'] for c in docs):g}", "Man-hours recorded today for displayed documents", "", "hours"),
+    ])
     flat = hier_rows(works)
     st.dataframe(pd.DataFrame(flat), hide_index=True, width="stretch",
                  height=_h(len(flat), 520),
