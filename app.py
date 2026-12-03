@@ -300,6 +300,47 @@ if _signout_clicked:
 def fmt_status(c): return db.STATUS.get(c, c)
 def fmt_cat(c): return db.CATEGORY.get(c, c) if c else "Unclassified"
 def fmt_prio(c): return db.PRIORITY.get(c, c)
+
+
+def style_priority_df(df):
+    """Apply the approved priority palette to tables containing a Priority column."""
+    if "Priority" not in df.columns:
+        return df
+    palette = {
+        "Emergency": ("#FF4C4C", "#FFFFFF"),
+        "Urgent": ("#FFFF4C", "#493800"),
+        "Shutdown": ("#FDBA55", "#56300B"),
+        "Normal": ("#FFFFFF", "#354A39"),
+    }
+
+    def _priority_column(column):
+        if column.name != "Priority":
+            return [""] * len(column)
+        return [
+            (f"background-color:{palette[str(value)][0]};color:{palette[str(value)][1]};"
+             "font-weight:800;text-align:center;border:1px solid #D7E2CF;")
+            if str(value) in palette else ""
+            for value in column
+        ]
+
+    return df.style.apply(_priority_column, axis=0)
+
+
+def priority_badge(value):
+    """Return a compact label using the approved priority palette."""
+    priority = str(fmt_prio(value) or "—")
+    palette = {
+        "Emergency": ("#FF4C4C", "#FFFFFF"),
+        "Urgent": ("#FFFF4C", "#493800"),
+        "Shutdown": ("#FDBA55", "#56300B"),
+        "Normal": ("#FFFFFF", "#354A39"),
+    }
+    if priority not in palette:
+        return priority
+    background, foreground = palette[priority]
+    return (f'<span style="display:inline-block;padding:3px 10px;border-radius:7px;'
+            f'background:{background};color:{foreground};font-weight:800;'
+            f'border:1px solid #D7E2CF;">{priority}</span>')
 NEED_LABELS = {"": "", "WO": "Work Order (Maintenance)", "SR": "Service Request",
            "BOTH": "Work Order + Service Request"}
 
@@ -392,7 +433,7 @@ def show_df(rows, rename=None, height=None):
     if rename:
         df = df[[c for c in rename if c in df.columns]].rename(columns=rename)
     df = _show_blank(df)
-    st.dataframe(df, hide_index=True, width="stretch", height=height or _h(len(df)))
+    st.dataframe(style_priority_df(df), hide_index=True, width="stretch", height=height or _h(len(df)))
 
 
 def table_pick(rows, rename, key, height=None, progress=None):
@@ -410,7 +451,7 @@ def table_pick(rows, rename, key, height=None, progress=None):
     if progress and progress in df.columns:
         cfg[progress] = st.column_config.ProgressColumn(min_value=0, max_value=100,
                                                         format="%d%%")
-    ev = st.dataframe(df, hide_index=True, width="stretch", height=height or _h(len(df)),
+    ev = st.dataframe(style_priority_df(df), hide_index=True, width="stretch", height=height or _h(len(df)),
                       on_select="rerun", selection_mode="single-row", key=key,
                       column_config=cfg)
     idx = ev.selection.rows
@@ -458,7 +499,7 @@ def record_browser(rows, rename, key, title="Records", height=None, progress=Non
         if progress and progress in df.columns:
             cfg[progress] = st.column_config.ProgressColumn(min_value=0, max_value=100,
                                                             format="%d%%")
-        st.dataframe(df, hide_index=True, width="stretch", height=RECORD_BROWSER_TABLE_HEIGHT,
+        st.dataframe(style_priority_df(df), hide_index=True, width="stretch", height=RECORD_BROWSER_TABLE_HEIGHT,
                      on_select="rerun", selection_mode="single-row", key=table_key,
                      column_config=cfg)
 
@@ -1880,7 +1921,7 @@ def page_inspection_daily():
             "Required By": r.get("due_date") or "—", "Stage": r.get("stage_ar") or "—"
         } for r in open_rows]
         df_open = pd.DataFrame(backlog)
-        st.dataframe(df_open, hide_index=True, width="stretch")
+        st.dataframe(style_priority_df(df_open), hide_index=True, width="stretch")
         st.download_button("Download Open Requests (CSV)", df_open.to_csv(index=False).encode("utf-8-sig"),
                            file_name=f"Inspection_Open_Requests_{day}.csv", mime="text/csv")
     else:
@@ -2162,7 +2203,7 @@ def _render_planning_queue_details(item):
             ("Requesting Department / Entity", requester),
             ("Requested Executing Department", ex_label(w.get("exec_dept"))),
             ("Requested Item", NEED_LABELS.get(w.get("need"), w.get("need") or "—")),
-            ("Priority", fmt_prio(w.get("priority"))),
+            ("Priority", priority_badge(w.get("priority"))),
             ("Date", ltr(w.get("doc_date") or "—")),
             ("Equipment", w.get("equip") or "—"),
             ("Contact", w.get("contact") or "—"),
@@ -2171,7 +2212,10 @@ def _render_planning_queue_details(item):
             ("Special Equipment", w.get("special_equip") or "—"),
         ]
         for label, value in fields:
-            st.markdown(f"**{label}:** {value or '—'}")
+            if label == "Priority":
+                st.markdown(f"**{label}:** {value or '—'}", unsafe_allow_html=True)
+            else:
+                st.markdown(f"**{label}:** {value or '—'}")
         if w.get("parent_job"):
             st.info(f"Raised during execution of Work Order {w['parent_job']}")
         if w.get("src_tir"):
@@ -2354,7 +2398,7 @@ def page_wr_review():
     def render_request_table():
         df = pd.DataFrame(filtered)
         df = _show_blank(df[[c for c in rename if c in df.columns]].rename(columns=rename))
-        st.dataframe(df, hide_index=True, width="stretch", height=RECORD_BROWSER_TABLE_HEIGHT,
+        st.dataframe(style_priority_df(df), hide_index=True, width="stretch", height=RECORD_BROWSER_TABLE_HEIGHT,
                      on_select="rerun", selection_mode="single-row", key=table_key)
 
     if selected is None:
@@ -2387,7 +2431,7 @@ def page_wr_review():
             st.markdown(f"**Requesting Department:** {w.get('requesting_entity') or db.dept_label(w['requesting_dept'])}  \n"
                         f"**Requested Executing Department:** {ex_label(w['exec_dept'])}  \n"
                         f"**Requested Item:** {NEED_LABELS.get(w['need'], w['need'] or '')}  \n"
-                        f"**Priority:** {fmt_prio(w['priority'])}  \n"
+                        f"**Priority:** {priority_badge(w['priority'])}  \n"
                         f"**Equipment:** {w['equip']}" +
                         (f"  \n**Contact:** {w['contact']}" if w["contact"] else "") +
                         (f"  \n**Cost Center:** {w['cost_center']}" if w.get("cost_center") else "") +
@@ -3127,7 +3171,7 @@ def _tir_detail(tir):
         f"**Stage:** {tir['stage_ar']}  \n"
         f"**Inspection types:** {tir['types_ar']}  \n"
         f"**Reason:** {db.TIR_REASONS.get(tir.get('reason'), '—')} · "
-        f"**Priority:** {fmt_prio(tir['priority']) if tir.get('priority') else '—'} · "
+        f"**Priority:** {priority_badge(tir['priority']) if tir.get('priority') else '—'} · "
         f"**Required by:** {tir.get('due_date') or '—'} · "
         f"**Equipment:** {db.EQUIP_STATES.get(tir.get('equip_state'), '—')}  \n"
         + (f"**Work Request:** {tir['wr_no']}" if tir.get("wr_no") else ""))
