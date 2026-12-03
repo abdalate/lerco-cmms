@@ -259,8 +259,16 @@ PLANNING_CSS = """
 }
 .lerco-footer-meta {
   display:flex; justify-content:space-between; align-items:center;
-  gap:12px; padding:17px 14px 11px; color:#24452B;
-  font-size:.76rem; font-weight:750;
+  flex-wrap:wrap; gap:8px 16px; padding:14px 14px 10px;
+  color:#24452B; font-size:.76rem; font-weight:750;
+}
+.lerco-footer-credit {
+  color:#66745A; font-size:.72rem; font-weight:650;
+  letter-spacing:.015em; text-align:right;
+}
+@media (max-width: 900px) {
+  .lerco-footer-meta { justify-content:center; text-align:center; }
+  .lerco-footer-credit { text-align:center; }
 }
 """
 
