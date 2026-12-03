@@ -41,13 +41,8 @@ def render_planning_home(*, st, pd, view_model):
             unsafe_allow_html=True
         )
 
-    # Priority order is consistent across the quick filters and sorting.
+    # Priority order is retained for sorting; priority filtering has been removed.
     priority_order = {"Emergency": 0, "Urgent": 1, "Shutdown": 2, "Normal": 3, "—": 4}
-    priority_counts = {
-        p: sum(1 for row in queue if row.get("priority") == p)
-        for p in ("Emergency", "Urgent", "Shutdown", "Normal")
-    }
-    priority_options = ["All", "Emergency", "Urgent", "Shutdown", "Normal"]
 
     st.markdown(
         '<div class="planning-queue-heading">▤ &nbsp; Work Queue</div>'
@@ -55,35 +50,27 @@ def render_planning_home(*, st, pd, view_model):
         unsafe_allow_html=True
     )
 
-    # Compact filter strip follows the approved Canva dashboard hierarchy.
-    filter_cols = st.columns([2.75, .85, .85, 3.0, 1.0], gap="small")
-    priority_choice = filter_cols[0].segmented_control(
-        "Priority filter", priority_options, default=priority_options[0],
-        key="planning_priority_filter", label_visibility="collapsed"
-    ) or priority_options[0]
-    selected_priority = priority_choice
-
+    # Filter strip: priority remains visible in the table but is no longer a filter.
+    filter_cols = st.columns([1.0, 1.0, 3.0, 1.15], gap="small")
     type_options = ["All"] + sorted({row["type"] for row in queue})
     status_options = ["All"] + sorted({row["status"] for row in queue})
-    selected_type = filter_cols[1].selectbox(
+    selected_type = filter_cols[0].selectbox(
         "Type", type_options, key="planning_queue_type"
     )
-    selected_status = filter_cols[2].selectbox(
+    selected_status = filter_cols[1].selectbox(
         "Status", status_options, key="planning_queue_status"
     )
-    search_text = filter_cols[3].text_input(
+    search_text = filter_cols[2].text_input(
         "Search", key="planning_queue_search",
-        placeholder="Search reference or description..."
+        placeholder="Search reference, description, notes..."
     )
-    sort_choice = filter_cols[4].selectbox(
+    sort_choice = filter_cols[3].selectbox(
         "Sort by", ["Date (newest first)", "Date (oldest first)",
                     "Priority (highest first)", "Type", "Reference"],
         key="planning_queue_sort"
     )
 
     filtered = list(queue)
-    if selected_priority != "All":
-        filtered = [row for row in filtered if row.get("priority") == selected_priority]
     if selected_type != "All":
         filtered = [row for row in filtered if row["type"] == selected_type]
     if selected_status != "All":
@@ -93,7 +80,7 @@ def render_planning_home(*, st, pd, view_model):
         filtered = [
             row for row in filtered
             if all(term in " ".join(str(row.get(k, "")) for k in
-                                    ("reference", "description", "department_company",
+                                    ("reference", "description", "notes", "department_company",
                                      "type", "status", "priority")).lower()
                    for term in terms)
         ]
@@ -112,48 +99,86 @@ def render_planning_home(*, st, pd, view_model):
         filtered.sort(key=lambda row: row.get("reference") or "", reverse=False)
 
     if filtered:
+        def _short_text(value, limit):
+            value = str(value or "").strip()
+            return value if len(value) <= limit else value[:limit - 1].rstrip() + "…"
+
         table_rows = []
+        tooltip_rows = []
         for idx, row in enumerate(filtered, 1):
+            full_description = str(row.get("description") or "")
+            full_notes = str(row.get("notes") or "")
             table_rows.append({
                 "#": idx,
                 "Type": row["type"],
                 "Request / Order No.": row["reference"],
-                "Description": row["description"],
+                "Description": _short_text(full_description, 72),
                 "Department / Company": row["department_company"],
                 "Status": row["status"],
                 "Priority": row["priority"],
                 "Date": row["date"],
+                "Notes": _short_text(full_notes, 48),
+            })
+            tooltip_rows.append({
+                "#": "",
+                "Type": "",
+                "Request / Order No.": "",
+                "Description": full_description,
+                "Department / Company": "",
+                "Status": "",
+                "Priority": "",
+                "Date": "",
+                "Notes": full_notes,
             })
         df = pd.DataFrame(table_rows)
+        tooltips = pd.DataFrame(tooltip_rows)
 
-        def _priority_cell_style(value):
-            styles = {
-                "Emergency": "background-color:#F8D7DA;color:#8F1D28;font-weight:850;text-align:center;border-radius:10px;",
-                "Urgent": "background-color:#FFF0A6;color:#6F5500;font-weight:850;text-align:center;border-radius:10px;",
-                "Shutdown": "background-color:#F9DFC5;color:#8A4B16;font-weight:800;text-align:center;border-radius:10px;",
-                "Normal": "background-color:#F7F8F4;color:#455338;font-weight:700;text-align:center;border-radius:10px;",
-                "—": "background-color:#F7F8F4;color:#65705D;text-align:center;",
+        def _row_priority_style(row):
+            priority = str(row.get("Priority", ""))
+            backgrounds = {
+                "Emergency": ("background-color:#F8D7DA;", "color:#842029;"),
+                "Urgent": ("background-color:#FFF0A6;", "color:#664D03;"),
+                "Shutdown": ("background-color:#F9DFC5;", "color:#854D0E;"),
             }
-            return styles.get(str(value), "text-align:center;")
+            if priority not in backgrounds:
+                return [""] * len(row)
+            background, foreground = backgrounds[priority]
+            return [
+                background + foreground + "font-weight:600;"
+                if column != "Priority" else
+                background + foreground + "font-weight:800;text-align:center;"
+                for column in row.index
+            ]
 
-        styled_df = df.style.apply(
-            lambda column: [_priority_cell_style(value) for value in column],
-            subset=["Priority"]
+        styled_df = (
+            df.style
+            .apply(_row_priority_style, axis=1)
+            .set_tooltips(
+                tooltips,
+                props="visibility:hidden;position:absolute;z-index:100;background:#24312A;color:#FFFFFF;"
+                      "border:1px solid #6B806F;border-radius:5px;padding:6px 8px;max-width:520px;"
+            )
         )
-        st.caption(f"Showing {len(filtered)} of {len(queue)} active records.")
+
+        # Fit ordinary columns to their displayed content. Description and Notes
+        # deliberately keep wider fixed widths for readable truncated previews.
+        fixed_widths = {"Description": 280, "Notes": 230}
+        column_widths = {}
+        for column in df.columns:
+            if column in fixed_widths:
+                column_widths[column] = fixed_widths[column]
+            else:
+                longest = max([len(str(column))] + [len(str(v)) for v in df[column].fillna("")])
+                column_widths[column] = max(72, min(230, 24 + longest * 7))
+
+        st.caption(f"Showing {len(filtered)} of {len(queue)} active records. Hover over Description or Notes to view the full text.")
         st.dataframe(
             styled_df, hide_index=True, width="stretch",
             height=min(430, max(230, 38 * min(len(filtered), 10) + 45)),
             column_config={
-                "#": st.column_config.NumberColumn(width="small"),
-                "Type": st.column_config.TextColumn(width="medium"),
-                "Request / Order No.": st.column_config.TextColumn(width="medium"),
-                "Description": st.column_config.TextColumn(width="large"),
-                "Department / Company": st.column_config.TextColumn(width="medium"),
-                "Status": st.column_config.TextColumn(width="medium"),
-                "Priority": st.column_config.TextColumn(width="small"),
-                "Date": st.column_config.TextColumn(width="small"),
-            },
+                column: st.column_config.TextColumn(width=column_widths[column])
+                for column in df.columns if column != "#"
+            } | {"#": st.column_config.NumberColumn(width=column_widths["#"])},
         )
     else:
         st.info("No active work items match the selected filters.")
