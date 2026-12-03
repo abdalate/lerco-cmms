@@ -1644,6 +1644,13 @@ def page_tracking():
     if sel:
         with detail:
             job = db.get_job(sel["doc_no"])
+            if job and job.get("wr_no"):
+                requester = db.query("SELECT requesting_dept, requesting_entity FROM work_requests WHERE doc_no=?",
+                                     (job["wr_no"],))
+                if requester:
+                    req = requester[0]
+                    st.caption("Requesting Department / Entity: "
+                               + (req.get("requesting_entity") or db.dept_en(req["requesting_dept"])))
             if ROLE == "PLN":
                 _job_readonly(job)
             else:
