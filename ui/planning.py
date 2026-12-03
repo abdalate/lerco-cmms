@@ -178,7 +178,7 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
         def render_queue_table():
             st.dataframe(
                 styled_df, hide_index=True, width="stretch",
-                height=480,
+                height=440,
                 column_config={
                     column: st.column_config.TextColumn(width=column_widths[column])
                     for column in df.columns if column != "#"
@@ -189,19 +189,19 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
             )
 
         if selected_record is None:
-            with st.container(border=True):
+            with st.container(border=True, height=560):
                 st.markdown("### Work Queue")
                 st.caption(f"Showing {len(filtered)} of {len(queue)} active records. Select a row to view its details.")
                 render_queue_table()
         else:
-            table_col, detail_col = st.columns([4, 6], gap="medium")
+            table_col, detail_col = st.columns([1, 1], gap="medium")
             with table_col:
-                with st.container(border=True):
+                with st.container(border=True, height=560):
                     st.markdown("### Work Queue")
                     st.caption(f"{len(filtered)} records — Select another row to change the details.")
                     render_queue_table()
             with detail_col:
-                with st.container(border=True):
+                with st.container(border=True, height=560):
                     head, close = st.columns([5, 2])
                     head.markdown(f"### {selected_record.get('type', 'Record')} Details")
                     if close.button("↩ Hide Details", key="planning_work_queue_hide_button",
