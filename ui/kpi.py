@@ -29,11 +29,16 @@ def _icon_for(label):
         return "request"
     return "clock"
 
-def render_kpi_cards(st, cards, columns=None):
-    """Render cards as (label, value, explanatory_note[, tone[, icon_key]])."""
+def render_kpi_cards(st, cards, columns=None, top_margin=0):
+    """Render evenly sized KPI cards; optional top spacing separates them from the section heading."""
     if not cards:
         return
-    per_row = min(columns or 4, 4)
+    per_row = max(1, int(columns or 4))
+    if top_margin:
+        st.markdown(
+            f'<div style="height:{max(0, int(top_margin))}px; width:100%;"></div>',
+            unsafe_allow_html=True,
+        )
     for start in range(0, len(cards), per_row):
         batch = cards[start:start + per_row]
         cols = st.columns(len(batch), gap="medium")
