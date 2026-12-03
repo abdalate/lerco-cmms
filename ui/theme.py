@@ -292,10 +292,11 @@ div[data-testid="stForm"] {
 /* Unified KPI cards: match the Planning home visual identity across all pages. */
 [data-testid="stMetric"] {
   position:relative!important; box-sizing:border-box!important;
-  min-height:108px!important; height:100%!important;
+  min-height:122px!important; height:122px!important; width:100%!important;
   border:1px solid #D0DDC4!important; border-top:3px solid #8AB851!important;
   border-radius:12px!important; background:#FFFFFF!important;
-  padding:15px 17px!important; overflow:hidden!important;
+  padding:17px 18px!important; overflow:hidden!important;
+  display:flex!important; flex-direction:column!important; justify-content:center!important;
   box-shadow:0 3px 10px rgba(36,69,43,.07)!important;
   transition:transform .16s ease,box-shadow .16s ease!important;
 }
@@ -384,22 +385,43 @@ div[data-testid="stForm"] {
 }
 @media (max-width: 900px) {
   .block-container { padding:.75rem .8rem .6rem!important; }
-  [data-testid="stMetric"] { min-height:96px!important; padding:12px 13px!important; }
+  [data-testid="stMetric"] { min-height:112px!important; height:112px!important; padding:13px 14px!important; }
   [data-testid="stMetricValue"] { font-size:1.65rem!important; }
-  .planning-kpi { min-height:96px!important; padding:12px 13px!important; gap:11px!important; }
+  .planning-kpi { min-height:112px!important; height:112px!important; padding:13px 14px!important; gap:12px!important; }
+  [data-testid="stHorizontalBlock"]:has(.planning-kpi) { gap:12px!important; }
+  div[data-testid="stElementContainer"]:has(.planning-kpi) { margin-bottom:13px!important; }
   .planning-kpi-icon { width:40px!important; height:40px!important; min-width:40px!important; flex-basis:40px!important; }
   .planning-kpi-icon svg { width:20px!important; height:20px!important; min-width:20px!important; }
   .planning-kpi-value { font-size:1.65rem!important; }
 }
 /* KPI card component styles must be global because KPI cards are used on every page. */
+/* Fixed KPI geometry keeps every card in a row exactly aligned. */
 .planning-kpi {
-  display:flex!important; align-items:center!important; gap:15px!important;
-  min-height:108px!important; width:100%!important; box-sizing:border-box!important;
-  padding:15px 17px!important; margin:3px 0 5px!important;
+  display:flex!important; align-items:center!important; gap:16px!important;
+  min-height:122px!important; height:122px!important; width:100%!important;
+  box-sizing:border-box!important; padding:17px 18px!important;
   border-radius:12px!important; background:#FFFFFF!important;
   border:1px solid #D0DDC4!important; border-top:3px solid #8AB851!important;
   box-shadow:0 3px 10px rgba(36,69,43,.07)!important;
   transition:transform .16s ease,box-shadow .16s ease!important;
+}
+div[data-testid="stElementContainer"]:has(.planning-kpi) {
+  margin-bottom:16px!important;
+  min-width:0!important;
+}
+[data-testid="stHorizontalBlock"]:has(.planning-kpi) {
+  align-items:stretch!important;
+  gap:16px!important;
+}
+[data-testid="stHorizontalBlock"]:has(.planning-kpi) > [data-testid="column"] {
+  min-width:0!important; display:flex!important; align-items:stretch!important;
+}
+[data-testid="stHorizontalBlock"]:has(.planning-kpi) > [data-testid="column"] > div {
+  width:100%!important; min-width:0!important;
+}
+.planning-kpi-content { overflow:hidden!important; }
+.planning-kpi-label,.planning-kpi-note {
+  overflow-wrap:anywhere!important;
 }
 .planning-kpi:hover { transform:translateY(-2px); box-shadow:0 8px 20px rgba(36,69,43,.13)!important; }
 .planning-kpi.gold { border-top-color:#DEE244!important; }
