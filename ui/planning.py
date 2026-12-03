@@ -104,32 +104,6 @@ def render_planning_home(*, st, pd, view_model):
             return value if len(value) <= limit else value[:limit - 1].rstrip() + "…"
 
         table_rows = []
-        tooltip_rows = []
-        for idx, row in enumerate(filtered, 1):
-            full_description = str(row.get("description") or "")
-            full_notes = str(row.get("notes") or "")
-            table_rows.append({
-                "#": idx,
-                "Type": row["type"],
-                "Request / Order No.": row["reference"],
-                "Description": _short_text(full_description, 72),
-                "Department / Company": row["department_company"],
-                "Status": row["status"],
-                "Priority": row["priority"],
-                "Date": row["date"],
-                "Notes": _short_text(full_notes, 48),
-            })
-            tooltip_rows.append({
-                "#": "",
-                "Type": "",
-                "Request / Order No.": "",
-                "Description": full_description,
-                "Department / Company": "",
-                "Status": "",
-                "Priority": "",
-                "Date": "",
-                "Notes": full_notes,
-            })
         df = pd.DataFrame(table_rows)
         tooltips = pd.DataFrame(tooltip_rows)
 
@@ -150,15 +124,9 @@ def render_planning_home(*, st, pd, view_model):
                 for column in row.index
             ]
 
-        styled_df = (
-            df.style
-            .apply(_row_priority_style, axis=1)
-            .set_tooltips(
-                tooltips,
-                props="visibility:hidden;position:absolute;z-index:100;background:#24312A;color:#FFFFFF;"
-                      "border:1px solid #6B806F;border-radius:5px;padding:6px 8px;max-width:520px;"
-            )
-        )
+        # Apply priority colour to the complete row. Do not inject HTML tooltips
+        # into Styler: some Streamlit versions display their generated spans as cell text.
+        styled_df = df.style.apply(_row_priority_style, axis=1)
 
         # Fit ordinary columns to their displayed content. Description and Notes
         # deliberately keep wider fixed widths for readable truncated previews.
@@ -171,15 +139,30 @@ def render_planning_home(*, st, pd, view_model):
                 longest = max([len(str(column))] + [len(str(v)) for v in df[column].fillna("")])
                 column_widths[column] = max(72, min(230, 24 + longest * 7))
 
-        st.caption(f"Showing {len(filtered)} of {len(queue)} active records. Hover over Description or Notes to view the full text.")
-        st.dataframe(
+        st.caption(f"Showing {len(filtered)} of {len(queue)} active records. Select a row to view the complete Description and Notes.")
+        selection = st.dataframe(
             styled_df, hide_index=True, width="stretch",
             height=min(430, max(230, 38 * min(len(filtered), 10) + 45)),
             column_config={
                 column: st.column_config.TextColumn(width=column_widths[column])
                 for column in df.columns if column != "#"
             } | {"#": st.column_config.NumberColumn(width=column_widths["#"])},
+            on_select="rerun",
+            selection_mode="single-row",
+            key="planning_work_queue_table",
         )
+
+        selected_rows = selection.selection.rows
+        if selected_rows:
+            selected_index = selected_rows[0]
+            if 0 <= selected_index < len(filtered):
+                selected_record = filtered[selected_index]
+                with st.container(border=True):
+                    st.markdown(f"**{selected_record.get('reference', 'Selected record')}**")
+                    st.markdown("**Description**")
+                    st.write(selected_record.get("description") or "—")
+                    st.markdown("**Notes**")
+                    st.write(selected_record.get("notes") or "—")
     else:
         st.info("No active work items match the selected filters.")
 
