@@ -3,7 +3,7 @@
 GLOBAL_CSS = """<style>
 :root {
   --lerco-leaf:#8AB851; --lerco-lime:#A6CC3A; --lerco-yellow:#DEE244;
-  --lerco-olive:#455338; --lerco-deep:#24452B; --lerco-canvas:#EAF3C9;
+  --lerco-olive:#455338; --lerco-deep:#24452B; --lerco-canvas:#F4F6F2;
   --lerco-frame:#C6DB91;
 }
 html, body, [data-testid="stAppViewContainer"], .stMarkdown, label,
@@ -11,7 +11,7 @@ html, body, [data-testid="stAppViewContainer"], .stMarkdown, label,
   direction:ltr; text-align:left; font-family:"Segoe UI",Tahoma,Arial,sans-serif;
   color:#263b31; font-size:16px;
 }
-[data-testid="stAppViewContainer"] { background:var(--lerco-canvas)!important; }
+[data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stMainBlockContainer"] { background:var(--lerco-canvas)!important; }
 [data-testid="stSidebar"], [data-testid="collapsedControl"],
 [data-testid="stSidebarCollapsedControl"], header[data-testid="stHeader"] {
   display:none!important;
