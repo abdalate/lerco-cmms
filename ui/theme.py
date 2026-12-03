@@ -33,6 +33,34 @@ h4 { font-size:1.04rem!important; font-weight:780!important; }
 }
 [data-testid="stMetricValue"] { font-size:1.35rem; }
 [data-testid="stDataFrame"] { direction:ltr; }
+/* Shared LERCO table frame — applied to read-only and editable grids */
+[data-testid="stDataFrame"], [data-testid="stDataEditor"] {
+  direction:ltr!important;
+  border:1px solid #C6DB91!important;
+  border-radius:12px!important;
+  overflow:hidden!important;
+  background:#FFFFFF!important;
+  box-shadow:0 3px 10px rgba(36,69,43,.07)!important;
+}
+[data-testid="stDataFrame"] > div,
+[data-testid="stDataEditor"] > div {
+  border-radius:11px!important;
+}
+[data-testid="stDataFrame"] [role="grid"],
+[data-testid="stDataEditor"] [role="grid"] {
+  background:#FFFFFF!important;
+}
+[data-testid="stDataFrame"] [role="columnheader"],
+[data-testid="stDataEditor"] [role="columnheader"] {
+  background:#F1F6E7!important;
+  color:#24452B!important;
+  font-weight:800!important;
+}
+[data-testid="stDataFrame"] [role="row"]:hover,
+[data-testid="stDataEditor"] [role="row"]:hover {
+  background:#F7FAF1!important;
+}
+
 .stButton button,.stDownloadButton button { font-weight:700; }
 code { direction:ltr; unicode-bidi:isolate; }
 .stepper { display:flex; gap:6px; margin:4px 0 8px; }
