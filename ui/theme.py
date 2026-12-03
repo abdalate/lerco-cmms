@@ -20,7 +20,17 @@ html, body, [data-testid="stAppViewContainer"], .stMarkdown, label,
   max-width:100%!important; padding:1rem 1.5rem .7rem!important;
 }
 div[data-testid="stVerticalBlock"] { gap:.65rem; }
-h1,h2,h3,h4 { padding:.1rem 0!important; margin:0!important; color:var(--lerco-deep); }
+h1,h2,h3,h4 { padding:.1rem 0!important; margin:0!important; color:var(--lerco-deep); line-height:1.22!important; }
+h1 { font-size:1.55rem!important; font-weight:850!important; }
+h2 { font-size:1.38rem!important; font-weight:820!important; }
+h3 { font-size:1.18rem!important; font-weight:800!important; }
+h4 { font-size:1.04rem!important; font-weight:780!important; }
+@media (max-width: 1200px) {
+  h1 { font-size:1.48rem!important; }
+  h2 { font-size:1.32rem!important; }
+  h3 { font-size:1.14rem!important; }
+  h4 { font-size:1.02rem!important; }
+}
 [data-testid="stMetricValue"] { font-size:1.35rem; }
 [data-testid="stDataFrame"] { direction:ltr; }
 .stButton button,.stDownloadButton button { font-weight:700; }
@@ -162,8 +172,8 @@ PLANNING_CSS = """
 .planning-page-subtitle { color:#65745B; font-size:.88rem; font-weight:600; margin:0 0 12px; }
 .planning-section-label {
   display:flex; align-items:center; gap:10px; color:#24452B;
-  font-size:1.12rem; font-weight:900; letter-spacing:.025em;
-  margin:8px 0 10px;
+  font-size:1.02rem; font-weight:850; letter-spacing:.025em;
+  margin:7px 0 8px;
 }
 .planning-section-label:before {
   content:""; width:5px; height:22px; flex:0 0 5px;
@@ -191,8 +201,8 @@ PLANNING_CSS = """
 .planning-kpi-value { color:#24452B; font-size:1.9rem; font-weight:900; line-height:1.05; margin:4px 0; }
 .planning-kpi-note { color:#65745B; font-size:.82rem; line-height:1.3; }
 .planning-queue-heading {
-  display:flex; align-items:center; gap:10px; margin:15px 0 4px;
-  color:#24452B; font-size:1.25rem; font-weight:900;
+  display:flex; align-items:center; gap:10px; margin:12px 0 4px;
+  color:#24452B; font-size:1.12rem; font-weight:850;
 }
 .planning-queue-note { color:#64745B; font-size:.88rem; margin:0 0 9px; }
 .st-key-planning_priority_filter { margin:0!important; min-width:0!important; }
