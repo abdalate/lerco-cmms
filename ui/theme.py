@@ -168,7 +168,7 @@ def apply_global_theme(st):
 
 
 PLANNING_CSS = """
-.planning-page-title { color:#24452B; font-size:1.72rem; font-weight:950; line-height:1.15; margin:5px 0 2px; letter-spacing:-.02em; }
+.planning-page-title { color:#24452B; font-size:1.5rem; font-weight:900; line-height:1.18; margin:5px 0 2px; letter-spacing:-.015em; }
 .planning-page-subtitle { color:#65745B; font-size:.88rem; font-weight:600; margin:0 0 12px; }
 .planning-section-label {
   display:flex; align-items:center; gap:10px; color:#24452B;
