@@ -3780,3 +3780,12 @@ if _msg:
     st.toast(_msg, icon="✅")
 
 {k: f for k, _, f in MENU}[_choice]()
+
+# Shared footer rendered after the active page on every department screen.
+st.markdown(
+    '<div class="lerco-dashboard-footer"><div class="lerco-footer-meta">'
+    '<span>LIBYAN EMIRATI REFINING COMPANY</span>'
+    '<span class="lerco-footer-credit">Designed &amp; Developed by ABDALATE ELZWEY</span>'
+    '</div></div>',
+    unsafe_allow_html=True,
+)
