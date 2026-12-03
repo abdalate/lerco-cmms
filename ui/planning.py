@@ -152,34 +152,40 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
                 longest = max([len(str(column))] + [len(str(v)) for v in df[column].fillna("")])
                 column_widths[column] = max(72, min(230, 24 + longest * 7))
 
-        st.caption(f"Showing {len(filtered)} of {len(queue)} active records. Select a row to view the complete Description and Notes.")
-        selection = st.dataframe(
-            styled_df, hide_index=True, width="stretch",
-            height=min(430, max(230, 38 * min(len(filtered), 10) + 45)),
-            column_config={
-                column: st.column_config.TextColumn(width=column_widths[column])
-                for column in df.columns if column != "#"
-            } | {"#": st.column_config.NumberColumn(width=column_widths["#"])},
-            on_select="rerun",
-            selection_mode="single-row",
-            key="planning_work_queue_table",
-        )
+        table_col, detail_col = st.columns([2.15, 1], gap="medium")
+        with table_col:
+            st.caption(f"Showing {len(filtered)} of {len(queue)} active records. Select a row to view its full details.")
+            selection = st.dataframe(
+                styled_df, hide_index=True, width="stretch",
+                height=min(560, max(300, 38 * min(len(filtered), 13) + 45)),
+                column_config={
+                    column: st.column_config.TextColumn(width=column_widths[column])
+                    for column in df.columns if column != "#"
+                } | {"#": st.column_config.NumberColumn(width=column_widths["#"])},
+                on_select="rerun",
+                selection_mode="single-row",
+                key="planning_work_queue_table",
+            )
 
-        selected_rows = selection.selection.rows
-        if selected_rows:
-            selected_index = selected_rows[0]
-            if 0 <= selected_index < len(filtered):
-                selected_record = filtered[selected_index]
-                with st.container(border=True):
-                    st.markdown(f"### {selected_record.get('type', 'Record')} Details")
-                    if render_details:
-                        render_details(selected_record)
-                    else:
-                        st.markdown(f"**Document No.:** {selected_record.get('reference', '—')}")
-                        st.markdown("**Description**")
-                        st.write(selected_record.get("description") or "—")
-                        st.markdown("**Notes**")
-                        st.write(selected_record.get("notes") or "—")
+        with detail_col:
+            st.markdown("#### Selected Document Details")
+            selected_rows = selection.selection.rows
+            if selected_rows:
+                selected_index = selected_rows[0]
+                if 0 <= selected_index < len(filtered):
+                    selected_record = filtered[selected_index]
+                    with st.container(border=True):
+                        st.caption(selected_record.get("type", "Record"))
+                        st.markdown(f"**{selected_record.get('reference', '—')}**")
+                        if render_details:
+                            render_details(selected_record)
+                        else:
+                            st.markdown("**Description**")
+                            st.write(selected_record.get("description") or "—")
+                            st.markdown("**Notes**")
+                            st.write(selected_record.get("notes") or "—")
+            else:
+                st.info("Select a row from Work Queue to display its document details here.")
     else:
         st.info("No active work items match the selected filters.")
 
