@@ -7,8 +7,8 @@ from ui.theme import apply_planning_theme
 from ui.footer import render_dashboard_footer
 
 
-def render_planning_home(*, st, pd, view_model):
-    """Render Planning dashboard from a prepared view model."""
+def render_planning_home(*, st, pd, view_model, render_details=None):
+    """Render Planning dashboard and optional read-only document details."""
     new_count = view_model["new_work_requests"]
     study_count = view_model["under_study"]
     pending_sr_acceptance = view_model["awaiting_acceptance"]
@@ -171,11 +171,15 @@ def render_planning_home(*, st, pd, view_model):
             if 0 <= selected_index < len(filtered):
                 selected_record = filtered[selected_index]
                 with st.container(border=True):
-                    st.markdown(f"**{selected_record.get('reference', 'Selected record')}**")
-                    st.markdown("**Description**")
-                    st.write(selected_record.get("description") or "—")
-                    st.markdown("**Notes**")
-                    st.write(selected_record.get("notes") or "—")
+                    st.markdown(f"### {selected_record.get('type', 'Record')} Details")
+                    if render_details:
+                        render_details(selected_record)
+                    else:
+                        st.markdown(f"**Document No.:** {selected_record.get('reference', '—')}")
+                        st.markdown("**Description**")
+                        st.write(selected_record.get("description") or "—")
+                        st.markdown("**Notes**")
+                        st.write(selected_record.get("notes") or "—")
     else:
         st.info("No active work items match the selected filters.")
 
