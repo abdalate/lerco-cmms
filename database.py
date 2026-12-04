@@ -177,7 +177,7 @@ CREATE TABLE IF NOT EXISTS labor_log(
     job_no TEXT NOT NULL REFERENCES jobs(doc_no),
     work_date TEXT NOT NULL, workers INTEGER DEFAULT 0,
     spv_hours REAL DEFAULT 0, tech_hours REAL DEFAULT 0,
-    ot_hours REAL DEFAULT 0, cont_hours REAL DEFAULT 0, note TEXT, notes TEXT, notes TEXT,
+    ot_hours REAL DEFAULT 0, cont_hours REAL DEFAULT 0, note TEXT, notes TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS ix_labor_job_date ON labor_log(job_no, work_date);
 
