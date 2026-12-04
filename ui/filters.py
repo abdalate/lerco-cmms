@@ -114,6 +114,11 @@ def apply_table_controls(
     reset_flag = f"_reset_{prefix}"
     if st.session_state.pop(reset_flag, False):
         _reset_state(st, prefix)
+        # A reset must also discard any selected-row state from this table.
+        table_prefix = f"rb_{key}_"
+        for state_key in list(st.session_state.keys()):
+            if str(state_key).startswith(table_prefix):
+                del st.session_state[state_key]
 
     if date_key is None:
         date_key = next((k for k in ("doc_date", "date", "work_date", "from_date")
