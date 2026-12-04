@@ -1267,7 +1267,7 @@ def page_dashboard():
         ("Under Study", wr_study, "Requests being assessed by Planning", "gold", "clock"),
         ("Converted to WO / SR", wr_converted, "Requests converted to execution documents", "blue", "work"),
         ("Rejected", wr_rejected, "Requests not accepted for execution", "", "alert"),
-    ], columns=4, top_margin=14)
+    ], columns=5, top_margin=14)
 
     st.subheader("Execution Documents")
     render_kpi_cards(st, [
@@ -1296,7 +1296,8 @@ def page_dashboard():
         if rows:
             chart_left, chart_center, chart_right = st.columns([1, 6, 1], gap="small")
             with chart_center:
-                render_bar_chart(st, pd, rows, "Status", "Count", height=210)
+                render_bar_chart(st, pd, rows, "Status", "Count", height=210,
+                                 chart_background="#FFFFFF", band_padding_inner=0.25)
         else:
             st.info("No Work Requests recorded.")
     with t2:
@@ -1309,7 +1310,8 @@ def page_dashboard():
                 render_bar_chart(st, pd, chart_rows, "Department", "Work Orders",
                                  color_col="Status", color_domain=["Completed", "In Progress", "Pending"],
                                  color_range=["#4E7A3E", "#A6CC3A", "#87957D"],
-                                 height=230, chart_width=520, bar_size=46)
+                                 height=230, chart_width=520, bar_size=46,
+                                 chart_background="#FFFFFF", band_padding_inner=0.25)
         else:
             st.info("No Work Orders recorded.")
         st.caption(f"Completed Work Orders: {wo_completed} · Open Work Orders: {wo_open} · "
