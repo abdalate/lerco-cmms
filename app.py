@@ -2369,13 +2369,11 @@ def page_wr_review():
     cnt = {k: db.query("SELECT COUNT(*) n FROM work_requests WHERE status IN (%s)" %
                        ",".join("?" * len(v[1])), v[1])[0]["n"] for k, v in REVIEW_VIEWS.items()}
 
-    view = st.segmented_control("Request Status", list(REVIEW_VIEWS), default="pending", key="rev_view",
-                                format_func=lambda k: f"{REVIEW_VIEWS[k][0]} ({cnt[k]})") or "pending"
-    sts = REVIEW_VIEWS[view][1]
+    all_statuses = tuple(dict.fromkeys(code for _, codes in REVIEW_VIEWS.values() for code in codes))
     wrs = db.query("SELECT * FROM work_requests WHERE status IN (%s) ORDER BY doc_date DESC,"
-                   " doc_no DESC" % ",".join("?" * len(sts)), sts)
+                   " doc_no DESC" % ",".join("?" * len(all_statuses)), all_statuses)
     if not wrs:
-        st.success("No requests in this view.")
+        st.success("No Work Requests recorded.")
         return
 
     rows = with_equip([dict(w, req=(w.get("requesting_entity") or db.dept_en(w["requesting_dept"])),
@@ -2384,6 +2382,7 @@ def page_wr_review():
                             ex=ex_label(w["exec_dept"], True),
                             need_ar=NEED_LABELS.get(w["need"], w["need"] or ""),
                             prio=fmt_prio(w["priority"]),
+                            status=w["status"],
                             st_ar=db.WR_STATUS.get(w["status"], w["status"])) for w in wrs])
     rename = {"doc_no": "No.", "doc_date": "Date", "req": "Requester",
               "src": "Source", "ex": "Executor", "equip": "Equipment",
@@ -2398,6 +2397,16 @@ def page_wr_review():
     filtered = apply_table_controls(
         st, rows, rename, key=f"work_request_review_{view}",
         filters=[
+            {"key": "status", "label": "Request Status", "field": "status", "inline": True,
+             "width": 1.75, "options": ["Pending Review", "Converted — Follow-up"],
+             "default": "Pending Review",
+             "format_func": lambda value: (f"{value} ({cnt['pending']})" if value == "Pending Review"
+                                           else f"{value} ({cnt['follow']})" if value == "Converted — Follow-up"
+                                           else value),
+             "predicate": lambda row, value: row.get("status") in (
+                 REVIEW_VIEWS["pending"][1] if value == "Pending Review"
+                 else REVIEW_VIEWS["follow"][1] if value == "Converted — Follow-up"
+                 else REVIEW_VIEWS["all"][1])},
             {"key": "priority", "label": "Priority", "field": "prio"},
             {"key": "requester", "label": "Requesting Department / Entity", "field": "req"},
             {"key": "executor", "label": "Executing Department", "field": "ex"},
