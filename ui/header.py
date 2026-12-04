@@ -1,9 +1,23 @@
 """Shared LERCO corporate header component."""
 import base64
+from functools import lru_cache
+import html
 import io
 from pathlib import Path
 
 from PIL import Image
+
+
+@lru_cache(maxsize=1)
+def _load_logo_png_bytes():
+    """Decode and cache the 3D LERCO logo once per process."""
+    assets_dir = Path(__file__).resolve().parents[1] / "assets"
+    logo_path = assets_dir / "lerco_logo_3d.webp.b64"
+    logo_data = logo_path.read_text(encoding="ascii")
+    logo_image = Image.open(io.BytesIO(base64.b64decode(logo_data))).convert("RGBA")
+    logo_buffer = io.BytesIO()
+    logo_image.save(logo_buffer, format="PNG")
+    return logo_buffer.getvalue()
 
 
 def render_lerco_brand(st, department=None, user_name=None, detail=None):
@@ -12,15 +26,7 @@ def render_lerco_brand(st, department=None, user_name=None, detail=None):
     Returns True only when the signed-in user clicks the sign-out control.
     Authentication and logout remain owned by the calling application.
     """
-    assets_dir = Path(__file__).resolve().parents[1] / "assets"
-    logo_path = assets_dir / "lerco_logo_3d.webp.b64"
-    logo_data = logo_path.read_text(encoding="ascii")
-    # The new 3D logo is stored as a compact WebP with a real transparent background.
-    logo_image = Image.open(io.BytesIO(base64.b64decode(logo_data))).convert("RGBA")
-
-    logo_buffer = io.BytesIO()
-    logo_image.save(logo_buffer, format="PNG")
-    logo_buffer.seek(0)
+    logo_bytes = _load_logo_png_bytes()
 
     sign_out = False
     with st.container(key="lerco_header"):
@@ -43,7 +49,7 @@ def render_lerco_brand(st, department=None, user_name=None, detail=None):
                     [0.25, 1.05, 4.2, 0.25], vertical_alignment="center"
                 )
             with logo_col:
-                st.image(logo_buffer, width=122)
+                st.image(logo_bytes, width=122)
             with company_col:
                 st.markdown(
                     '<div class="lerco-header-company">الشركة الليبية الإماراتية لتكرير النفط</div>'
@@ -53,11 +59,15 @@ def render_lerco_brand(st, department=None, user_name=None, detail=None):
                 )
 
         if department:
+            dept_text = html.escape(str(department).upper())
+            user_text = html.escape(str(user_name or ""))
+            detail_text = f" · {html.escape(str(detail))}" if detail else ""
             with dept_col:
                 st.markdown(
-                    f'<div class="lerco-header-dept">{str(department).upper()}</div>'
-                    f'<div class="lerco-header-user">{user_name or ""}'
-                    f'{" · " + detail if detail else ""}</div>',
+                    f'<div class="lerco-header-dept-box">'
+                    f'<div class="lerco-header-dept">{dept_text}</div>'
+                    f'<div class="lerco-header-user">{user_text}{detail_text}</div>'
+                    f'</div>',
                     unsafe_allow_html=True,
                 )
             with action_col:
