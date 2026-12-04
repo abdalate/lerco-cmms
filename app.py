@@ -1018,6 +1018,8 @@ def dlg_link(group_no):
                             "description": "Description", "notes": "Notes", "status": "Status",
                             "group_no": "Work Group"}, "lnk_tbl", height=300)
     if sel:
+        if sel.get("notes"):
+            st.info(f"Notes: {sel['notes']}")
         c1, c2 = st.columns(2)
         if sel["group_no"] != group_no and c1.button(f"🔗 Link {sel['doc_no']}", type="primary"):
             try:
@@ -1687,7 +1689,7 @@ def page_tracking():
                  category=fmt_cat(j["category"] if j["cat_set"] else None),
                  exec_dept=db.dept_en(j["exec_dept"])) for j in with_equip(jobs)]
     tracking_columns = {"doc_no": "No.", "exec_dept": "Department",
-                        "equip": "Equipment", "description": "Description", "category": "Type",
+                        "equip": "Equipment", "description": "Description", "notes": "Notes", "category": "Type",
                         "status": "Status"}
     if any(j["doc_type"] == "WO" for j in jobs):
         tracking_columns["progress"] = "Progress %"
@@ -3153,8 +3155,8 @@ def hier_rows(works, hours=True):
     """Hierarchical table rows: Work Group ← Work Request(s) ← (Work Order / Service Request / Inspection Request)."""
     flat = []
 
-    def row(pad, kind, key, desc, equip, party, status, prog, mh, st_, en_):
-        r = {"No.": pad + key, "Type": KIND_LABELS[kind], "Description": desc, "Equipment": equip or "",
+    def row(pad, kind, key, desc, notes, equip, party, status, prog, mh, st_, en_):
+        r = {"No.": pad + key, "Type": KIND_LABELS[kind], "Description": desc, "Notes": notes or "", "Equipment": equip or "",
              "Department": party, "Status": status, "Progress %": prog,
              "Started": st_ or "—", "End Date": en_ or "—"}
         if hours:
@@ -3164,16 +3166,16 @@ def hier_rows(works, hours=True):
     def wr_rows(w, wpad, cpad):
         party = db.dept_en(w["requesting_dept"]) + (
             f" → {db.dept_en(w['exec_dept'])}" if w["exec_dept"] else "")
-        row(wpad, "WR", w["key"], w["title"], w["equip"], party, _wr_label(w),
+        row(wpad, "WR", w["key"], w["title"], w.get("notes"), w["equip"], party, _wr_label(w),
             w["progress"], w["mh_today"], w["start_date"], w["end_date"])
         for c in w["children"]:
-            row(cpad, c["kind"], c["doc_no"], c["description"], "", c["party"],
+            row(cpad, c["kind"], c["doc_no"], c["description"], c.get("notes"), "", c["party"],
                 fmt_status(c["status"]), c["progress"], c["mh_today"],
                 c["start_date"], c["end_date"])
 
     for w in works:
         if w["kind"] == "WG":
-            row("", "WG", w["key"], w["title"], w["equip"],
+            row("", "WG", w["key"], w["title"], w.get("notes") or w.get("remarks"), w["equip"],
                 db.dept_en(w["requesting_dept"]) if w["requesting_dept"] else "",
                 fmt_status(w["status"]), w["progress"], w["mh_today"],
                 w["start_date"], w["end_date"])
