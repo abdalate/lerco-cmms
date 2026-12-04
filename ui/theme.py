@@ -428,12 +428,10 @@ div[data-testid="stForm"] {
   transition:transform .16s ease,box-shadow .16s ease!important;
 }
 div[data-testid="stElementContainer"]:has(.planning-kpi) {
-  margin-bottom:16px!important;
-  min-width:0!important;
+  margin-bottom:7px!important; min-width:0!important;
 }
 [data-testid="stHorizontalBlock"]:has(.planning-kpi) {
-  align-items:stretch!important;
-  gap:16px!important;
+  align-items:stretch!important; gap:9px!important;
 }
 [data-testid="stHorizontalBlock"]:has(.planning-kpi) > [data-testid="column"] {
   min-width:0!important; display:flex!important; align-items:stretch!important;
@@ -441,25 +439,22 @@ div[data-testid="stElementContainer"]:has(.planning-kpi) {
 [data-testid="stHorizontalBlock"]:has(.planning-kpi) > [data-testid="column"] > div {
   width:100%!important; min-width:0!important;
 }
-.planning-kpi-content { overflow:hidden!important; }
-.planning-kpi-label,.planning-kpi-note {
-  overflow-wrap:anywhere!important;
-}
-.planning-kpi:hover { transform:translateY(-2px); box-shadow:0 8px 20px rgba(36,69,43,.13)!important; }
+.planning-kpi-content { min-width:0!important; flex:1 1 auto!important; display:flex!important; flex-direction:column!important; justify-content:center!important; }
+.planning-kpi-label,.planning-kpi-note { overflow-wrap:anywhere!important; }
+.planning-kpi:hover { transform:translateY(-1px); box-shadow:0 5px 12px rgba(36,69,43,.09)!important; }
 .planning-kpi.gold { border-top-color:#DEE244!important; }
 .planning-kpi.blue,.planning-kpi.olive { border-top-color:#A6CC3A!important; }
 .planning-kpi-icon {
-  width:46px!important; height:46px!important; min-width:46px!important;
-  flex:0 0 46px!important; border-radius:11px!important;
+  width:34px!important; height:34px!important; min-width:34px!important;
+  flex:0 0 34px!important; border-radius:8px!important;
   display:flex!important; align-items:center!important; justify-content:center!important;
   background:#EAF3D8!important; color:#455338!important;
 }
 .planning-kpi.gold .planning-kpi-icon { background:#F7F6D8!important; color:#6B7040!important; }
-.planning-kpi-icon svg { width:23px!important; height:23px!important; min-width:23px!important; display:block!important; }
-.planning-kpi-content { min-width:0!important; flex:1 1 auto!important; display:flex!important; flex-direction:column!important; justify-content:center!important; }
-.planning-kpi-label { color:#455338!important; font-size:.88rem!important; font-weight:850!important; line-height:1.3!important; }
-.planning-kpi-value { color:#24452B!important; font-size:1.9rem!important; font-weight:900!important; line-height:1.12!important; margin:4px 0 5px!important; }
-.planning-kpi-note { color:#65745B!important; font-size:.82rem!important; line-height:1.35!important; }
+.planning-kpi-icon svg { width:17px!important; height:17px!important; min-width:17px!important; display:block!important; }
+.planning-kpi-label { color:#455338!important; font-size:.76rem!important; font-weight:800!important; line-height:1.2!important; }
+.planning-kpi-value { color:#24452B!important; font-size:1.48rem!important; font-weight:900!important; line-height:1.08!important; margin:1px 0 2px!important; }
+.planning-kpi-note { color:#65745B!important; font-size:.71rem!important; line-height:1.22!important; }
 @media (max-width: 900px) {
   .planning-kpi { min-height:80px!important; padding:10px 11px!important; gap:9px!important; }
   .planning-kpi-icon { width:36px!important; height:36px!important; min-width:36px!important; flex-basis:36px!important; }
@@ -467,6 +462,34 @@ div[data-testid="stElementContainer"]:has(.planning-kpi) {
   .planning-kpi-value { font-size:1.65rem!important; }
 }
 [data-testid="stCaptionContainer"] { color:#65745B!important; }
+/* Compact, consistent search and filter controls. */
+div[data-testid="stPopover"] button,
+[data-testid="stSelectbox"] > div,
+[data-testid="stTextInput"] > div,
+[data-testid="stDateInput"] > div {
+  min-height:36px!important;
+}
+[data-testid="stPopover"] button { padding:5px 10px!important; }
+[data-testid="stSelectbox"] label,
+[data-testid="stTextInput"] label,
+[data-testid="stDateInput"] label {
+  font-size:.78rem!important; font-weight:750!important; margin-bottom:2px!important;
+}
+div[data-testid="stHorizontalBlock"]:has([data-testid="stPopover"]) {
+  gap:9px!important; align-items:end!important;
+}
+/* Reduce unused vertical space around Streamlit chart canvases. */
+[data-testid="stVegaLiteChart"],
+[data-testid="stArrowVegaLiteChart"],
+[data-testid="stPlotlyChart"],
+[data-testid="stAltairChart"] {
+  margin-top:0!important; margin-bottom:4px!important;
+  padding:0!important; border-radius:10px!important;
+}
+[data-testid="stVegaLiteChart"] canvas,
+[data-testid="stArrowVegaLiteChart"] canvas,
+[data-testid="stPlotlyChart"] canvas { max-width:100%!important; }
+
 /* Shared footer used by every department page. */
 .lerco-dashboard-footer {
   margin-top:18px; min-height:42px; border-top:1px solid #b5ce83;
