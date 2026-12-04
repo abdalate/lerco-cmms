@@ -741,7 +741,7 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
               priority="Normal", contact=None, legacy_no=None,
               equipment_name=None, location=None, actor=None, parent_job=None,
               need=None, plan_ref=None, plan_code=None, cost_center=None, materials=None,
-              special_equip=None, requesting_entity=None):
+              special_equip=None, requesting_entity=None, notes=None):
     """طلب عمل من أي قسم في الشركة. الجهة المنفذة اختيارية (فارغة = غير محددة)،
     و need = المطلوب (نص يصف ما هو مطلوب).
     طلب الخدمة (SR) نفسه يصدره التخطيط وحده لأن الخدمات تأتي من خارج الشركة."""
@@ -786,11 +786,11 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
         conn.execute(
             "INSERT INTO work_requests(doc_no,doc_date,requesting_dept,requesting_entity,exec_dept,"
             "tag_no,equipment_name,location,description,priority,contact,legacy_no,"
-            "parent_job,group_no,need,plan_ref,plan_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "parent_job,group_no,need,plan_ref,plan_code,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (no, _iso(doc_date), requesting_dept, requesting_entity, exec_dept, tag_no or None,
              equipment_name, location, description.strip(), priority, contact, legacy_no,
              parent_job or None, group_no, need or None, plan_ref or None,
-             plan_code or None))
+             plan_code or None, _clean(notes) or None))
         if not plan_ref:     # طلب الخطة قد يضم عدة معدات: لا نعدّل بيانات المعدة المسجلة
             _upsert_equipment(conn, tag_no, equipment_name, location)
         conn.execute("UPDATE work_requests SET submitted_at=?, cost_center=?, materials=?,"
@@ -879,6 +879,7 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
     if not (description or "").strip():
         raise ValueError("Description is required")
     vals = {k: data.get(k) for k in JOB_FIELDS}
+    notes = _clean(data.get('notes')) or None
     if vals.get("wr_no") and not (vals.get("tag_no") or vals.get("equipment_name")):
         w = query("SELECT tag_no, equipment_name, location FROM work_requests WHERE doc_no=?", (vals["wr_no"],))
         if w:
@@ -910,12 +911,12 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
         # نوع الصيانة يحدده التخطيط: البطاقة الصادرة من الإنتاج تبقى «غير مصنفة»
         cat_set = 1 if (doc_type == "WO" or actor == "PLN") else 0
         cols = ["doc_no", "doc_type", "doc_date", "exec_dept", "description",
-                "stock_checked", "cat_set"] + JOB_FIELDS
+                "stock_checked", "cat_set"] + JOB_FIELDS + ["notes"]
         desc_final = description.strip()
         if vals.get("plan_code") and vals["plan_code"] not in desc_final:
             desc_final = f"{vals['plan_code']} — {desc_final}"
         row = [no, doc_type, _iso(doc_date), exec_dept, desc_final,
-               stock_checked, cat_set] + [vals[k] for k in JOB_FIELDS]
+               stock_checked, cat_set] + [vals[k] for k in JOB_FIELDS] + [notes]
         conn.execute(
             f"INSERT INTO jobs({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
             row)
@@ -1452,7 +1453,7 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
               job_no=None, tag_no=None, from_date=None, to_date=None,
               est_hours=None, category=None, contact=None, planning_note=None,
               legacy_no=None, equipment_name=None, location=None, actor=None,
-              wr_no=None, executor=None, priority=None):
+              wr_no=None, executor=None, priority=None, notes=None):
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
     if actor not in (None, "PLN"):
         raise ValueError("Service Requests are issued by Planning only — submit a Work Request for Planning review")
@@ -1489,12 +1490,12 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
         conn.execute(
             "INSERT INTO service_requests(doc_no,doc_date,requesting_dept,job_no,"
             "tag_no,equipment_name,location,service_type,description,from_date,to_date,"
-            "est_hours,category,contact,planning_note,legacy_no,wr_no,plan_code,executor,priority)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "est_hours,category,contact,planning_note,legacy_no,wr_no,plan_code,executor,priority,notes)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (no, _iso(doc_date), requesting_dept, job_no, _clean(tag_no) or None,
              _clean(equipment_name), _clean(location), service_type,
              desc_final, _iso(from_date), _iso(to_date), est_hours,
-             category, contact, planning_note, legacy_no, wr_no or None, code, executor, priority))
+             category, contact, planning_note, legacy_no, wr_no or None, code, executor, priority, _clean(notes) or None))
         if wr_no:
             conn.execute("UPDATE work_requests SET status=CASE WHEN status IN ('NEW','STUDY')"
                          " THEN 'SERVICE' ELSE status END, linked_sr=COALESCE(linked_sr,?),"
@@ -2512,7 +2513,7 @@ def planning_daily_report(report_date):
 # ----------------------------------------------------------------------------
 def create_tir(doc_date, wr_no, scope, tag_no=None, equipment_name=None,
                location=None, requesting_note=None, job_no=None, actor=None,
-               types=None, reason=None, priority=None, due_date=None, equip_state=None):
+               types=None, reason=None, priority=None, due_date=None, equip_state=None, notes=None):
     """يصدر التخطيط (PLN) طلب تفتيش فني مرتبطاً بطلب عمل WR
     ويُوجَّه إلى قسم التفتيش (INSP) لإكماله بالنتائج والتوصيات."""
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
@@ -2542,14 +2543,14 @@ def create_tir(doc_date, wr_no, scope, tag_no=None, equipment_name=None,
         conn.execute(
             "INSERT INTO inspection_reports(doc_no,doc_date,wr_no,job_no,tag_no,"
             "equipment_name,location,scope,requesting_note,status,plan_code,"
-            "reason,insp_types,priority,due_date,equip_state)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "reason,insp_types,priority,due_date,equip_state,notes)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (no, _iso(doc_date), wr_no or None, job_no or None,
              _clean(tag_no) or None, _clean(equipment_name), _clean(location),
              scope.strip(), _clean(requesting_note), "P",
              w["plan_code"] if wr_no else None,
              reason or None, ",".join(types) or None, priority or None,
-             _iso(due_date) if due_date else None, equip_state or None))
+             _iso(due_date) if due_date else None, equip_state or None, _clean(notes) or None))
         log_event(conn, no, "TIR_ISSUED", actor or "PLN",
                   f"Regarding {wr_no}" if wr_no else scope)
         if wr_no:
