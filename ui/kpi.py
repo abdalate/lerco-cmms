@@ -49,14 +49,32 @@ def render_kpi_cards(st, cards, columns=None, top_margin=0):
             icon = _ICONS.get(icon_key, _ICONS["request"])
             safe_label = str(label).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             safe_note = str(note).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-            safe_value = str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            if icon_key == "priority" and isinstance(value, dict):
+                chips = (
+                    ("E", value.get("Emergency", 0), "#FF4C4C", "#FFFFFF"),
+                    ("U", value.get("Urgent", 0), "#FFFF4C", "#493800"),
+                    ("S", value.get("Shutdown", 0), "#FDBA55", "#56300B"),
+                    ("N", value.get("Normal", 0), "#E9ECE6", "#354A39"),
+                )
+                safe_value = "".join(
+                    f'<span class="priority-chip" style="background:{bg};color:{fg};">{short} {count}</span>'
+                    for short, count, bg, fg in chips
+                )
+                icon_markup = ""
+                value_class = "planning-kpi-priority"
+            else:
+                safe_value = str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                icon_markup = (
+                    f'<div class="planning-kpi-icon"><svg viewBox="0 0 24 24" fill="none" '
+                    f'stroke="currentColor" stroke-width="1.9" stroke-linecap="round" '
+                    f'stroke-linejoin="round">{icon}</svg></div>'
+                )
+                value_class = "planning-kpi-value"
             col.markdown(
-                f'<div class="planning-kpi {tone}" style="max-width:250px; min-width:0; margin-left:auto; margin-right:auto;">'
-                f'<div class="planning-kpi-icon"><svg viewBox="0 0 24 24" fill="none" '
-                f'stroke="currentColor" stroke-width="1.9" stroke-linecap="round" '
-                f'stroke-linejoin="round">{icon}</svg></div>'
+                f'<div class="planning-kpi {tone}" style="max-width:none; min-width:0; margin:0;">'
+                f'{icon_markup}'
                 f'<div class="planning-kpi-content">'
-                f'<div class="planning-kpi-value">{safe_value}</div>'
+                f'<div class="{value_class}">{safe_value}</div>'
                 f'<div class="planning-kpi-label">{safe_label}</div>'
                 f'<div class="planning-kpi-note">{safe_note}</div>'
                 f'</div></div>', unsafe_allow_html=True)
