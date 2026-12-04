@@ -129,7 +129,7 @@ def apply_table_controls(
     # Keep the last selected secondary filters active even while the popover is closed.
     values = {
         spec["key"]: st.session_state.get(
-            f"{prefix}f_{spec['key']}", False if spec.get("type") == "bool" else "All"
+            f"{prefix}f_{spec['key']}", False if spec.get("type") == "bool" else spec.get("default", "All")
         )
         for spec in filters
     }
@@ -150,8 +150,11 @@ def apply_table_controls(
     index = 0
 
     for spec in inline_filters:
+        option_list = ["All"] + _filter_options(rows, spec)
+        default_value = spec.get("default", "All")
+        default_index = option_list.index(default_value) if default_value in option_list else 0
         values[spec["key"]] = cols[index].selectbox(
-            spec["label"], ["All"] + _filter_options(rows, spec),
+            spec["label"], option_list, index=default_index,
             key=f"{prefix}f_{spec['key']}", format_func=spec.get("format_func", str),
         )
         index += 1
