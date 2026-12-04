@@ -20,7 +20,8 @@ def _style_chart(chart, height):
 
 
 def render_bar_chart(st, pd, rows, x_col, y_col, color_col=None, height=220,
-                     color_domain=None, color_range=None):
+                     color_domain=None, color_range=None, chart_width=None,
+                     bar_size=34):
     df = pd.DataFrame(rows)
     if df.empty:
         return
@@ -39,12 +40,21 @@ def render_bar_chart(st, pd, rows, x_col, y_col, color_col=None, height=220,
                               labelLimit=140),
         )
         chart = alt.Chart(df).mark_bar(cornerRadiusTopLeft=5,
-                                       cornerRadiusTopRight=5, size=34).encode(**enc)
+                                       cornerRadiusTopRight=5, size=bar_size).encode(**enc)
     else:
         chart = alt.Chart(df).mark_bar(cornerRadiusTopLeft=5,
                                        cornerRadiusTopRight=5,
-                                       size=34, color="#8AB851").encode(**enc)
-    st.altair_chart(_style_chart(chart, height), width="stretch")
+                                       size=bar_size, color="#8AB851").encode(**enc)
+    if x_col == "Department" and color_col == "Status":
+        chart_width = chart_width or 520
+        height = max(height, 230)
+        bar_size = max(bar_size, 46)
+        chart = chart.mark_bar(size=bar_size)
+    if chart_width:
+        chart = chart.properties(width=chart_width)
+        st.altair_chart(_style_chart(chart, height), width="content")
+    else:
+        st.altair_chart(_style_chart(chart, height), width="stretch")
 
 
 def render_line_chart(st, pd, rows, x_col, y_col, height=160):
