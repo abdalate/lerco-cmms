@@ -1303,10 +1303,12 @@ def page_dashboard():
             chart_rows = [{"Department": db.dept_en(r["exec_dept"]),
                 "Status": fmt_status(r["status"]), "Work Orders": int(r["n"])}
                 for r in wo_rows]
-            render_bar_chart(st, pd, chart_rows, "Department", "Work Orders",
-                             color_col="Status", color_domain=["Completed", "In Progress", "Pending"],
-                             color_range=["#4E7A3E", "#A6CC3A", "#AEB7A5"],
-                             height=165)
+            chart_left, chart_center, chart_right = st.columns([1, 6, 1], gap="small")
+            with chart_center:
+                render_bar_chart(st, pd, chart_rows, "Department", "Work Orders",
+                                 color_col="Status", color_domain=["Completed", "In Progress", "Pending"],
+                                 color_range=["#4E7A3E", "#A6CC3A", "#87957D"],
+                                 height=165)
         else:
             st.info("No Work Orders recorded.")
         st.caption(f"Completed Work Orders: {wo_completed} · Open Work Orders: {wo_open} · "
