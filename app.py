@@ -2397,6 +2397,14 @@ def page_wr_review():
 
     filtered = apply_table_controls(
         st, rows, rename, key=f"work_request_review_{view}",
+        filters=[
+            {"key": "priority", "label": "Priority", "field": "prio"},
+            {"key": "requester", "label": "Requesting Department / Entity", "field": "req"},
+            {"key": "executor", "label": "Executing Department", "field": "ex"},
+            {"key": "source", "label": "Source", "field": "src"},
+        ],
+        sort_options=["date_desc", "date_asc", "priority", "doc_asc"],
+        default_sort="date_desc",
         search_placeholder="Search request number, requester, equipment, description...",
         show_sort=True,
     )
