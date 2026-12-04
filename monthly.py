@@ -413,7 +413,7 @@ def _plan(y, m):
             rows=[[db.dept_en(r["d"]), r["n"], round(r["h"] or 0, 1), r["plan_n"] or 0, r["auto_n"] or 0]
                   for r in jc],
             note="Job Cards are counted as completed work and do not affect response-time or backlog figures."))
-    sections.append(_sec("Annual plan", cols=["Production dept", "Due this month", "Request sent",
+    sections.append(_sec("Annual Plan by Production Department", cols=["Production dept", "Due this month", "Request sent",
                                               "Completed", "Due year-to-date", "Completed YTD", "Overdue"],
                          rows=plan_rows))
     if srs:
