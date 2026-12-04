@@ -1617,7 +1617,7 @@ def _job_editable(job):
             st.metric("Current Progress", f'{100 if job["status"] == "C" else int(job["progress"] or 0)}%')
             prog = st.slider("Completion Percentage", 0, 99,
                              min(99, int(job["progress"] or 0)), key=f"pg_{no}")
-            rem = st.text_input("Remarks / Reason", value=job["remarks"] or "", key=f"rm_{no}")
+            rem = st.text_input("Notes / Reason", value=job["remarks"] or "", key=f"rm_{no}")
             if st.button("Update Status and Progress", type="primary", key=f"up_{no}"):
                 try:
                     db.set_job_status(no, new, prog, rem or None, actor=ROLE)
@@ -1643,7 +1643,7 @@ def _job_editable(job):
         if job.get("plan_code"):
             st.warning(f"🔒 Work scheduled in the Annual Plan (item code {job['plan_code']}): Maintenance Planning "
                        "is responsible for issuing all required Work Orders, Service Requests, and Inspections. Maintenance departments must not submit requests for this item. "
-                       "Maintenance departments must not submit requests against it. Enter requirements in the Status tab Remarks for Planning to follow up.")
+                       "Maintenance departments must not submit requests against it. Enter requirements in the Status tab Notes for Planning to follow up.")
         else:
             st.caption("Need equipment maintenance or assistance during execution? Submit a Work Request — Planning will review it "
                        "and issue a Work Order and/or Service Request, or assign the executing department if not specified.")
@@ -2127,8 +2127,8 @@ def page_my_requests():
 
     filtered = apply_table_controls(
         st, rows,
-        {"doc_no": "No.", "plan_code": "Plan Code", "kind_ar": "Type",
-         "doc_date": "Date", "equip": "Equipment", "description": "Description",
+        {"doc_no": "No.", "kind_ar": "Type", "doc_date": "Date",
+         "equip": "Equipment", "description": "Description", "notes": "Notes",
          "stage": "Stage", "ex": "Executor", "progress": "Progress %"},
         key=f"my_requests_{ROLE}",
         filters=[
@@ -2160,8 +2160,8 @@ def page_my_requests():
 
     sel, detail = record_browser(
         filtered,
-        {"doc_no": "No.", "plan_code": "Plan Code", "kind_ar": "Type",
-         "doc_date": "Date", "equip": "Equipment", "description": "Description",
+        {"doc_no": "No.", "kind_ar": "Type", "doc_date": "Date",
+         "equip": "Equipment", "description": "Description", "notes": "Notes",
          "stage": "Stage", "ex": "Executor", "progress": "Progress %"},
         f"my_{ROLE}_filtered", title="My Requests",
         height=_h(len(filtered), 480), progress="Progress %",
@@ -2334,7 +2334,7 @@ def _render_planning_queue_details(item):
         st.markdown("#### Description")
         st.write(sr.get("description") or "—")
         if sr.get("remarks"):
-            st.markdown("#### Remarks")
+            st.markdown("#### Notes")
             st.write(sr["remarks"])
         if sr.get("accepted_date"):
             st.success(f"Accepted by {db.dept_en(sr.get('accepted_by')) or sr.get('accepted_by') or '—'} "
@@ -2759,7 +2759,7 @@ def page_hours(embedded=False):
         "Progress %": int(r["progress"] or 0),
         "Workers": int(r["workers"] or 0), "SPV": float(r["spv"] or 0),
         "TECH": float(r["tech"] or 0), "OV.T": float(r["ot"] or 0),
-        "CONT": float(r["cont"] or 0), "Remarks": r["remarks"] or ""} for r in rows])
+        "CONT": float(r["cont"] or 0), "Notes": r["remarks"] or ""} for r in rows])
     wo_base = base[base["Type"] == "WO"].drop(columns=["Type"]).reset_index(drop=True)
     jc_base = base[base["Type"] == "JC"][
         ["No.", "Equipment", "Description", *hcols]
@@ -2777,7 +2777,7 @@ def page_hours(embedded=False):
                 "Progress %": st.column_config.NumberColumn(min_value=0, max_value=100, step=5),
                 "Workers": st.column_config.NumberColumn(min_value=0, step=1),
                 "SPV": hrs, "TECH": hrs, "OV.T": hrs, "CONT": hrs,
-                "Remarks": st.column_config.TextColumn()})
+                "Notes": st.column_config.TextColumn()})
     else:
         wo_edited = wo_base
 
@@ -2828,10 +2828,10 @@ def page_hours(embedded=False):
                             warns.append(f"{job}: Hours were recorded for a job that is still Pending")
                         if (new["Status"] != old["Status"]
                                 or int(_num(new["Progress %"])) != int(old["Progress %"])
-                                or (new["Remarks"] or "") != (old["Remarks"] or "")):
+                                or (new["Notes"] or "") != (old["Notes"] or "")):
                             db.set_job_status(job, code_of[new["Status"]],
                                               int(_num(new["Progress %"])),
-                                              new["Remarks"] or None, d, actor=ROLE)
+                                              new["Notes"] or None, d, actor=ROLE)
                             saved += 1
                 except ValueError as e:
                     errors.append(f"{job}: {e}")
@@ -2902,7 +2902,7 @@ def page_sr():
                     progress = st.slider("Completion Percentage", 0, 99,
                                          min(99, int(sel.get("progress") or 0)),
                                          key=f"sr_progress_{no}")
-                    reason = st.text_input("Remarks / Reason (required for Pending or completion without hours)",
+                    reason = st.text_input("Notes / Reason (required for Pending or completion without hours)",
                                            value=sel.get("remarks") or "", key=f"sr_reason_{no}")
                     if st.button("Update Status and Progress", type="primary", key=f"srb_{no}"):
                         try:
@@ -2991,7 +2991,7 @@ def page_daily():
                    "status": "Status", "start_date": "Started", "end_date": "End Date",
                    "progress": "Progress %", "spv": "SPV", "tech": "TECH", "ot": "OV.T",
                    "cont": "CONT", "cat_pm": "PM", "cat_cm": "CM", "cat_pd": "PD",
-                   "remarks": "Remarks"})
+                   "remarks": "Notes"})
     spv_total = sum((r["spv"] or 0) for r in rows)
     tech_total = sum((r["tech"] or 0) for r in rows)
     ot_total = sum((r["ot"] or 0) for r in rows)
@@ -3402,7 +3402,7 @@ def _pm_type_table(year, prod, dept, ptype, etype, hdr, idx):
         rows.append(r)
     cols = {"tag": "Tag No", "loc": "Location",
             **{f"m{m}": db.MONTHS_EN[m - 1] for m in range(1, 13)},
-            "shared": "Shared With", "notes": "Remarks"}
+            "shared": "Shared With", "notes": "Notes"}
     show_df(rows, cols, _h(len(rows), 480))
     xlsx = report.build_plan_grid_xlsx(year, prod, dept, ptype, etype, hdr, grid)
     st.download_button("⬇️ Download Table (Excel)", xlsx, key=f"pmx_{prod}_{dept}_{ptype}_{idx}",
@@ -3530,7 +3530,7 @@ def _pm_import_tab():
                   mon=", ".join(db.MONTHS_EN[x - 1] for x in p["months"])) for p in prev],
             {"eq_type": "Equipment Type", "row": "Row", "tag": "Tag No", "n_tags": "Item Equipment",
              "location": "Location", "plan_ar": "Plan", "dep": "Executing Party", "mon": "Months",
-             "st_ar": "Equipment in System", "notes": "Remarks"}, _h(len(prev), 420))
+             "st_ar": "Equipment in System", "notes": "Notes"}, _h(len(prev), 420))
     old = db.plan_header(year, prod)
     if old:
         st.warning(f"A plan for {year} already exists for this department (last imported {old['imported_at']}). This import will replace "
@@ -3588,7 +3588,7 @@ def _due_rows(items):
 
 DUE_COLS = {"code": "Item Code", "month_ar": "Month", "eq_type": "Equipment Type", "tags_s": "Equipment",
             "loc_s": "Location", "plan_ar": "Plan", "depts_s": "Executing Party",
-            "state_ar": "Status", "reason": "Retention Reason", "notes": "Remarks"}
+            "state_ar": "Status", "reason": "Retention Reason", "notes": "Notes"}
 
 
 def _pm_due_tab(prod):
@@ -3684,7 +3684,7 @@ def _pm_items_tab(year, prod, dept, ptype):
     sel, detail = record_browser(rows, {"code": "Item Code", "month_ar": "Month", "eq_type": "Equipment Type",
                                         "tags_s": "Equipment", "loc_s": "Location", "plan_ar": "Plan",
                                         "depts_s": "Executing Party", "wr": "Work Request", "state": "Status",
-                                        "reason": "Retention Reason", "notes": "Remarks"},
+                                        "reason": "Retention Reason", "notes": "Notes"},
                                  f"pmi_{year}_{prod}_{dept}_{ptype}", title="Annual Plan Items",
                                  height=_h(len(rows), 380))
     if sel and sel["code"]:
