@@ -84,8 +84,9 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
         styles = [""] * len(row)
         if background and "Priority" in row.index:
             styles[list(row.index).index("Priority")] = (
-                f"background-color:{background};color:{foreground};"
-                f"border:1px solid {border};font-weight:800;text-align:center;"
+                f"background-color:#FFFFFF;color:{foreground};"
+                f"border-left:4px solid {background};border-top:1px solid {border};"
+                f"border-bottom:1px solid {border};font-weight:800;text-align:center;"
             )
         return styles
 
