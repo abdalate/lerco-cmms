@@ -19,6 +19,7 @@ from ui.kpi import render_kpi_cards
 from ui.header import render_lerco_brand
 from ui.navigation import render_navigation
 from ui.theme import apply_global_theme
+from ui.filters import apply_table_controls
 from services.planning import build_planning_view_model
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
@@ -1645,8 +1646,8 @@ def page_tracking():
     # Compact, single-row controls for Planning and maintenance tracking.
     dept_options = [""] + list(MAINT)
     type_options = ["WO", "JC", ""] if ROLE == "PLN" else ["", "WO", "JC"]
-    control_widths = ([1.25, 1.15, 1.25, 1.65, 3.7] if ROLE not in MAINT
-                      else [1.25, 1.25, 1.7, 3.7])
+    control_widths = ([1.25, 1.15, 1.25] if ROLE not in MAINT
+                      else [1.25, 1.25])
     controls = st.columns(control_widths, gap="small", vertical_alignment="bottom")
     index = 0
     if ROLE in MAINT:
@@ -1664,23 +1665,12 @@ def page_tracking():
         "Type", type_options, key="trk_typ_pln" if ROLE == "PLN" else "trk_typ",
         format_func=lambda x: {"WO": "Work Orders", "JC": "Job Card", "": "All"}[x])
     index += 1
-    sort_order = controls[index].selectbox(
-        "Sort by", ["Date (newest first)", "Date (oldest first)", "Document No. (A–Z)"],
-        key="trk_sort_order")
-    index += 1
-    search_text = controls[index].text_input(
-        "Search", key="trk_search",
-        placeholder="Number, description, or equipment…")
-
     sql, params = "SELECT * FROM jobs WHERE 1=1", []
     for col, val in (("exec_dept", dept), ("status", stat), ("doc_type", typ)):
         if val:
             sql += f" AND {col}=?"
             params.append(val)
-    sort_sql = ("doc_date ASC, doc_no ASC" if sort_order == "Date (oldest first)"
-                else "doc_no ASC" if sort_order == "Document No. (A–Z)"
-                else "doc_date DESC, doc_no DESC")
-    jobs = db.query(sql + " ORDER BY " + sort_sql, params)
+    jobs = db.query(sql + " ORDER BY doc_date DESC, doc_no DESC", params)
     view = [dict(j,
                  status="" if j["doc_type"] == "JC" else fmt_status(j["status"]),
                  progress=None if j["doc_type"] == "JC" else j["progress"],
@@ -1692,25 +1682,12 @@ def page_tracking():
     if typ != "JC":
         tracking_columns["progress"] = "Progress %"
 
-    terms = (search_text or "").strip().lower().split()
-    if terms:
-        view = [row for row in view
-                if all(term in " ".join(str(row.get(k) or "") for k in tracking_columns).lower()
-                       for term in terms)]
-
-    # Keep the default browser payload compact; searching always covers the complete result set.
-    count_col, toggle_col = st.columns([6, 1.6], vertical_alignment="center")
-    if len(view) > MAX_ROWS:
-        show_all = toggle_col.toggle(f"Show all {len(view)} rows", key="trk_show_all")
-        count_col.caption(
-            f"Showing {len(view) if show_all else MAX_ROWS} of {len(view)} records"
-            + (" — search to narrow the list." if not terms else " matching the search.")
-        )
-        if not show_all:
-            view = view[:MAX_ROWS]
-    else:
-        count_col.caption(f"{len(view)} records" + (" matching the search." if terms else ""))
-        st.session_state["trk_show_all"] = False
+    view = apply_table_controls(
+        st, view, tracking_columns, key=f"work_order_tracking_{dept}_{stat}_{typ}",
+        search_placeholder="Search number, description, or equipment...",
+        show_sort=True,
+    )
+    st.caption(f"{len(view)} records")
 
     sel, detail = record_browser(view, tracking_columns,
                                  f"trk_{dept}_{stat}_{typ}", title="Work Order & Job Card List",
@@ -2369,17 +2346,6 @@ def page_wr_review():
     cnt = {k: db.query("SELECT COUNT(*) n FROM work_requests WHERE status IN (%s)" %
                        ",".join("?" * len(v[1])), v[1])[0]["n"] for k, v in REVIEW_VIEWS.items()}
 
-    # Quick workload indicators before opening the request register.
-    pending_review = db.query("SELECT COUNT(*) n FROM work_requests WHERE status='NEW'")[0]["n"]
-    under_review = db.query("SELECT COUNT(*) n FROM work_requests WHERE status='STUDY'")[0]["n"]
-    total_requests = db.query("SELECT COUNT(*) n FROM work_requests")[0]["n"]
-    render_kpi_cards(st, [
-        ("Pending Review", pending_review, "New work requests awaiting Planning review", "", "clock"),
-        ("Under Review", under_review, "Work requests currently being assessed", "gold", "clock"),
-        ("Converted / Follow-up", cnt["follow"], "Requests converted to execution documents or follow-up", "", "work"),
-        ("Total Requests", total_requests, "All work requests recorded in the system", "", "request"),
-    ])
-
     view = st.segmented_control("Request Status", list(REVIEW_VIEWS), default="pending", key="rev_view",
                                 format_func=lambda k: f"{REVIEW_VIEWS[k][0]} ({cnt[k]})") or "pending"
     sts = REVIEW_VIEWS[view][1]
@@ -2406,7 +2372,11 @@ def page_wr_review():
             if str(state_key).startswith("rev_pick_"):
                 del st.session_state[state_key]
 
-    filtered = filter_bar(rows, rename)
+    filtered = apply_table_controls(
+        st, rows, rename, key=f"work_request_review_{view}",
+        search_placeholder="Search request number, requester, equipment, description...",
+        show_sort=True,
+    )
     if not filtered:
         return
 
