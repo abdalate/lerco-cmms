@@ -993,6 +993,8 @@ def dlg_group():
         req = seg("Requesting Department", [""] + PROD, "wg_req",
                   lambda x: "—" if not x else db.dept_en(x))
         tag, ename, loc = equip_inputs({}, 'equip_group')
+        notes = st.text_area("Notes", height=75, key="wg_notes",
+                             help="Optional notes about this combined job.")
         wrs = st.multiselect("Link Work Requests (WR)", list(names), format_func=names.get,
                              help="Only the Work Request is linked; its Work Orders, Services, and Inspections appear "
                                   "under the Work Group automatically.")
@@ -1000,7 +1002,7 @@ def dlg_group():
             try:
                 _register_equipment_master_values(tag, ename, loc)
                 no = db.create_group(d, title, req or None, tag, ename, loc, actor=ROLE,
-                                     wr_nos=wrs)
+                                     wr_nos=wrs, notes=notes)
                 done(f"Created — {no}" + (f" and linked {len(wrs)} Work Request(s)" if wrs else ""))
             except ValueError as e:
                 st.error(str(e))
@@ -3212,11 +3214,15 @@ def page_groups():
             st.markdown(f"**{sel['group_no']}** — {sel['title']}")
             st.progress(sel["progress"] / 100,
                         text=f"Overall Progress {sel['progress']}%")
-            if sel["wrs"]:
-                show_df(hier_rows(sel["wrs"], hours=False) and
-                        [dict(r) for r in hier_rows([dict(x, kind="WR") for x in sel["wrs"]],
-                                                    hours=False)],
-                        None, _h(len(sel["docs"]) + len(sel["wrs"]), 320))
+            if sel["wrs"] or sel.get("notes") or sel.get("remarks"):
+                group_row = dict(
+                    sel, kind="WG", key=sel["group_no"],
+                    equip=db.equipment_label(sel.get("tag_no"), sel.get("equipment_name"),
+                                             sel.get("location")),
+                    mh_today=0,
+                )
+                hierarchy = hier_rows([group_row], hours=False)
+                show_df(hierarchy, None, _h(len(sel["docs"]) + len(sel["wrs"]) + 1, 360))
             else:
                 st.info("No Work Requests linked yet — click Link Work Request.")
             closed = sel["status"] == "C"
