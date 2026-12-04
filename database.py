@@ -2333,6 +2333,7 @@ def _wr_docs(upto=None, today=None):
                    + cond + " ORDER BY doc_no", par):
         add(j["wr_no"], {
             "kind": "WO", "doc_no": j["doc_no"], "description": j["description"],
+            "notes": j.get("notes") or j.get("remarks") or "",
             "dept": j["exec_dept"], "party": dept_en(j["exec_dept"]), "status": j["status"],
             "progress": 100 if j["status"] == "C" else (j["progress"] or 0),
             "est_hours": j["est_hours"], "start_date": j["start_date"],
@@ -2344,6 +2345,7 @@ def _wr_docs(upto=None, today=None):
                    + cond + " ORDER BY doc_no", par):
         add(s["wr_no"], {
             "kind": "SR", "doc_no": s["doc_no"], "description": s["description"],
+            "notes": s.get("notes") or s.get("remarks") or "",
             "dept": None, "party": SERVICE_TYPES.get(s["service_type"], s["service_type"])
                      + (f" — {s['executor']}" if s.get("executor") else ""),
             "status": s["status"], "progress": 100 if s["status"] == "C" else (s.get("progress") or 0),
@@ -2356,7 +2358,7 @@ def _wr_docs(upto=None, today=None):
                    + cond + " ORDER BY doc_no", par):
         sub = (t["submitted_at"] or "")[:10]
         add(t["wr_no"], {
-            "kind": "TIR", "doc_no": t["doc_no"],
+            "kind": "TIR", "doc_no": t["doc_no"], "notes": t.get("notes") or "",
             "description": TIR_SCOPE.get(t["scope"], t["scope"] or "")
                            + (f" — {' '.join(t['requesting_note'].split())}" if t["requesting_note"] else ""),
             "dept": "INSP", "party": dept_en("INSP"), "status": t["status"],
@@ -2386,7 +2388,7 @@ def _wr_entry(w, ch):
         "equip": equipment_label(w["tag_no"], w["equipment_name"], w["location"]),
         "requesting_dept": w["requesting_dept"], "exec_dept": w["exec_dept"],
         "wr_status": w["status"], "status": overall, "group_no": w["group_no"],
-        "reject_reason": w["reject_reason"], "children": ch,
+        "reject_reason": w["reject_reason"], "notes": w.get("notes") or "", "children": ch,
         "progress": calc_progress(ch) if ch else 0,
         "mh_today": sum(c["mh_today"] for c in ch),
         "start_date": min(starts) if starts else None,
