@@ -19,19 +19,25 @@ def _style_chart(chart, height):
     )
 
 
-def render_bar_chart(st, pd, rows, x_col, y_col, color_col=None, height=220):
+def render_bar_chart(st, pd, rows, x_col, y_col, color_col=None, height=220,
+                     color_domain=None, color_range=None):
     df = pd.DataFrame(rows)
     if df.empty:
         return
     enc = {
         "x": alt.X(f"{x_col}:N", sort=None, title=None,
-                   axis=alt.Axis(labelAngle=-15 if len(df) > 4 else 0)),
-        "y": alt.Y(f"{y_col}:Q", title=y_col),
+                   axis=alt.Axis(labelAngle=0, labelLimit=180, labelPadding=7)),
+        "y": alt.Y(f"{y_col}:Q", title=None, stack="zero" if color_col else None),
         "tooltip": [x_col, y_col] + ([color_col] if color_col else []),
     }
     if color_col:
-        enc["color"] = alt.Color(f"{color_col}:N",
-                                 scale=alt.Scale(range=CHART_PALETTE))
+        enc["color"] = alt.Color(
+            f"{color_col}:N",
+            scale=alt.Scale(domain=color_domain, range=color_range)
+            if color_domain and color_range else alt.Scale(range=CHART_PALETTE),
+            legend=alt.Legend(title=None, orient="bottom", columns=3,
+                              labelLimit=140),
+        )
         chart = alt.Chart(df).mark_bar(cornerRadiusTopLeft=5,
                                        cornerRadiusTopRight=5, size=34).encode(**enc)
     else:
