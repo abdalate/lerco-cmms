@@ -1300,14 +1300,15 @@ def page_dashboard():
             st.info("No Work Requests recorded.")
     with t2:
         if wo_rows:
-            df = pd.DataFrame([{"Department": db.dept_en(r["exec_dept"]),
+            chart_rows = [{"Department": db.dept_en(r["exec_dept"]),
                 "Status": fmt_status(r["status"]), "Work Orders": int(r["n"])}
-                for r in wo_rows])
-            pivot = df.pivot_table(index="Department", columns="Status",
-                values="Work Orders", aggfunc="sum", fill_value=0)
+                for r in wo_rows]
             chart_left, chart_center, chart_right = st.columns([1, 6, 1], gap="small")
             with chart_center:
-                st.bar_chart(pivot, height=300)
+                render_bar_chart(st, pd, chart_rows, "Department", "Work Orders",
+                                 color_col="Status", color_domain=["Completed", "In Progress", "Pending"],
+                                 color_range=["#4E7A3E", "#A6CC3A", "#AEB7A5"],
+                                 height=190)
         else:
             st.info("No Work Orders recorded.")
         st.caption(f"Completed Work Orders: {wo_completed} · Open Work Orders: {wo_open} · "
@@ -2022,7 +2023,15 @@ def page_production_dashboard():
                     "Open": vals["Open"], "Completed": vals["Completed"]}
                    for code, vals in sorted(wo_by_dept.items())]
         if wo_data:
-            st.bar_chart(pd.DataFrame(wo_data).set_index("Maintenance Department"), height=280)
+            chart_rows = [
+                {"Maintenance Department": row["Maintenance Department"],
+                 "Status": status, "Work Orders": row[status]}
+                for row in wo_data for status in ("Completed", "Open")
+                if row[status]
+            ]
+            render_bar_chart(st, pd, chart_rows, "Maintenance Department", "Work Orders",
+                             color_col="Status", color_domain=["Completed", "Open"],
+                             color_range=["#4E7A3E", "#A6CC3A"], height=185)
         else:
             st.info("No Work Orders have been issued for this department.")
 
