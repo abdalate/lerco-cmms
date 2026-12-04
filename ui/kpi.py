@@ -51,7 +51,7 @@ def render_kpi_cards(st, cards, columns=None, top_margin=0):
             safe_note = str(note).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             safe_value = str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             col.markdown(
-                f'<div class="planning-kpi {tone}">'
+                f'<div class="planning-kpi {tone}" style="max-width:250px; min-width:0; margin-left:auto; margin-right:auto;">'
                 f'<div class="planning-kpi-icon"><svg viewBox="0 0 24 24" fill="none" '
                 f'stroke="currentColor" stroke-width="1.9" stroke-linecap="round" '
                 f'stroke-linejoin="round">{icon}</svg></div>'
