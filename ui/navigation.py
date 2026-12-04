@@ -10,9 +10,19 @@ NAV_ICONS = {
     "daily": "today", "settings": "settings",
 }
 
+
+def _balanced_rows(items, max_per_row=6):
+    """Split destinations into balanced rows without leaving a single orphan."""
+    total = len(items)
+    if total <= max_per_row:
+        return [items]
+    row_count = ceil(total / max_per_row)
+    per_row = ceil(total / row_count)
+    return [items[index:index + per_row] for index in range(0, total, per_row)]
+
+
 def render_navigation(st, role, menu, badges=None):
-    """Render authorized destinations as a clean, two-row navigation grid."""
-    badges = badges or {}
+    """Render authorized destinations in a balanced workspace grid, without counts."""
     keys = [key for key, _label, _page in menu]
     if not keys:
         return None
@@ -26,29 +36,20 @@ def render_navigation(st, role, menu, badges=None):
     if st.session_state.get(menu_key) not in keys:
         st.session_state[menu_key] = keys[0]
 
-    st.markdown(
-        '<div class="lerco-nav-caption">WORKSPACE</div>',
-        unsafe_allow_html=True,
-    )
+    st.markdown('<div class="lerco-nav-caption">WORKSPACE</div>', unsafe_allow_html=True)
     with st.container(key="lerco_navigation"):
-        for row_index in range(ceil(len(menu) / 6)):
-            row_items = menu[row_index * 6:(row_index + 1) * 6]
-            columns = st.columns(6, gap="small")
+        for row_items in _balanced_rows(menu, max_per_row=6):
+            columns = st.columns(len(row_items), gap="small")
             for column, (key, label, _page) in zip(columns, row_items):
                 display_label = re.sub(r"^[^\w]+", "", label).strip()
-                if badges.get(key) and key not in ("sr", "review", "tir"):
-                    display_label = f"{display_label}  ·  {badges[key]}"
                 active = st.session_state.get(menu_key) == key
                 with column:
                     if st.button(
-                        display_label,
-                        key=f"nav_{role}_{key}",
+                        display_label, key=f"nav_{role}_{key}",
                         type="primary" if active else "secondary",
                         icon=f":material/{NAV_ICONS.get(key, 'apps')}:",
-                        use_container_width=True,
-                        help=display_label,
+                        use_container_width=True, help=display_label,
                     ):
                         st.session_state[menu_key] = key
                         st.rerun()
-
     return st.session_state.get(menu_key, keys[0])
