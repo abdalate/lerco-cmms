@@ -2395,7 +2395,7 @@ def page_wr_review():
                 del st.session_state[state_key]
 
     filtered = apply_table_controls(
-        st, rows, rename, key=f"work_request_review_{view}",
+        st, rows, rename, key="work_request_review",
         filters=[
             {"key": "status", "label": "Request Status", "field": "status", "inline": True,
              "width": 1.75, "options": ["Pending Review", "Converted — Follow-up"],
@@ -2421,7 +2421,7 @@ def page_wr_review():
         return
 
     # تُحفظ حالة اختيار الصف بواسطة Streamlit؛ وجود اختيار سابق يفعّل عرض التفاصيل.
-    table_key = f"rev_pick_{view}_{len(filtered)}"
+    table_key = f"rev_pick_{len(filtered)}"
     selection_state = st.session_state.get(table_key, {})
     selected_indexes = []
     try:
