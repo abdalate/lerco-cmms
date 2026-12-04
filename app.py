@@ -3204,9 +3204,10 @@ def page_groups():
     rows = [dict(g, depts_s=" + ".join(map(db.dept_en, g["depts"])) or "—",
                  st_ar=fmt_status(g["status"]), n_wr=len(g["wrs"]), n_docs=len(g["docs"]))
             for g in groups]
-    sel, detail = record_browser(rows, {"group_no": "No.", "title": "Work", "st_ar": "Status",
-                                        "progress": "Overall Progress %", "n_wr": "Requests",
-                                        "n_docs": "Documents", "depts_s": "Departments"},
+    sel, detail = record_browser(rows, {"group_no": "No.", "title": "Work", "notes": "Notes",
+                                        "st_ar": "Status", "progress": "Overall Progress %",
+                                        "n_wr": "Requests", "n_docs": "Documents",
+                                        "depts_s": "Departments"},
                                  f"wg_{show_closed}", title="Work Group List",
                                  height=_h(len(rows), 440), progress="Overall Progress %")
     if sel:
