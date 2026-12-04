@@ -442,7 +442,7 @@ def _migrate(conn):
                                         "parent_job", "need", "plan_ref", "plan_code", "src_tir", "src_jc",
                                         "cost_center", "materials", "special_equip", "requesting_entity"]),
                          ("service_requests", ["equipment_name", "location", "wr_no", "plan_code",
-                              "executor", "accepted_date", "accepted_by"])):
+                              "executor", "accepted_date", "accepted_by", "priority"])):
         have = _cols(conn, table)
         if table == "service_requests" and have and "accepted_date" not in have:
             legacy_sr_acceptance = True
@@ -1416,7 +1416,7 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
               job_no=None, tag_no=None, from_date=None, to_date=None,
               est_hours=None, category=None, contact=None, planning_note=None,
               legacy_no=None, equipment_name=None, location=None, actor=None,
-              wr_no=None, executor=None):
+              wr_no=None, executor=None, priority=None):
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
     if actor not in (None, "PLN"):
         raise ValueError("Service Requests are issued by Planning only — submit a Work Request for Planning review")
@@ -1453,12 +1453,12 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
         conn.execute(
             "INSERT INTO service_requests(doc_no,doc_date,requesting_dept,job_no,"
             "tag_no,equipment_name,location,service_type,description,from_date,to_date,"
-            "est_hours,category,contact,planning_note,legacy_no,wr_no,plan_code,executor)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "est_hours,category,contact,planning_note,legacy_no,wr_no,plan_code,executor,priority)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (no, _iso(doc_date), requesting_dept, job_no, _clean(tag_no) or None,
              _clean(equipment_name), _clean(location), service_type,
              desc_final, _iso(from_date), _iso(to_date), est_hours,
-             category, contact, planning_note, legacy_no, wr_no or None, code, executor))
+             category, contact, planning_note, legacy_no, wr_no or None, code, executor, priority))
         if wr_no:
             conn.execute("UPDATE work_requests SET status=CASE WHEN status IN ('NEW','STUDY')"
                          " THEN 'SERVICE' ELSE status END, linked_sr=COALESCE(linked_sr,?),"
