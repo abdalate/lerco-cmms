@@ -32,7 +32,7 @@ def render_lerco_brand(st, department=None, user_name=None, detail=None):
     with st.container(key="lerco_header"):
         if department:
             brand_col, dept_col, action_col = st.columns(
-                [1.45, 1.15, 0.28], vertical_alignment="center"
+                [1.5, 1.1, 0.25], vertical_alignment="center"
             )
         else:
             _left_space, brand_col, _right_space = st.columns(
@@ -42,14 +42,14 @@ def render_lerco_brand(st, department=None, user_name=None, detail=None):
         with brand_col:
             if department:
                 logo_col, company_col = st.columns(
-                    [1.05, 4.2], vertical_alignment="center"
+                    [1.0, 4.25], vertical_alignment="center"
                 )
             else:
                 _brand_gap_left, logo_col, company_col, _brand_gap_right = st.columns(
-                    [0.25, 1.05, 4.2, 0.25], vertical_alignment="center"
+                    [0.25, 1.0, 4.25, 0.25], vertical_alignment="center"
                 )
             with logo_col:
-                st.image(logo_bytes, width=122)
+                st.image(logo_bytes, width=116)
             with company_col:
                 st.markdown(
                     '<div class="lerco-header-company">الشركة الليبية الإماراتية لتكرير النفط</div>'
