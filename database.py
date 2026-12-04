@@ -2267,7 +2267,7 @@ def _link_wr(conn, wr_no, group_no, actor=None):
 
 def create_group(doc_date, title, requesting_dept=None, tag_no=None,
                  equipment_name=None, location=None, remarks=None, actor=None,
-                 wr_nos=()):
+                 wr_nos=(), notes=None):
     """عمل رئيسي جديد؛ يُربط عند الإنشاء بطلبات عمل (WR) فقط."""
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
     if not _clean(title):
@@ -2276,9 +2276,9 @@ def create_group(doc_date, title, requesting_dept=None, tag_no=None,
         no = _next_number(conn, "WG", "PLN", _as_date(doc_date))
         conn.execute(
             "INSERT INTO work_groups(group_no,title,doc_date,requesting_dept,tag_no,"
-            "equipment_name,location,remarks) VALUES(?,?,?,?,?,?,?,?)",
+            "equipment_name,location,remarks,notes) VALUES(?,?,?,?,?,?,?,?,?)",
             (no, _clean(title), _iso(doc_date), requesting_dept, _clean(tag_no) or None,
-             _clean(equipment_name), _clean(location), remarks))
+             _clean(equipment_name), _clean(location), remarks, _clean(notes) or _clean(remarks) or None))
         log_event(conn, no, "WG_CREATED", actor or "PLN", _clean(title))
         for wr_no in wr_nos or ():
             _link_wr(conn, wr_no, no, actor)
