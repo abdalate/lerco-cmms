@@ -1431,34 +1431,7 @@ def page_department_dashboard():
                  "Percentage": 100 - completed_pct, "Count": total - completed_count, "Total": total},
             ])
     if chart_rows:
-        chart_data = pd.DataFrame(chart_rows)
-        bars = alt.Chart(chart_data).mark_bar(size=34).encode(
-            y=alt.Y("Document Type:N", sort=["Work Orders", "Job Cards"],
-                    title=None, axis=alt.Axis(labelFontSize=13, labelPadding=12)),
-            x=alt.X("Percentage:Q", stack="zero", scale=alt.Scale(domain=[0, 100]),
-                    title="Completion (%)",
-                    axis=alt.Axis(values=[0, 20, 40, 60, 80, 100],
-                                  labelExpr="datum.value + '%'")),
-            color=alt.Color("Status:N",
-                            scale=alt.Scale(domain=["Completed", "Remaining"],
-                                            range=["#1685D8", "#D9E2F2"]),
-                            legend=alt.Legend(title=None, orient="top")),
-            order=alt.Order("Status:N", sort="ascending"),
-            tooltip=["Document Type:N", "Status:N", "Count:Q", "Total:Q",
-                     alt.Tooltip("Percentage:Q", format=".1f", title="Percentage")],
-        )
-        labels = alt.Chart(chart_data).mark_text(fontSize=12, fontWeight="bold").encode(
-            y=alt.Y("Document Type:N", sort=["Work Orders", "Job Cards"], title=None),
-            x=alt.X("Percentage:Q", stack="center"),
-            detail="Status:N",
-            text=alt.Text("Percentage:Q", format=".1f"),
-            color=alt.condition(alt.datum.Status == "Completed",
-                                alt.value("#FFFFFF"), alt.value("#263238")),
-        )
-        st.altair_chart((bars + labels).properties(
-            height=150
-        ).configure_view(strokeOpacity=0).configure_axis(gridColor="#80808033"),
-            use_container_width=True)
+        render_completion_bar(st, pd, chart_rows, height=135)
     else:
         st.info("No Work Orders or Job Cards are assigned to this department yet.")
 
