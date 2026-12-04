@@ -1,5 +1,7 @@
 """Shared LERCO CMMS visual system and page-specific styles."""
 
+CHART_PALETTE = ["#24452B", "#8AB851", "#4E7A3E", "#D97706", "#A6CC3A", "#65745B"]
+
 GLOBAL_CSS = """<style>
 :root {
   --lerco-leaf:#8AB851; --lerco-lime:#A6CC3A; --lerco-yellow:#DEE244;
