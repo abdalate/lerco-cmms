@@ -1296,8 +1296,8 @@ def page_dashboard():
         if rows:
             chart_left, chart_center, chart_right = st.columns([1, 6, 1], gap="small")
             with chart_center:
-                render_bar_chart(st, pd, rows, "Status", "Count", height=210,
-                                 chart_width=440, bar_size=78,
+                render_bar_chart(st, pd, rows, "Status", "Count", height=260,
+                                 chart_width=600, bar_size=88,
                                  chart_background="#FFFFFF", band_padding_inner=0.0)
         else:
             st.info("No Work Requests recorded.")
@@ -1311,7 +1311,7 @@ def page_dashboard():
                 render_bar_chart(st, pd, chart_rows, "Department", "Work Orders",
                                  color_col="Status", color_domain=["Completed", "In Progress", "Pending"],
                                  color_range=["#4E7A3E", "#A6CC3A", "#87957D"],
-                                 height=230, chart_width=440, bar_size=78,
+                                 height=270, chart_width=600, bar_size=88,
                                  chart_background="#FFFFFF", band_padding_inner=0.0)
         else:
             st.info("No Work Orders recorded.")
@@ -1323,8 +1323,8 @@ def page_dashboard():
         if rows:
             chart_left, chart_center, chart_right = st.columns([1, 6, 1], gap="small")
             with chart_center:
-                render_bar_chart(st, pd, rows, "Status", "Count", height=210,
-                                 chart_width=440, bar_size=78,
+                render_bar_chart(st, pd, rows, "Status", "Count", height=260,
+                                 chart_width=600, bar_size=88,
                                  chart_background="#FFFFFF", band_padding_inner=0.0)
         else:
             st.info("No Service Requests recorded.")
