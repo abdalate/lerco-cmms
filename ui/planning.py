@@ -6,9 +6,9 @@ from ui.kpi import render_kpi_cards
 from ui.theme import apply_planning_theme
 
 _PRIORITY_CELL = {
-    "Emergency": ("#FF4C4C", "#FFFFFF", "#D93636"),
-    "Urgent": ("#FFFF4C", "#594600", "#D6D63D"),
-    "Shutdown": ("#FDBA55", "#56300B", "#D28E2E"),
+    "Emergency": ("#FCE8E8", "#7A2020", "#D93636"),
+    "Urgent": ("#FFFDE0", "#594600", "#D6D63D"),
+    "Shutdown": ("#FFF1DF", "#56300B", "#D28E2E"),
     "Normal": ("#FFFFFF", "#354A39", "#C8D8B8"),
 }
 
@@ -76,21 +76,20 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
     } for index, row in enumerate(filtered, 1)]
     dataframe = pd.DataFrame(table_rows)
 
-    # Keep the table calm: use the approved priority colours in the Priority cell only.
-    def priority_cell_style(row):
+    # Apply a subtle priority tint across each Work Queue row only.
+    def priority_row_style(row):
         background, foreground, border = _PRIORITY_CELL.get(
-            str(row.get("Priority", "")).strip(), ("", "", "")
+            str(row.get("Priority", "")).strip(), ("#FFFFFF", "#354A39", "#C8D8B8")
         )
-        styles = [""] * len(row)
-        if background and "Priority" in row.index:
+        styles = [f"background-color:{background};color:#26352A;"] * len(row)
+        if "Priority" in row.index:
             styles[list(row.index).index("Priority")] = (
-                f"background-color:#FFFFFF;color:{foreground};"
-                f"border-left:4px solid {background};border-top:1px solid {border};"
-                f"border-bottom:1px solid {border};font-weight:800;text-align:center;"
+                f"background-color:{background};color:{foreground};"
+                f"border-left:4px solid {border};font-weight:800;text-align:center;"
             )
         return styles
 
-    styled_df = dataframe.style.apply(priority_cell_style, axis=1)
+    styled_df = dataframe.style.apply(priority_row_style, axis=1)
     fixed_widths = {"Description": 280, "Notes": 230}
     column_widths = {}
     for column in dataframe.columns:
