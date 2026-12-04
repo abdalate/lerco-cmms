@@ -146,7 +146,9 @@ def _maint(D, y, m):
         " SUM(l.ot_hours) ot, SUM(l.cont_hours) cont FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no"
         " WHERE j.exec_dept=? AND l.work_date BETWEEN ? AND ? GROUP BY j.doc_type, j.category, j.cat_set",
         (D, s, e))
-    reg = sum((r["spv"] or 0) + (r["tech"] or 0) for r in hrs)
+    tech = sum(r["tech"] or 0 for r in hrs)
+    spv = sum(r["spv"] or 0 for r in hrs)
+    reg = tech + spv  # إجمالي الساعات العادية؛ الاستغلال نفسه يُحسب للفنيين فقط
     ot = sum(r["ot"] or 0 for r in hrs)
     cont = sum(r["cont"] or 0 for r in hrs)
     wo_h = [r for r in hrs if r["doc_type"] == "WO" and r["cat_set"]]
@@ -154,16 +156,16 @@ def _maint(D, y, m):
     pl_h = sum((r["spv"] or 0) + (r["tech"] or 0) + (r["ot"] or 0) + (r["cont"] or 0)
                for r in wo_h if r["category"] in ("PM", "PD"))
     planned = _pct(pl_h, wo_total)
-    mp = db.query("SELECT COUNT(*) days, SUM(supervisors+technicians) heads FROM manpower_daily"
-                  " WHERE dept=? AND report_date BETWEEN ? AND ? AND supervisors+technicians>0", (D, s, e))[0]
+    mp = db.query("SELECT COUNT(*) days, SUM(technicians) heads FROM manpower_daily"
+                  " WHERE dept=? AND report_date BETWEEN ? AND ? AND technicians>0", (D, s, e))[0]
     avail = (mp["heads"] or 0) * shift
-    util = _pct(reg, avail)
+    util = _pct(tech, avail)
     lab_days = db.query("SELECT COUNT(DISTINCT l.work_date) n FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no"
                         " WHERE j.exec_dept=? AND l.work_date BETWEEN ? AND ?", (D, s, e))[0]["n"]
     if lab_days and mp["days"] < lab_days:
-        notes.append(f"Manpower (headcount) was entered for {mp['days']} of {lab_days} working days — "
-                     "utilization may be understated" if mp["days"] else
-                     "Manpower (headcount) was not entered — utilization cannot be calculated")
+        notes.append(f"Technician attendance was entered for {mp['days']} of {lab_days} working days — "
+                     "technician utilization may be understated" if mp["days"] else
+                     "Technician attendance was not entered — utilization cannot be calculated")
     # estimate accuracy
     est = db.query(
         "SELECT j.est_hours est, COALESCE((SELECT SUM(spv_hours+tech_hours+ot_hours+cont_hours)"
@@ -175,6 +177,29 @@ def _maint(D, y, m):
         acc = round(100 - abs(act_t / est_t - 1) * 100, 1)
     elif est:
         notes.append("Completed Work Orders have estimates but no recorded hours — estimate accuracy not calculated")
+    # Annual Plan items assigned to this maintenance department.
+    plan_month_rows, plan_month_total, plan_month_sent, plan_month_done = [], 0, 0, 0
+    plan_ytd_total, plan_ytd_done, plan_ytd_overdue = 0, 0, 0
+    for P in db.dept_codes("PRODUCTION"):
+        annual = db.plan_items_list(y, P, D)
+        month_items = [i for i in annual if i["month"] == m]
+        ytd_items = [i for i in annual if i["month"] <= m]
+        month_sent = sum(1 for i in month_items if i.get("wr_no"))
+        month_done = sum(1 for i in month_items if i.get("status") == "C")
+        ytd_done = sum(1 for i in ytd_items if i.get("status") == "C")
+        ytd_overdue = sum(1 for i in ytd_items
+                          if i["month"] < m and i.get("status") != "C")
+        plan_month_total += len(month_items)
+        plan_month_sent += month_sent
+        plan_month_done += month_done
+        plan_ytd_total += len(ytd_items)
+        plan_ytd_done += ytd_done
+        plan_ytd_overdue += ytd_overdue
+        plan_month_rows.append([
+            db.dept_en(P), len(month_items), month_sent, month_done, len(ytd_items),
+            ytd_done, ytd_overdue
+        ])
+
     # rework + repeats + JC closures + spares
     rw = db.query("SELECT COUNT(*) n FROM events e JOIN jobs j ON j.doc_no=e.doc_no WHERE e.event='JOB_RETURNED'"
                   " AND j.exec_dept=? AND substr(e.ts,1,10) BETWEEN ? AND ?", (D, s, e))[0]["n"]
@@ -200,10 +225,19 @@ def _maint(D, y, m):
             ("Open Work Orders", len(bl)), ("Estimated hours", round(bl_hours, 1)),
             (f"Older than {age_lim:g} days", aged)]),
         _sec("Manpower & hours", [
-            ("Regular hours (SPV + TECH)", round(reg, 1)), ("Overtime hours", round(ot, 1)),
-            ("Contractor hours", round(cont, 1)), ("Available hours", round(avail, 1)),
+            ("Regular technician hours (TECH)", round(tech, 1)),
+            ("Supervisor hours (SPV)", round(spv, 1)), ("Overtime hours", round(ot, 1)),
+            ("Contractor hours", round(cont, 1)),
+            ("Available technician hours", round(avail, 1)),
             ("Utilization (%)", util if util is not None else "—"),
             ("Overtime share (%)", _pct(ot, reg + ot) if reg + ot else "—")]),
+        _sec("Annual Plan", [
+            ("Planned items this month", plan_month_total),
+            ("Work Requests submitted this month", plan_month_sent),
+            ("Completed plan items this month", plan_month_done),
+            ("Planned items year-to-date", plan_ytd_total),
+            ("Completed plan items year-to-date", plan_ytd_done),
+            ("Overdue incomplete plan items year-to-date", plan_ytd_overdue)]),
         _sec("Quality & planning", [
             ("Planned work — PM+PD share of Work Order hours (%)", planned if planned is not None else "—"),
             ("Estimate accuracy (%)", acc if acc is not None else "—"),
@@ -229,6 +263,13 @@ def _maint(D, y, m):
         _comp("maint", "planned", "Planned work share", planned,
               None if planned is None else 100.0 * planned / plan_t),
     ]
+    sections.insert(3, _sec(
+        "Annual Plan by Production Department",
+        cols=["Production Department", "Planned This Month", "Requests Submitted",
+              "Completed This Month", "Planned YTD", "Completed YTD", "Overdue YTD"],
+        rows=plan_month_rows,
+        note="Plan-item completion follows the status of the linked execution documents; the underlying requests remain individually traceable."
+    ))
     return sections, comps, notes
 
 
@@ -255,8 +296,11 @@ def _prod(P, y, m):
     acc = _avg([_days(r["end_date"], r["accepted_date"]) for r in db.query(
         "SELECT end_date, accepted_date FROM jobs WHERE requesting_dept=? AND status='C' AND close_reason IS NULL"
         " AND accepted_date IS NOT NULL AND " + _in("accepted_date"), (P, s, e))])
-    waiting = db.query("SELECT end_date FROM jobs WHERE requesting_dept=? AND status='C' AND accepted_date IS NULL"
-                       " AND end_date<=?", (P, asof))
+    waiting = db.query("SELECT end_date FROM jobs WHERE requesting_dept=? AND status='C' "
+                       "AND accepted_date IS NULL AND auto_closed_at IS NULL AND end_date<=?", (P, asof))
+    auto_closed = db.query("SELECT COUNT(*) n FROM jobs WHERE requesting_dept=? "
+                           "AND auto_closed_at IS NOT NULL AND substr(auto_closed_at,1,10) BETWEEN ? AND ?",
+                           (P, s, e))[0]["n"]
     oldest = max([_days(r["end_date"], asof) or 0 for r in waiting], default=0)
     items = [i for i in db.plan_due_items(P, on_date=end) if i["year"] == y and i["month"] == m]
     sent = sum(1 for i in items if i["state"] == "SENT")
@@ -277,7 +321,8 @@ def _prod(P, y, m):
                              ("Work Order issue → completion (days)", wo_cycle if wo_cycle is not None else "—"),
                              ("Completion → my acceptance (days)", acc if acc is not None else "—"),
                              ("Completed work awaiting my acceptance now", len(waiting)),
-                             ("Oldest waiting (days)", oldest)]),
+                             ("Oldest waiting (days)", oldest),
+                             ("Administratively closed without actual acceptance", auto_closed)]),
         _sec("Annual plan items due this month", [("Due", len(items)), ("Work Request sent", sent),
                                                   ("Completed", plan_done)]),
     ]
