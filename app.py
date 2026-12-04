@@ -463,12 +463,12 @@ RECORD_BROWSER_PANEL_HEIGHT = 580
 RECORD_BROWSER_TABLE_HEIGHT = 480
 
 
-def record_browser(rows, rename, key, title="Records", height=None, progress=None):
+def record_browser(rows, rename, key, title="Records", height=None, progress=None, filter_rows=True):
     """Show a full-width table, then an equal-width table/details layout with internal scrolling."""
     if not rows:
         st.info("No data available.")
         return None, None
-    filtered = filter_bar(rows, rename)
+    filtered = filter_bar(rows, rename) if filter_rows else list(rows)
     if not filtered:
         return None, None
 
@@ -1641,22 +1641,36 @@ def _job_editable(job):
 
 
 def page_tracking():
-    # Match the compact search/filter control pattern used on the Planning home page.
-    f = st.columns([2, 2, 2, 4], gap="medium")
+    # Compact, single-row controls for Planning and maintenance tracking.
     dept_options = [""] + list(MAINT)
-    dept = ROLE if ROLE in MAINT else f[0].selectbox(
-        "Executing Department", dept_options, key="trk_dept",
-        format_func=lambda x: "All" if not x else db.dept_en(x))
-    stat = f[1].selectbox(
+    type_options = ["WO", "JC", ""] if ROLE == "PLN" else ["", "WO", "JC"]
+    control_widths = ([1.25, 1.15, 1.25, 1.65, 3.7] if ROLE not in MAINT
+                      else [1.25, 1.25, 1.7, 3.7])
+    controls = st.columns(control_widths, gap="small", vertical_alignment="bottom")
+    index = 0
+    if ROLE in MAINT:
+        dept = ROLE
+    else:
+        dept = controls[index].selectbox(
+            "Executing Department", dept_options, key="trk_dept",
+            format_func=lambda x: "All" if not x else db.dept_en(x))
+        index += 1
+    stat = controls[index].selectbox(
         "Status", ["", "P", "O", "C"], key="trk_stat",
         format_func=lambda x: "All" if not x else fmt_status(x))
-    type_options = ["WO", "JC", ""] if ROLE == "PLN" else ["", "WO", "JC"]
-    typ = f[2].selectbox(
+    index += 1
+    typ = controls[index].selectbox(
         "Type", type_options, key="trk_typ_pln" if ROLE == "PLN" else "trk_typ",
         format_func=lambda x: {"WO": "Work Orders", "JC": "Job Card", "": "All"}[x])
-    sort_order = f[3].selectbox(
+    index += 1
+    sort_order = controls[index].selectbox(
         "Sort by", ["Date (newest first)", "Date (oldest first)", "Document No. (A–Z)"],
         key="trk_sort_order")
+    index += 1
+    search_text = controls[index].text_input(
+        "Search", key="trk_search",
+        placeholder="Number, description, or equipment…")
+
     sql, params = "SELECT * FROM jobs WHERE 1=1", []
     for col, val in (("exec_dept", dept), ("status", stat), ("doc_type", typ)):
         if val:
@@ -1676,10 +1690,32 @@ def page_tracking():
                         "status": "Status"}
     if typ != "JC":
         tracking_columns["progress"] = "Progress %"
+
+    terms = (search_text or "").strip().lower().split()
+    if terms:
+        view = [row for row in view
+                if all(term in " ".join(str(row.get(k) or "") for k in tracking_columns).lower()
+                       for term in terms)]
+
+    # Keep the default browser payload compact; searching always covers the complete result set.
+    count_col, toggle_col = st.columns([6, 1.6], vertical_alignment="center")
+    if len(view) > MAX_ROWS:
+        show_all = toggle_col.toggle(f"Show all {len(view)} rows", key="trk_show_all")
+        count_col.caption(
+            f"Showing {len(view) if show_all else MAX_ROWS} of {len(view)} records"
+            + (" — search to narrow the list." if not terms else " matching the search.")
+        )
+        if not show_all:
+            view = view[:MAX_ROWS]
+    else:
+        count_col.caption(f"{len(view)} records" + (" matching the search." if terms else ""))
+        st.session_state["trk_show_all"] = False
+
     sel, detail = record_browser(view, tracking_columns,
                                  f"trk_{dept}_{stat}_{typ}", title="Work Order & Job Card List",
                                  height=_h(len(view), 520),
-                                 progress="Progress %" if typ != "JC" else None)
+                                 progress="Progress %" if typ != "JC" else None,
+                                 filter_rows=False)
     if sel:
         with detail:
             job = db.get_job(sel["doc_no"])
