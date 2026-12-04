@@ -2107,26 +2107,74 @@ def page_my_requests():
         dlg_wr()
     if not is_maint and h[2].button("⚡ Job Card"):
         dlg_jc()
-    labels = {k: f"{k} ({sum(1 for i in items if f(i))})" for k, f in FILTERS.items()}
-    flt = st.segmented_control("View", list(FILTERS), format_func=labels.get, default="All",
-                               key="my_flt", label_visibility="collapsed") or "All"
-    shown = [i for i in items if FILTERS[flt](i)]
-    rows = [dict(i, kind_ar="Job Card" if i["kind"] == "JC" else "Work Request",
-                 equip=db.equipment_label(i["tag_no"], i["equipment_name"], i["location"]),
-                 ex=ex_label(i["exec_dept"], True)) for i in shown]
-    sel, detail = record_browser(rows, {"doc_no": "No.", "plan_code": "Plan Code", "kind_ar": "Type", "doc_date": "Date",
-                                        "equip": "Equipment", "description": "Description", "stage": "Stage",
-                                        "ex": "Executor", "progress": "Progress %"},
-                                 f"my_{ROLE}_{flt}", title="My Requests",
-                                 height=_h(len(rows), 480), progress="Progress %")
+
+    rows = [dict(
+        item,
+        kind_ar="Job Card" if item["kind"] == "JC" else "Work Request",
+        equip=db.equipment_label(item["tag_no"], item["equipment_name"], item["location"]),
+        ex=ex_label(item["exec_dept"], True),
+    ) for item in items]
+    if not rows:
+        st.info("No requests have been submitted.")
+        return
+
+    stage_options = list(range(len(db.STEP_NAMES)))
+    stage_labels = {index: label for index, label in enumerate(db.STEP_NAMES)}
+    kind_options = ["WR", "JC"]
+    kind_labels = {"WR": "Work Request", "JC": "Job Card"}
+    executor_options = sorted({row["exec_dept"] for row in rows if row.get("exec_dept")})
+    executor_labels = {code: db.dept_en(code) for code in executor_options}
+
+    filtered = apply_table_controls(
+        st, rows,
+        {"doc_no": "No.", "plan_code": "Plan Code", "kind_ar": "Type",
+         "doc_date": "Date", "equip": "Equipment", "description": "Description",
+         "stage": "Stage", "ex": "Executor", "progress": "Progress %"},
+        key=f"my_requests_{ROLE}",
+        filters=[
+            {
+                "key": "stage", "label": "Request Stage", "field": "step",
+                "inline": True, "width": 1.7, "options": stage_options,
+                "default": "All",
+                "format_func": lambda value: stage_labels.get(value, value),
+            },
+            {
+                "key": "kind", "label": "Document Type", "field": "kind",
+                "options": kind_options,
+                "format_func": lambda value: kind_labels.get(value, value),
+            },
+            {
+                "key": "executor", "label": "Executing Department", "field": "exec_dept",
+                "options": executor_options,
+                "format_func": lambda value: executor_labels.get(value, value),
+            },
+        ],
+        sort_options=["date_desc", "date_asc", "progress_asc", "progress_desc", "doc_asc"],
+        default_sort="date_desc",
+        date_key="doc_date",
+        search_placeholder="Search request number, equipment, description...",
+        show_sort=True,
+    )
+    if not filtered:
+        return
+
+    sel, detail = record_browser(
+        filtered,
+        {"doc_no": "No.", "plan_code": "Plan Code", "kind_ar": "Type",
+         "doc_date": "Date", "equip": "Equipment", "description": "Description",
+         "stage": "Stage", "ex": "Executor", "progress": "Progress %"},
+        f"my_{ROLE}_filtered", title="My Requests",
+        height=_h(len(filtered), 480), progress="Progress %",
+        filter_rows=False,
+    )
     if sel:
         with detail:
             stepper(sel["step"])
             st.markdown(f"**Status:** {sel['stage']}")
-            st.markdown(f"**Equipment:** {sel['equip']}  \n**Executing Party:** "
-                        f"{ex_label(sel['exec_dept'])}  \n**Related Documents:** "
+            st.markdown(f"**Equipment:** {sel['equip']}  \\n**Executing Party:** "
+                        f"{ex_label(sel['exec_dept'])}  \\n**Related Documents:** "
                         f"{sel['job_no'] or '—'}" +
-                        (f"  \n**Related to Job:** {sel['parent_job']}" if sel.get("parent_job") else ""))
+                        (f"  \\n**Related to Job:** {sel['parent_job']}" if sel.get("parent_job") else ""))
             for sr_no in sel.get("awaiting_sr", []):
                 st.success(f"Service completed {sr_no} — Do you accept the completed service?")
                 sr_note = st.text_input("Reason (required when returning the service)",
@@ -2172,6 +2220,7 @@ def page_my_requests():
             if sel["kind"] == "WR":
                 _sent_reports(sel["doc_no"])
             show_timeline(sel["doc_no"], 200)
+
 
 # ----------------------------------------------------------------------------
 # التخطيط: الرئيسية + مراجعة الطلبات
