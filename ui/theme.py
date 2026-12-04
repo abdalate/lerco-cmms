@@ -217,8 +217,7 @@ div[data-testid="stForm"] {
   background:#FFFFFF!important; box-shadow:0 3px 12px rgba(36,69,43,.055)!important;
 }
 [data-testid="stForm"] {
-  border:1px solid #C8D8B8!important; border-radius:13px!important;  padding:16px 18px!important; background:rgba(255,255,255,.97)!important;
-}
+  border:1px solid #C8D8B8!important; border-radius:13px!important;  padding:16px 18px!important; background:rgba(255,255,255,.97)!important;}
 .stButton button,.stDownloadButton button,[data-testid="stFormSubmitButton"] button {
   min-height:39px; border-radius:9px!important; font-weight:750!important;
   transition:background .15s ease,border-color .15s ease,box-shadow .15s ease;
@@ -437,8 +436,7 @@ div[data-testid="stElementContainer"]:has(.planning-kpi) {
 [data-testid="stHorizontalBlock"]:has(.planning-kpi) > [data-testid="column"] {
   min-width:0!important; display:flex!important; align-items:stretch!important;
 }[data-testid="stHorizontalBlock"]:has(.planning-kpi) > [data-testid="column"] > div {
-  width:100%!important; min-width:0!important;
-}
+  width:100%!important; min-width:0!important;}
 .planning-kpi-content { min-width:0!important; flex:1 1 auto!important; display:flex!important; flex-direction:column!important; justify-content:center!important; }
 .planning-kpi-label,.planning-kpi-note { overflow-wrap:anywhere!important; }
 .planning-kpi:hover { transform:translateY(-1px); box-shadow:0 5px 12px rgba(36,69,43,.09)!important; }
@@ -657,8 +655,7 @@ PLANNING_CSS = """
 .planning-kpi-icon {
   width:46px; height:46px; min-width:46px; flex:0 0 46px; border-radius:11px;
   display:flex; align-items:center; justify-content:center;
-  background:#EAF3D8; color:#455338;
-}
+  background:#EAF3D8; color:#455338;}
 .planning-kpi.gold .planning-kpi-icon { background:#F7F6D8; color:#6B7040; }
 .planning-kpi-icon svg { width:23px; height:23px; display:block; }
 .planning-kpi-content { min-width:0; flex:1 1 auto; display:flex; flex-direction:column; justify-content:center; }
@@ -751,7 +748,7 @@ PLANNING_CSS = """
   margin-right:auto!important;
 }
 """
- 
+
 def apply_planning_theme(st):
     """Inject the page-scoped Planning stylesheet."""
     st.markdown(f"<style>{PLANNING_CSS}</style>", unsafe_allow_html=True)
