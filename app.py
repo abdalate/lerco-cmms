@@ -1666,57 +1666,59 @@ def _job_editable(job):
 
 
 def page_tracking():
-    # Compact, single-row controls for Planning and maintenance tracking.
-    dept_options = [""] + list(MAINT)
-    type_options = ["WO", "JC", ""] if ROLE == "PLN" else ["", "WO", "JC"]
-    control_widths = ([1.25, 1.15, 1.25] if ROLE not in MAINT
-                      else [1.25, 1.25])
-    controls = st.columns(control_widths, gap="small", vertical_alignment="bottom")
-    index = 0
+    # Primary controls: status, search, and sort. Department, type, and priority
+    # remain available as secondary filters where the user's role permits them.
+    params = []
+    sql = "SELECT * FROM jobs WHERE 1=1"
     if ROLE in MAINT:
-        dept = ROLE
-    else:
-        dept = controls[index].selectbox(
-            "Executing Department", dept_options, key="trk_dept",
-            format_func=lambda x: "All" if not x else db.dept_en(x))
-        index += 1
-    stat = controls[index].selectbox(
-        "Status", ["", "P", "O", "C"], key="trk_stat",
-        format_func=lambda x: "All" if not x else fmt_status(x))
-    index += 1
-    typ = controls[index].selectbox(
-        "Type", type_options, key="trk_typ_pln" if ROLE == "PLN" else "trk_typ",
-        format_func=lambda x: {"WO": "Work Orders", "JC": "Job Card", "": "All"}[x])
-    index += 1
-    sql, params = "SELECT * FROM jobs WHERE 1=1", []
-    for col, val in (("exec_dept", dept), ("status", stat), ("doc_type", typ)):
-        if val:
-            sql += f" AND {col}=?"
-            params.append(val)
+        sql += " AND exec_dept=?"
+        params.append(ROLE)
     jobs = db.query(sql + " ORDER BY doc_date DESC, doc_no DESC", params)
+
     view = [dict(j,
                  status="" if j["doc_type"] == "JC" else fmt_status(j["status"]),
+                 status_code=j["status"],
+                 doc_type_code=j["doc_type"],
                  progress=None if j["doc_type"] == "JC" else j["progress"],
                  category=fmt_cat(j["category"] if j["cat_set"] else None),
                  exec_dept=db.dept_en(j["exec_dept"])) for j in with_equip(jobs)]
     tracking_columns = {"doc_no": "No.", "exec_dept": "Department",
                         "equip": "Equipment", "description": "Description", "category": "Type",
                         "status": "Status"}
-    if typ != "JC":
+    if any(j["doc_type"] == "WO" for j in jobs):
         tracking_columns["progress"] = "Progress %"
 
+    filters = [
+        {"key": "status", "label": "Status", "field": "status_code", "inline": True,
+         "width": 1.2, "options": ["P", "O", "C"],
+         "format_func": lambda value: fmt_status(value)},
+        {"key": "type", "label": "Document Type", "field": "doc_type_code",
+         "options": ["WO", "JC"],
+         "format_func": lambda value: "Work Orders" if value == "WO" else "Job Card"},
+        {"key": "priority", "label": "Priority", "field": "priority"},
+    ]
+    if ROLE not in MAINT:
+        filters.insert(1, {
+            "key": "department", "label": "Executing Department", "field": "exec_dept",
+        })
+
     view = apply_table_controls(
-        st, view, tracking_columns, key=f"work_order_tracking_{dept}_{stat}_{typ}",
+        st, view, tracking_columns, key="work_order_tracking",
+        filters=filters,
+        sort_options=["date_desc", "date_asc", "priority", "progress_asc", "doc_asc"],
+        default_sort="date_desc",
+        date_key="doc_date",
         search_placeholder="Search number, description, or equipment...",
         show_sort=True,
     )
     st.caption(f"{len(view)} records")
 
-    sel, detail = record_browser(view, tracking_columns,
-                                 f"trk_{dept}_{stat}_{typ}", title="Work Order & Job Card List",
-                                 height=_h(len(view), 520),
-                                 progress="Progress %" if typ != "JC" else None,
-                                 filter_rows=False)
+    sel, detail = record_browser(
+        view, tracking_columns, "work_order_tracking", title="Work Order & Job Card List",
+        height=_h(len(view), 520),
+        progress="Progress %" if "progress" in tracking_columns else None,
+        filter_rows=False,
+    )
     if sel:
         with detail:
             job = db.get_job(sel["doc_no"])
@@ -1731,36 +1733,6 @@ def page_tracking():
                 _job_readonly(job)
             else:
                 _job_editable(job)
-
-
-# ----------------------------------------------------------------------------
-# Production Department (REF / OM): طلباتي ومتابعتها
-# ----------------------------------------------------------------------------
-FILTERS = {"All": lambda i: True,
-           "Awaiting Planning": lambda i: i["kind"] == "WR" and i["step"] in (1, 2),
-           "In Progress": lambda i: i["step"] in (3, 4),
-           "Awaiting My Acceptance": lambda i: bool(i["awaiting"]),
-           "Closed": lambda i: i["step"] == 6,
-           "Rejected": lambda i: i["step"] == 0}
-
-
-def _sent_reports(wr_no):
-    """Inspection reports Planning sent to the requesting department."""
-    for t in db.tir_sent_for_wr(wr_no):
-        data = tir_form.load(t)
-        recs = bool(t.get("sent_with_recs"))
-        with st.expander(f"🔬 Inspection Report {t['doc_no']}", expanded=True):
-            tir_form.view_ui(data)
-            if recs:
-                raised = db.query("SELECT doc_no, status FROM work_requests WHERE src_tir=? ORDER BY doc_no",
-                                  (t["doc_no"],))
-                if raised:
-                    st.caption("Work Requests raised for these recommendations: "
-                               + ", ".join(f"{r['doc_no']} ({db.WR_STATUS.get(r['status'], r['status'])})"
-                                           for r in raised))
-                if st.button("➕ Raise Work Request for the recommendations", key=f"fromtir_{t['doc_no']}"):
-                    dlg_wr(from_tir=t)
-
 
 def page_production_home():
     """Concise home indicators for the selected Production department."""
