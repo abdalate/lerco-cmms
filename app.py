@@ -919,6 +919,8 @@ def dlg_sr(wr=None, job_no=None):
         st.markdown(f"**Requesting Department / Entity:** {wr.get('requesting_entity') or db.dept_label(req)}")
         stype = seg("Service Type", list(db.SERVICE_TYPES), "sr_type", lambda x: db.SERVICE_TYPES[x],
                     default="OTHER" if pinfo and "OTH" in pinfo["depts"] else None)
+        prio = seg("Priority", list(db.PRIORITY), f"sr_priority_{wr.get('doc_no', '')}", fmt_prio,
+                   default=wr.get("priority") or "Normal")
         tag, ename, eloc = equip_inputs({"tag_no": wr.get("tag_no"),
                                          "name": wr.get("equipment_name"),
                                          "location": wr.get("location")}, f'equip_sr_{wr.get("doc_no", "")}')
@@ -949,7 +951,7 @@ def dlg_sr(wr=None, job_no=None):
                 no = db.create_sr(d, stype, desc, req, job or None, tag, fd, td,
                                   est or None, None, contact, note,
                                   equipment_name=ename, location=eloc, actor=ROLE,
-                                  wr_no=wr.get("doc_no"), executor=ex_sel)
+                                  wr_no=wr.get("doc_no"), executor=ex_sel, priority=prio)
                 done(f"Issued — Service Request No.: {no}" + _link_req(sel_req, no))
             except ValueError as e:
                 st.error(str(e))
@@ -1519,6 +1521,7 @@ def _job_readonly(job):
     st.markdown(f"**{job['doc_no']}** — "
                 f"{db.equipment_label(job['tag_no'], job['equipment_name'], job['location'])}")
     st.caption(job["description"])
+    st.markdown(f"**Priority:** {priority_badge(job.get('priority'))}", unsafe_allow_html=True)
     tabs = ["Status", "Hours"] + (["Spare Parts"] if job["doc_type"] == "WO" else []) + ["Timeline"]
     tab_items = st.tabs(tabs)
     t1, t2 = tab_items[0], tab_items[1]
@@ -1881,7 +1884,7 @@ def page_inspection_dashboard():
     if overdue:
         st.subheader("Overdue Inspection Requests")
         show_df(overdue, {"doc_no": "No.", "doc_date": "Issue Date", "due_date": "Required By",
-                          "equip": "Equipment", "types_ar": "Inspection Types", "stage_ar": "Stage"})
+                          "equip": "Equipment", "types_ar": "Inspection Types", "priority": "Priority", "stage_ar": "Stage"})
 
 
 def page_inspection_daily():
@@ -2449,7 +2452,7 @@ def page_wr_review():
                         (f"  \n**Contact:** {w['contact']}" if w["contact"] else "") +
                         (f"  \n**Cost Center:** {w['cost_center']}" if w.get("cost_center") else "") +
                         (f"  \n**Materials:** {w['materials']}" if w.get("materials") else "") +
-                        (f"  \n**Special equipment:** {w['special_equip']}" if w.get("special_equip") else ""))
+                        (f"  \n**Special equipment:** {w['special_equip']}" if w.get("special_equip") else ""), unsafe_allow_html=True)
             if w["parent_job"]:
                 st.warning(f"Request from Maintenance Department during execution of Work Order {w['parent_job']}")
             if w.get("src_tir"):
@@ -2778,10 +2781,11 @@ def page_sr():
            else " ORDER BY doc_date DESC, doc_no DESC")))
     for r in rows:
         r["service_ar"] = db.SERVICE_TYPES.get(r["service_type"], r["service_type"])
+        r["priority"] = fmt_prio(r.get("priority"))
         r["status_ar"] = ("Awaiting Requester Acceptance"
                           if r["status"] == "C" and not r.get("accepted_date")
                           else fmt_status(r["status"]))
-    sel, detail = record_browser(rows, {"doc_no": "No.", "service_ar": "Service",
+    sel, detail = record_browser(rows, {"doc_no": "No.", "service_ar": "Service", "priority": "Priority",
                                         "executor": "Executing Party", "status_ar": "Status",
                                         "progress": "Progress %", "doc_date": "Date",
                                         "wr_no": "Work Request", "job_no": "Work Order",
@@ -2791,7 +2795,8 @@ def page_sr():
     if sel:
         with detail:
             no, closed = sel["doc_no"], sel["status"] == "C"
-            st.markdown(f"**{no}** — {sel['service_ar']}")
+            st.markdown(f"**{no}** — {sel['service_ar']}  \\n"
+                         f"**Priority:** {priority_badge(sel.get('priority'))}", unsafe_allow_html=True)
             st.markdown(f"**Executing Party:** {sel['executor'] or '—'} · "
                         f"**Requester:** {db.dept_en(sel['requesting_dept']) or '—'} · "
                         f"**Equipment:** {sel['equip'] or '—'}")
@@ -3192,7 +3197,7 @@ def _tir_detail(tir):
         f"**Priority:** {priority_badge(tir['priority']) if tir.get('priority') else '—'} · "
         f"**Required by:** {tir.get('due_date') or '—'} · "
         f"**Equipment:** {db.EQUIP_STATES.get(tir.get('equip_state'), '—')}  \n"
-        + (f"**Work Request:** {tir['wr_no']}" if tir.get("wr_no") else ""))
+        + (f"**Work Request:** {tir['wr_no']}" if tir.get("wr_no") else ""), unsafe_allow_html=True)
     if tir.get("requesting_note"):
         st.info(f"**Planning Note:** {tir['requesting_note']}")
 
