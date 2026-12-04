@@ -305,27 +305,40 @@ def fmt_prio(c): return db.PRIORITY.get(c, c)
 
 
 def style_priority_df(df):
-    """Apply the approved priority palette to tables containing a Priority column."""
+    """Apply the approved priority row tint and strong Priority-cell palette."""
     if "Priority" not in df.columns:
         return df
     palette = {
-        "Emergency": ("#FF4C4C", "#FFFFFF"),
-        "Urgent": ("#FFFF4C", "#493800"),
-        "Shutdown": ("#FDBA55", "#56300B"),
-        "Normal": ("#FFFFFF", "#354A39"),
+        "Emergency": ("#FFD6D6", "#FF4C4C", "#FFFFFF"),
+        "Urgent": ("#FFF7B8", "#FFFF4C", "#493800"),
+        "Shutdown": ("#FFE2B5", "#FDBA55", "#56300B"),
+        "Normal": ("#FFFFFF", "#FFFFFF", "#354A39"),
     }
 
-    def _priority_column(column):
-        if column.name != "Priority":
-            return [""] * len(column)
-        return [
-            (f"background-color:{palette[str(value)][0]};color:{palette[str(value)][1]};"
-             "font-weight:800;text-align:center;border:1px solid #D7E2CF;")
-            if str(value) in palette else ""
-            for value in column
-        ]
+    def _priority_row(row):
+        value = str(row.get("Priority", "")).strip()
+        row_color, cell_color, cell_text = palette.get(
+            value, ("#FFFFFF", "#FFFFFF", "#354A39"))
+        styles = [f"background-color:{row_color};color:#26352A;"] * len(row)
+        if "Priority" in row.index:
+            styles[list(row.index).index("Priority")] = (
+                f"background-color:{cell_color};color:{cell_text};"
+                "font-weight:800;text-align:center;border:1px solid #D7E2CF;")
+        return styles
 
-    return df.style.apply(_priority_column, axis=0)
+    return df.style.apply(_priority_row, axis=1)
+
+
+def add_priority_column(rows, rename):
+    """Expose stored priority on operational tables whenever the source rows contain it."""
+    if not rows:
+        return rows, rename
+    rename = dict(rename or {})
+    if "priority" in rows[0] and "priority" not in rename:
+        rename["priority"] = "Priority"
+    if "priority" in rename:
+        rows = [dict(row, priority=fmt_prio(row.get("priority"))) for row in rows]
+    return rows, rename
 
 
 def priority_badge(value):
@@ -428,6 +441,7 @@ def show_df(rows, rename=None, height=None):
     if not rows:
         st.info("No data available.")
         return
+    rows, rename = add_priority_column(rows, rename)
     rows = filter_bar(rows, rename, always=False)
     if not rows:
         return
@@ -443,6 +457,7 @@ def table_pick(rows, rename, key, height=None, progress=None):
     if not rows:
         st.info("No data available.")
         return None
+    rows, rename = add_priority_column(rows, rename)
     rows = filter_bar(rows, rename)
     if not rows:
         return None
@@ -469,6 +484,7 @@ def record_browser(rows, rename, key, title="Records", height=None, progress=Non
     if not rows:
         st.info("No data available.")
         return None, None
+    rows, rename = add_priority_column(rows, rename)
     filtered = filter_bar(rows, rename) if filter_rows else list(rows)
     if not filtered:
         return None, None
@@ -3445,6 +3461,7 @@ def pick_multi(rows, rename, key, height=None):
     if not rows:
         st.info("No data available.")
         return []
+    rows, rename = add_priority_column(rows, rename)
     rows = filter_bar(rows, rename)
     if not rows:
         return []
