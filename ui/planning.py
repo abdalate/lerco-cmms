@@ -23,52 +23,49 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
     queue = list(view_model["queue"])
 
     apply_planning_theme(st)
+    st.markdown(
+        '<style>.planning-kpi.compact{min-height:78px!important;height:78px!important;'
+        'padding:7px 9px!important;gap:7px!important;}'
+        '.planning-kpi.compact .planning-kpi-icon{width:28px!important;height:28px!important;'
+        'min-width:28px!important;flex-basis:28px!important;}'
+        '.planning-kpi.compact .planning-kpi-icon svg{width:15px!important;height:15px!important;}'
+        '.planning-kpi.compact .planning-kpi-value{font-size:1.35rem!important;line-height:1.05!important;}'
+        '.planning-kpi.compact .planning-kpi-label{font-size:.72rem!important;line-height:1.15!important;}'
+        '.planning-kpi.compact .planning-kpi-note{font-size:.65rem!important;line-height:1.15!important;}'
+        '.planning-kpi.compact .priority-chip{display:inline-block;padding:2px 4px;border-radius:4px;'
+        'font-size:10px;font-weight:800;line-height:1.4;margin-right:2px;white-space:nowrap;}'
+        '.planning-kpi.compact .planning-kpi-content{min-width:0;}'
+        '</style>', unsafe_allow_html=True)
     st.markdown('<div class="planning-section-label">Operational Overview</div>', unsafe_allow_html=True)
+    # Compact five-card overview: four operational KPIs plus the priority distribution.
+    priority_counts = {"Emergency": 0, "Urgent": 0, "Shutdown": 0, "Normal": 0}
+    for item in queue:
+        priority = str(item.get("priority") or "").strip()
+        if priority in priority_counts:
+            priority_counts[priority] += 1
+        elif priority.lower().replace(" ", "").replace("-", "") == "shutdown":
+            priority_counts["Shutdown"] += 1
+
+    priority_value = {
+        "Emergency": priority_counts["Emergency"],
+        "Urgent": priority_counts["Urgent"],
+        "Shutdown": priority_counts["Shutdown"],
+        "Normal": priority_counts["Normal"],
+    }
     cards = [
-        ("NEW WORK REQUESTS", new_count, "Awaiting initial review", "", "request"),
-        ("UNDER STUDY", study_count, "Planning assessment in progress", "gold", "clock"),
-        ("OPEN WORK ORDERS", open_wo_count, "Execution in progress", "blue", "work"),
-        ("AWAITING ACCEPTANCE", pending_sr_acceptance, "Completed service requests", "olive", "check"),
+        ("NEW WORK REQUESTS", new_count, "Awaiting initial review", "compact", "request"),
+        ("UNDER STUDY", study_count, "Planning assessment in progress", "compact gold", "clock"),
+        ("OPEN WORK ORDERS", open_wo_count, "Execution in progress", "compact blue", "work"),
+        ("AWAITING ACCEPTANCE", pending_sr_acceptance, "Completed service requests", "compact olive", "check"),
+        ("PRIORITY SUMMARY", priority_value, "Active Work Queue", "compact", "priority"),
     ]
-    render_kpi_cards(st, cards, columns=4)
+    render_kpi_cards(st, cards, columns=5)
 
     st.markdown(
         '<div class="planning-queue-header-frame">'
         '<div class="planning-queue-heading">▤ &nbsp; Work Queue</div>'
         '<div class="planning-queue-note">Unified live register for active Work Requests, Work Orders, and Service Requests, including completed service requests awaiting acceptance.</div>'
         '</div>',
-        unsafe_allow_html=True,
-    )
-
-    # Compact live priority indicator for all active records in the Work Queue.
-    priority_counts = {"Emergency": 0, "Urgent": 0, "Shutdown": 0, "Normal": 0}
-    for item in queue:
-        priority = str(item.get("priority") or "").strip()
-        if priority in priority_counts:
-            priority_counts[priority] += 1
-        elif priority.lower().replace(" ", "") in ("shutdown", "shut-down"):
-            priority_counts["Shutdown"] += 1
-
-    priority_colors = {
-        "Emergency": ("#FF4C4C", "#FFFFFF", "E"),
-        "Urgent": ("#FFFF4C", "#493800", "U"),
-        "Shutdown": ("#FDBA55", "#56300B", "S"),
-        "Normal": ("#E9ECE6", "#354A39", "N"),
-    }
-    priority_items = []
-    for label in ("Emergency", "Urgent", "Shutdown", "Normal"):
-        background, foreground, short = priority_colors[label]
-        priority_items.append(
-            f'<span style="display:inline-block;background:{background};color:{foreground};'
-            f'padding:2px 7px;border-radius:5px;font-size:11px;font-weight:800;'
-            f'line-height:1.5;white-space:nowrap;margin-left:4px;">'
-            f'{short} {priority_counts[label]}</span>'
-        )
-    st.markdown(
-        '<div style="display:flex;align-items:center;justify-content:flex-end;'
-        'gap:2px;margin:2px 0 8px 0;">'
-        '<span style="font-size:11px;color:#536052;font-weight:700;margin-right:5px;">Priority</span>'
-        + "".join(priority_items) + '</div>',
         unsafe_allow_html=True,
     )
 
