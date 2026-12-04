@@ -6,10 +6,10 @@ from ui.kpi import render_kpi_cards
 from ui.theme import apply_planning_theme
 
 _PRIORITY_CELL = {
-    # Very light row tint, with a dark priority cell for clear visual emphasis.
-    "Emergency": ("#FFF5F5", "#B42323", "#FFFFFF", "#8F1D1D"),
-    "Urgent": ("#FFFFF2", "#806600", "#FFFFFF", "#B89B28"),
-    "Shutdown": ("#FFFAF2", "#98520F", "#FFFFFF", "#C8873B"),
+    # Subtle row tint; priority-cell colors match Work Request Review.
+    "Emergency": ("#FFF5F5", "#FF4C4C", "#FFFFFF", "#8F1D1D"),
+    "Urgent": ("#FFFFF8", "#FFFF4C", "#493800", "#B89B28"),
+    "Shutdown": ("#FFFAF2", "#FDBA55", "#56300B", "#C8873B"),
     "Normal": ("#FFFFFF", "#FFFFFF", "#354A39", "#C8D8B8"),
 }
 
