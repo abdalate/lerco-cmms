@@ -1009,13 +1009,13 @@ def dlg_group():
 @st.dialog("Link Work Requests to Work Group", width="large")
 def dlg_link(group_no):
     st.markdown(f"Work Group: **{group_no}** — select a Work Request from the table:")
-    rows = db.query("SELECT doc_no, doc_date, requesting_dept, description, status, group_no"
+    rows = db.query("SELECT doc_no, doc_date, requesting_dept, description, notes, status, group_no"
                     " FROM work_requests ORDER BY doc_date DESC, doc_no DESC")
     for r in rows:
         r["requesting_dept"] = db.dept_en(r["requesting_dept"])
         r["status"] = db.WR_STATUS.get(r["status"], r["status"])
     sel = table_pick(rows, {"doc_no": "No.", "doc_date": "Date", "requesting_dept": "Requester",
-                            "description": "Description", "status": "Status",
+                            "description": "Description", "notes": "Notes", "status": "Status",
                             "group_no": "Work Group"}, "lnk_tbl", height=300)
     if sel:
         c1, c2 = st.columns(2)
@@ -2411,7 +2411,7 @@ def page_wr_review():
                             st_ar=db.WR_STATUS.get(w["status"], w["status"])) for w in wrs])
     rename = {"doc_no": "No.", "doc_date": "Date", "req": "Requester",
               "src": "Source", "ex": "Executor", "equip": "Equipment",
-              "description": "Description", "prio": "Priority", "st_ar": "Status"}
+              "description": "Description", "notes": "Notes", "prio": "Priority", "st_ar": "Status"}
 
     # عند طلب العودة إلى عرض الجدول , نمسح اختيار الصف قبل إنشاء الجدول مجدداً.
     if st.session_state.pop("_rev_force_list", False):
@@ -2881,7 +2881,7 @@ def page_sr():
                                         "executor": "Executing Party", "status_ar": "Status",
                                         "progress": "Progress %", "doc_date": "Date",
                                         "wr_no": "Work Request", "job_no": "Work Order",
-                                        "equip": "Equipment", "description": "Description"},
+                                        "equip": "Equipment", "description": "Description", "notes": "Notes"},
                                  f"sr_{flt}", title="Service Request List", height=_h(len(rows), 480),
                                  progress="Progress %")
     if sel:
@@ -2893,6 +2893,8 @@ def page_sr():
                         f"**Requester:** {db.dept_en(sel['requesting_dept']) or '—'} · "
                         f"**Equipment:** {sel['equip'] or '—'}")
             st.info(sel["description"])
+            if sel.get("notes"):
+                st.caption(f"Notes: {sel['notes']}")
             st.caption(f"From {ltr(sel['from_date'] or '—')} to {ltr(sel['to_date'] or '—')}")
             if closed and not sel.get("accepted_date"):
                 st.warning("Service completed — awaiting acceptance by the requesting department.")
@@ -3292,6 +3294,8 @@ def _tir_detail(tir):
         + (f"**Work Request:** {tir['wr_no']}" if tir.get("wr_no") else ""), unsafe_allow_html=True)
     if tir.get("requesting_note"):
         st.info(f"**Planning Note:** {tir['requesting_note']}")
+    if tir.get("notes"):
+        st.info(f"**Notes:** {tir['notes']}")
 
     # --- requirements studied by Inspection / issued by Planning
     if tir.get("studied_at"):
@@ -3374,7 +3378,8 @@ def page_tir():
     sel, detail = record_browser(
         shown,
         {"doc_no": "No.", "plan_code": "Plan Code", "doc_date": "Date", "wr_no": "Work Request",
-         "equip": "Equipment", "types_ar": "Inspection Types", "priority": "Priority", "stage_ar": "Stage"},
+         "equip": "Equipment", "types_ar": "Inspection Types", "priority": "Priority", "stage_ar": "Stage",
+          "notes": "Notes"},
         f"tir_{flt}", title="Technical Inspection Request List", height=_h(len(shown), 500))
     if sel:
         with detail:
