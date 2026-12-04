@@ -7,9 +7,9 @@ from ui.theme import apply_planning_theme
 
 _PRIORITY_CELL = {
     # Subtle row tint; priority-cell colors match Work Request Review.
-    "Emergency": ("#FFF5F5", "#FF4C4C", "#FFFFFF", "#8F1D1D"),
-    "Urgent": ("#FFFFF8", "#FFFF4C", "#493800", "#B89B28"),
-    "Shutdown": ("#FFFAF2", "#FDBA55", "#56300B", "#C8873B"),
+    "Emergency": ("#FFE8E8", "#FF4C4C", "#FFFFFF", "#8F1D1D"),
+    "Urgent": ("#FFFDE0", "#FFFF4C", "#493800", "#B89B28"),
+    "Shutdown": ("#FFF0D9", "#FDBA55", "#56300B", "#C8873B"),
     "Normal": ("#FFFFFF", "#FFFFFF", "#354A39", "#C8D8B8"),
 }
 
