@@ -6,10 +6,11 @@ from ui.kpi import render_kpi_cards
 from ui.theme import apply_planning_theme
 
 _PRIORITY_CELL = {
-    "Emergency": ("#FCE8E8", "#7A2020", "#D93636"),
-    "Urgent": ("#FFFDE0", "#594600", "#D6D63D"),
-    "Shutdown": ("#FFF1DF", "#56300B", "#D28E2E"),
-    "Normal": ("#FFFFFF", "#354A39", "#C8D8B8"),
+    # Very light row tint, with a dark priority cell for clear visual emphasis.
+    "Emergency": ("#FFF5F5", "#B42323", "#FFFFFF", "#8F1D1D"),
+    "Urgent": ("#FFFFF2", "#806600", "#FFFFFF", "#B89B28"),
+    "Shutdown": ("#FFFAF2", "#98520F", "#FFFFFF", "#C8873B"),
+    "Normal": ("#FFFFFF", "#FFFFFF", "#354A39", "#C8D8B8"),
 }
 
 
@@ -78,13 +79,14 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
 
     # Apply a subtle priority tint across each Work Queue row only.
     def priority_row_style(row):
-        background, foreground, border = _PRIORITY_CELL.get(
-            str(row.get("Priority", "")).strip(), ("#FFFFFF", "#354A39", "#C8D8B8")
+        row_background, cell_background, cell_foreground, border = _PRIORITY_CELL.get(
+            str(row.get("Priority", "")).strip(),
+            ("#FFFFFF", "#FFFFFF", "#354A39", "#C8D8B8")
         )
-        styles = [f"background-color:{background};color:#26352A;"] * len(row)
+        styles = [f"background-color:{row_background};color:#26352A;"] * len(row)
         if "Priority" in row.index:
             styles[list(row.index).index("Priority")] = (
-                f"background-color:{background};color:{foreground};"
+                f"background-color:{cell_background};color:{cell_foreground};"
                 f"border-left:4px solid {border};font-weight:800;text-align:center;"
             )
         return styles
