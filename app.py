@@ -2549,31 +2549,76 @@ def page_maint_home():
     ])
     t1, t2 = st.tabs(["📋 Work Orders", "⏱️ Daily Hours Entry"])
     with t1:
-        names = {"all": "All", "new": "New (Awaiting Inspection)", "ready": "Ready for Execution",
-                 "waiting_sr": "Awaiting Service", "in_progress": "In Progress",
-                 "awaiting": "Awaiting Requester Acceptance"}
-        allj = [j for k in ("new", "ready", "waiting_sr", "in_progress", "awaiting") for j in g[k]]
-        labels = {k: f"{n} ({len(allj) if k == 'all' else len(g[k])})" for k, n in names.items()}
-        flt = st.segmented_control("View", list(names), format_func=labels.get,
-                                   default="new" if g["new"] else "all", key="mh_flt",
-                                   label_visibility="collapsed") or "all"
-        jobs = allj if flt == "all" else g[flt]
+        names = {
+            "new": "New (Awaiting Inspection)",
+            "ready": "Ready for Execution",
+            "waiting_sr": "Awaiting Service",
+            "in_progress": "In Progress",
+            "awaiting": "Awaiting Requester Acceptance",
+        }
+        allj = [j for k in names for j in g[k]]
         if not allj:
             st.success("No open Work Orders.")
             return
-        rows = job_rows(jobs)
+
+        rows = []
+        for status_key, status_jobs in g.items():
+            if status_key not in names:
+                continue
+            for job in status_jobs:
+                row = dict(job)
+                row["_home_status"] = status_key
+                rows.append(row)
+        rows = job_rows(rows)
         for row in rows:
             if row.get("doc_type") == "JC":
                 row["progress"] = None
-        maintenance_columns = {"doc_no": "No.", "doc_type": "Type", "equip": "Equipment",
-                               "description": "Description", "category": "Maintenance",
-                               "stage": "Stage", "age": "Age"}
+
+        status_counts = {key: len(g[key]) for key in names}
+        maintenance_columns = {
+            "doc_no": "No.", "doc_type": "Type", "equip": "Equipment",
+            "description": "Description", "category": "Maintenance",
+            "stage": "Stage", "age": "Age",
+        }
         if any(j.get("doc_type") == "WO" for j in rows):
             maintenance_columns["progress"] = "Progress %"
-        sel, detail = record_browser(rows, maintenance_columns,
-                                     f"mh_{flt}", title="Work Order List",
-                                     height=_h(len(rows), 430),
-                                     progress="Progress %" if any(j.get("doc_type") == "WO" for j in rows) else None)
+
+        filtered_rows = apply_table_controls(
+            st, rows, maintenance_columns, key="maintenance_home_work_orders",
+            filters=[
+                {
+                    "key": "status", "label": "Status", "field": "_home_status",
+                    "inline": True, "width": 1.8,
+                    "options": list(names),
+                    "default": "new" if status_counts["new"] else "All",
+                    "format_func": lambda value: (
+                        f"{names[value]} ({status_counts[value]})" if value in names
+                        else f"All ({len(rows)})" if value == "All" else value
+                    ),
+                },
+                {
+                    "key": "priority", "label": "Priority", "field": "priority",
+                },
+                {
+                    "key": "doc_type", "label": "Document Type", "field": "doc_type",
+                    "options": ["WO", "JC"],
+                    "format_func": lambda value: "Work Order" if value == "WO"
+                    else "Job Card" if value == "JC" else value,
+                },
+            ],
+            sort_options=["date_desc", "date_asc", "priority", "age_desc",
+                          "progress_asc", "doc_asc"],
+            default_sort="date_desc",
+            date_key="doc_date" if "doc_date" in rows[0] else None,
+            search_placeholder="Search number, equipment, description...",
+            show_sort=True,
+        )
+        sel, detail = record_browser(
+            filtered_rows, maintenance_columns, "maintenance_home_work_orders",
+            title="Work Order List", height=_h(len(filtered_rows), 430),
+            progress="Progress %" if "progress" in maintenance_columns else None,
+            filter_rows=False,
+        )
         if sel:
             with detail:
                 job = db.get_job(sel["doc_no"])
