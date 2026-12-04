@@ -13,6 +13,7 @@ import database as db
 import report
 import monthly
 import tir_form
+from ui.charts import render_bar_chart, render_completion_bar, render_line_chart
 from ui.planning import render_planning_home
 from ui.kpi import render_kpi_cards
 from ui.header import render_lerco_brand
@@ -1294,7 +1295,7 @@ def page_dashboard():
         if rows:
             chart_left, chart_center, chart_right = st.columns([1, 6, 1], gap="small")
             with chart_center:
-                st.bar_chart(pd.DataFrame(rows).set_index("Status"), height=260)
+                render_bar_chart(st, pd, rows, "Status", "Count", height=210)
         else:
             st.info("No Work Requests recorded.")
     with t2:
@@ -1317,7 +1318,7 @@ def page_dashboard():
         if rows:
             chart_left, chart_center, chart_right = st.columns([1, 6, 1], gap="small")
             with chart_center:
-                st.bar_chart(pd.DataFrame(rows).set_index("Status"), height=260)
+                render_bar_chart(st, pd, rows, "Status", "Count", height=210)
         else:
             st.info("No Service Requests recorded.")
         st.caption(f"Completed Service Requests: {sr_completed} · Open: {sr_open}")
@@ -1858,15 +1859,13 @@ def page_inspection_dashboard():
     with left:
         st.subheader("Requests by Stage")
         if stages:
-            st.bar_chart(pd.DataFrame([{"Stage": x, "Requests": n} for x, n in stages.items()])
-                         .set_index("Stage"))
+            render_bar_chart(st, pd, [{"Stage": x, "Requests": n} for x, n in stages.items()], "Stage", "Requests", height=210)
         else:
             st.info("No inspection requests available.")
     with right:
         st.subheader("Requested Inspection Types")
         if types:
-            st.bar_chart(pd.DataFrame([{"Inspection Type": x, "Requests": n} for x, n in types.items()])
-                         .set_index("Inspection Type"))
+            render_bar_chart(st, pd, [{"Inspection Type": x, "Requests": n} for x, n in types.items()], "Inspection Type", "Requests", height=210)
         else:
             st.info("No inspection types recorded.")
 
@@ -2002,7 +2001,7 @@ def page_production_dashboard():
                    for code in wr_labels]
         show_df(wr_data, height=220)
         if wr_total:
-            st.bar_chart(pd.DataFrame(wr_data).set_index("Status"), height=220)
+            render_bar_chart(st, pd, wr_data, "Status", "Requests", height=190)
     with right:
         st.subheader("Work Orders by Maintenance Department")
         wo_by_dept = {}
@@ -2030,7 +2029,7 @@ def page_production_dashboard():
                    for code in ("P", "O", "C")]
         show_df(sr_data, height=180)
         if srs:
-            st.bar_chart(pd.DataFrame(sr_data).set_index("Status"), height=200)
+            render_bar_chart(st, pd, sr_data, "Status", "Requests", height=180)
         else:
             st.info("No external Service Requests have been recorded.")
     with right:
