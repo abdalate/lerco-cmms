@@ -451,6 +451,12 @@ def _migrate(conn):
                 if c not in have:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {c} TEXT")
     have = _cols(conn, "service_requests")
+    if have and "priority" in have:
+        conn.execute(
+            "UPDATE service_requests SET priority=(SELECT priority FROM work_requests "
+            "WHERE work_requests.doc_no=service_requests.wr_no) "
+            "WHERE (priority IS NULL OR TRIM(priority)='') AND wr_no IS NOT NULL"
+        )
     if have and "progress" not in have:
         conn.execute("ALTER TABLE service_requests ADD COLUMN progress INTEGER NOT NULL DEFAULT 0")
         conn.execute("UPDATE service_requests SET progress=100 WHERE status='C'")
