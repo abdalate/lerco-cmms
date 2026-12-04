@@ -605,6 +605,13 @@ div[data-testid="stHorizontalBlock"]:has([data-testid="stPopover"]) {
   .lerco-footer-credit { text-align:center!important; }
 }
 
+/* Final KPI typography adjustment: font sizes only; preserve card geometry. */
+[data-testid="stMetricLabel"], .planning-kpi-label { font-size:.80rem!important; }
+[data-testid="stMetricValue"], .planning-kpi-value { font-size:1.65rem!important; }
+[data-testid="stMetricDelta"], .planning-kpi-note { font-size:.74rem!important; }
+@media (max-width:900px) {
+  [data-testid="stMetricValue"], .planning-kpi-value { font-size:1.5rem!important; }
+}
 </style>"""
 
 
@@ -716,6 +723,14 @@ PLANNING_CSS = """
 @media (max-width: 900px) {
   .lerco-footer-meta { justify-content:center; text-align:center; }
   .lerco-footer-credit { text-align:center; }
+}
+
+/* Planning KPI typography adjustment only; card size and spacing remain unchanged. */
+.planning-kpi-label { font-size:.80rem!important; }
+.planning-kpi-value { font-size:1.65rem!important; }
+.planning-kpi-note { font-size:.74rem!important; }
+@media (max-width:900px) {
+  .planning-kpi-value { font-size:1.5rem!important; }
 }
 """
 
