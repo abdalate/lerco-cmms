@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS work_requests(
     parent_job TEXT, need TEXT, plan_ref TEXT, plan_code TEXT,
     legacy_no TEXT, submitted_at TEXT, reviewed_at TEXT, reject_reason TEXT,
     group_no TEXT, src_tir TEXT, src_jc TEXT,
-    cost_center TEXT, materials TEXT, special_equip TEXT,
+    cost_center TEXT, materials TEXT, special_equip TEXT, notes TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 
 -- بطاقات العمل السريع وأوامر العمل في جدول واحد (التقرير اليومي يعرضهما معاً)
@@ -155,7 +155,7 @@ CREATE TABLE IF NOT EXISTS jobs(
     stock_checked INTEGER DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'P' CHECK (status IN ('P','O','C')),
     start_date TEXT, end_date TEXT, completed_at TEXT, progress INTEGER DEFAULT 0,
-    remarks TEXT, legacy_no TEXT, accepted_date TEXT, accepted_by TEXT,
+    remarks TEXT, notes TEXT, legacy_no TEXT, accepted_date TEXT, accepted_by TEXT,
     auto_closed_at TEXT,
     group_no TEXT, cat_set INTEGER DEFAULT 1, plan_code TEXT,
     close_reason TEXT, close_note TEXT,   -- إغلاق بطاقة سريعة لحاجتها للتخطيط أو تلقائياً
@@ -168,7 +168,7 @@ CREATE TABLE IF NOT EXISTS work_groups(
     group_no TEXT PRIMARY KEY, title TEXT NOT NULL, doc_date TEXT NOT NULL,
     requesting_dept TEXT, tag_no TEXT, equipment_name TEXT, location TEXT,
     status TEXT NOT NULL DEFAULT 'P' CHECK (status IN ('P','O','C')),
-    start_date TEXT, end_date TEXT, remarks TEXT,
+    start_date TEXT, end_date TEXT, remarks TEXT, notes TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 
 -- تسجيل ساعات العمل اليومية (أعداد وساعات بدون أسماء حالياً)
@@ -177,7 +177,7 @@ CREATE TABLE IF NOT EXISTS labor_log(
     job_no TEXT NOT NULL REFERENCES jobs(doc_no),
     work_date TEXT NOT NULL, workers INTEGER DEFAULT 0,
     spv_hours REAL DEFAULT 0, tech_hours REAL DEFAULT 0,
-    ot_hours REAL DEFAULT 0, cont_hours REAL DEFAULT 0, note TEXT,
+    ot_hours REAL DEFAULT 0, cont_hours REAL DEFAULT 0, note TEXT, notes TEXT, notes TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS ix_labor_job_date ON labor_log(job_no, work_date);
 
@@ -197,7 +197,7 @@ CREATE TABLE IF NOT EXISTS service_requests(
     status TEXT NOT NULL DEFAULT 'P' CHECK (status IN ('P','O','C')),
     progress INTEGER NOT NULL DEFAULT 0,
     accepted_date TEXT, accepted_by TEXT,
-    remarks TEXT, legacy_no TEXT, wr_no TEXT, plan_code TEXT, executor TEXT,
+    remarks TEXT, notes TEXT, legacy_no TEXT, wr_no TEXT, plan_code TEXT, executor TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 
 -- تقارير التفتيش الفني TIR: يصدرها التخطيط (PLN) بناءً على WR ويُكملها التفتيش (INSP)
@@ -221,6 +221,7 @@ CREATE TABLE IF NOT EXISTS inspection_reports(
     sent_at TEXT, sent_by TEXT, sent_with_recs INTEGER,   -- إرسال التخطيط للتقرير للجهة الطالبة
     submitted_at TEXT,       -- توقيت رفع التقرير من INSP
     plan_code TEXT,          -- كود بند الخطة السنوية (إن نشأ منها)
+    notes TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS ix_tir_wr ON inspection_reports(wr_no);
 
@@ -246,7 +247,7 @@ CREATE TABLE IF NOT EXISTS pm_schedule(
     year INTEGER NOT NULL, dept TEXT NOT NULL, plan_type TEXT NOT NULL,
     eq_class TEXT, equipment_id INTEGER NOT NULL REFERENCES equipment(id),
     month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
-    score REAL, reason TEXT, wr_no TEXT, note TEXT,
+    score REAL, reason TEXT, wr_no TEXT, note TEXT, notes TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(year, plan_type, equipment_id));
 CREATE INDEX IF NOT EXISTS ix_pm_plan ON pm_schedule(year, dept, plan_type);
@@ -482,6 +483,34 @@ def _migrate(conn):
                 " WHEN findings IS NOT NULL THEN 'C' ELSE 'P' END")
 
 
+
+def _migrate_notes(conn):
+    """Add a common notes field while preserving legacy remarks/note values."""
+    tables = {
+        "work_requests": ("notes", None),
+        "jobs": ("notes", "remarks"),
+        "work_groups": ("notes", "remarks"),
+        "labor_log": ("notes", "note"),
+        "service_requests": ("notes", "remarks"),
+        "inspection_reports": ("notes", None),
+        "sr_labor_log": ("notes", "note"),
+        "pm_schedule": ("notes", "note"),
+    }
+    for table, (column, legacy) in tables.items():
+        have = _cols(conn, table)
+        if not have:
+            continue
+        if column not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+            have.append(column)
+        if legacy and legacy in have:
+            conn.execute(
+                f"UPDATE {table} SET {column}=NULLIF(TRIM({legacy}),'') "
+                f"WHERE ({column} IS NULL OR TRIM({column})='') "
+                f"AND {legacy} IS NOT NULL AND TRIM({legacy})<>''"
+            )
+
+
 def _migrate_plans(conn):
     have = _cols(conn, "plan_items")
     if have and "eq_type" not in have:
@@ -532,6 +561,7 @@ def init_db():
         _migrate_plans(conn)
         _migrate_admin(conn)
         conn.executescript(SCHEMA)
+        _migrate_notes(conn)
         # Backfill shared catalogs from existing records without altering or deleting legacy data.
         conn.execute(
             "INSERT OR IGNORE INTO master_data(category,value,created_by,created_dept) "
