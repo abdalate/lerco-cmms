@@ -1713,7 +1713,8 @@ def page_tracking():
          "format_func": lambda value: fmt_status(value)},
         {"key": "type", "label": "Document Type", "field": "doc_type_code",
          "options": ["WO", "JC"],
-         "format_func": lambda value: "Work Orders" if value == "WO" else "Job Card"},
+         "format_func": lambda value: {"All": "All", "WO": "Work Orders", "JC": "Job Card"}.get(value, str(value)),
+         "default": "All"},
         {"key": "priority", "label": "Priority", "field": "priority"},
     ]
     if ROLE not in MAINT:
