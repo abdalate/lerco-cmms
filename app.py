@@ -772,6 +772,7 @@ def dlg_wr(parent=None, from_tir=None, from_jc=None, external=False):
         mats = k2.text_input("Materials (if known)")
         spec = k3.text_input("Special equipment (if known)")
         legacy = st.text_input("Legacy Reference (optional)")
+        notes = st.text_area("Notes", height=60)
         if st.form_submit_button("Save & Submit to Planning", type="primary"):
             try:
                 _register_equipment_master_values(tag, ename, eloc)
@@ -782,7 +783,7 @@ def dlg_wr(parent=None, from_tir=None, from_jc=None, external=False):
                                   equipment_name=ename, location=eloc, actor=ROLE,
                                   parent_job=(parent or {}).get("doc_no"),
                                   cost_center=cc, materials=mats, special_equip=spec,
-                                  requesting_entity=requesting_entity)
+                                  requesting_entity=requesting_entity, notes=notes)
                 if from_jc:
                     db.link_wr_to_jc(no, from_jc["doc_no"], ROLE)
                 if from_tir:
@@ -813,6 +814,7 @@ def dlg_jc():
         cc = c4.text_input("Cost Center", value=eq.get("cost_center") or "")
         legacy = c5.text_input("Legacy Reference (optional)")
         desc = st.text_area("Work Description", height=80)
+        notes = st.text_area("Notes", height=60)
         if st.form_submit_button("Issue Job Card", type="primary"):
             try:
                 _register_equipment_master_values(tag, ename, loc)
@@ -822,7 +824,7 @@ def dlg_jc():
                 no = db.create_job("JC", d, ex, desc, requesting_dept=req, actor=ROLE,
                                    tag_no=tag, equipment_name=ename, cost_center=cc,
                                    location=loc, priority=prio, contact=contact,
-                                   legacy_no=legacy or None)
+                                   legacy_no=legacy or None, notes=notes)
                 done(f"Issued — Job Card No.: {no}")
             except ValueError as e:
                 st.error(str(e))
@@ -863,7 +865,8 @@ def dlg_wo(wr=None):
         fork = h2.checkbox("Forklift")
         scaf = h3.checkbox("Scaffolding")
         trans = h4.checkbox("Transport")
-        note = st.text_input("Planning Notes")
+        planning_note = st.text_input("Planning Notes")
+        notes = st.text_area("Notes", height=60)
         _reqs = {r["tir_no"] + "|" + r["id"]: r["label"] for r in db.tir_open_reqs(wr.get("doc_no"))}
         sel_req = st.selectbox("Satisfies Inspection requirement (optional)", [""] + list(_reqs),
                                format_func=lambda k: "—" if not k else _reqs[k]) if _reqs else ""
@@ -874,7 +877,7 @@ def dlg_wo(wr=None):
                                    requesting_dept=req, tag_no=tag, equipment_name=ename,
                                    location=loc, cost_center=cc, category=cat, priority=prio,
                                    est_hours=est or None, contact=wr.get("contact"),
-                                   planning_note=note, need_crane=crane, need_forklift=fork,
+                                   planning_note=planning_note, notes=notes, need_crane=crane, need_forklift=fork,
                                    need_scaffold=scaf, need_transport=trans)
                 msg = f"Issued — Work Order No.: {no}"
                 msg += _link_req(sel_req, no)
@@ -951,7 +954,7 @@ def dlg_sr(wr=None, job_no=None):
                 no = db.create_sr(d, stype, desc, req, job or None, tag, fd, td,
                                   est or None, None, contact, note,
                                   equipment_name=ename, location=eloc, actor=ROLE,
-                                  wr_no=wr.get("doc_no"), executor=ex_sel, priority=prio)
+                                  wr_no=wr.get("doc_no"), executor=ex_sel, priority=prio, notes=notes)
                 done(f"Issued — Service Request No.: {no}" + _link_req(sel_req, no))
             except ValueError as e:
                 st.error(str(e))
@@ -1058,11 +1061,12 @@ def dlg_tir(wr=None):
         tag, ename, eloc = equip_inputs(base)
         note = st.text_area("Inspection Note (required scope of work)",
                             value=wr.get("description") or "", height=80)
+        notes = st.text_area("Notes", height=60)
         if st.form_submit_button("Issue Inspection Request", type="primary"):
             try:
                 no = db.create_tir(d, wr.get("doc_no"), types[0] if types else "", tag, ename, eloc,
                                    requesting_note=note or None, actor=ROLE, types=types,
-                                   reason=reason, priority=prio, due_date=due, equip_state=state)
+                                   reason=reason, priority=prio, due_date=due, equip_state=state, notes=notes)
                 done(f"Issued — Inspection Request No.: {no} — submitted to Inspection")
             except ValueError as e:
                 st.error(str(e))
