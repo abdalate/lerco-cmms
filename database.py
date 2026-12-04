@@ -2070,7 +2070,7 @@ def my_items(dept, only=None):
                     "step": step, "stage": label, "progress": progress,
                     "awaiting": awaiting, "awaiting_sr": awaiting_sr,
                     "parent_job": w["parent_job"],
-                    "need": w["need"], "plan_code": w["plan_code"]})
+                    "need": w["need"], "plan_code": w["plan_code"], "priority": w.get("priority") or "Normal"})
     if only:
         return out
     for j in query("SELECT * FROM jobs WHERE doc_type='JC' AND requesting_dept=?"
@@ -2083,7 +2083,7 @@ def my_items(dept, only=None):
                     "step": step, "stage": label, "progress": j["progress"] or 0,
                     "awaiting": [j["doc_no"]] if step == 5 else [], "awaiting_sr": [],
                     "parent_job": None,
-                    "need": None, "plan_code": None})
+                    "need": None, "plan_code": None, "priority": j.get("priority") or "Normal"})
     out.sort(key=lambda r: (r["doc_date"], r["doc_no"]), reverse=True)
     return out
 
