@@ -98,6 +98,11 @@ button[data-testid^="stBaseButton-segmented_control"] {
   color:#53663C; margin-top:5px; text-align:left; }
 .lerco-header-sub { color:#455338; font-size:.88rem; font-weight:800;
   letter-spacing:.055em; margin-top:5px; text-align:left; }
+.lerco-header-dept-box {
+  display:inline-flex; flex-direction:column; align-items:center; justify-content:center;
+  width:100%; box-sizing:border-box; padding:8px 14px; border-radius:12px;
+  background:rgba(255,255,255,.58); border:1px solid rgba(138,184,81,.36);
+}
 .lerco-header-dept { text-align:center; color:#24452B; font-size:1.55rem;
   font-weight:900; line-height:1.25; }
 .lerco-header-user { text-align:center; color:#455338; font-size:1.02rem;
