@@ -4,11 +4,11 @@ import altair as alt
 from ui.theme import CHART_PALETTE
 
 
-def _style_chart(chart, height):
+def _style_chart(chart, height, background="transparent"):
     return (
         chart.properties(height=height)
-        .configure(background="transparent")
-        .configure_view(strokeOpacity=0)
+        .configure(background=background)
+        .configure_view(fill=background, strokeOpacity=0)
         .configure_axis(
             gridColor="#E4ECDA", domainColor="#C8D8B8", tickColor="#C8D8B8",
             labelColor="#354A39", titleColor="#455338",
@@ -21,12 +21,15 @@ def _style_chart(chart, height):
 
 def render_bar_chart(st, pd, rows, x_col, y_col, color_col=None, height=220,
                      color_domain=None, color_range=None, chart_width=None,
-                     bar_size=34):
+                     bar_size=34, chart_background="transparent",
+                     band_padding_inner=None):
     df = pd.DataFrame(rows)
     if df.empty:
         return
     enc = {
         "x": alt.X(f"{x_col}:N", sort=None, title=None,
+                   scale=alt.Scale(paddingInner=band_padding_inner, paddingOuter=0.1)
+                   if band_padding_inner is not None else alt.Undefined,
                    axis=alt.Axis(labelAngle=0, labelLimit=180, labelPadding=7)),
         "y": alt.Y(f"{y_col}:Q", title=None, stack="zero" if color_col else None),
         "tooltip": [x_col, y_col] + ([color_col] if color_col else []),
@@ -52,9 +55,9 @@ def render_bar_chart(st, pd, rows, x_col, y_col, color_col=None, height=220,
         chart = chart.mark_bar(size=bar_size)
     if chart_width:
         chart = chart.properties(width=chart_width)
-        st.altair_chart(_style_chart(chart, height), width="content")
+        st.altair_chart(_style_chart(chart, height, chart_background), width="content")
     else:
-        st.altair_chart(_style_chart(chart, height), width="stretch")
+        st.altair_chart(_style_chart(chart, height, chart_background), width="stretch")
 
 
 def render_line_chart(st, pd, rows, x_col, y_col, height=160):
