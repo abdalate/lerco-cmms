@@ -1048,7 +1048,12 @@ def dlg_tir(wr=None):
                                format_func=lambda x: db.INSP_TYPES[x],
                                help="The inspection report shows a section for each selected type")
         c4, c5 = st.columns(2)
-        prio = c4.selectbox("Priority", list(db.PRIORITY), format_func=fmt_prio)
+        priority_options = list(db.PRIORITY)
+        priority_default = wr.get("priority") or "Normal"
+        prio = c4.selectbox("Priority", priority_options,
+                            index=priority_options.index(priority_default)
+                            if priority_default in priority_options else 0,
+                            format_func=fmt_prio)
         due = c5.date_input("Required by (optional)", value=None)
         tag, ename, eloc = equip_inputs(base)
         note = st.text_area("Inspection Note (required scope of work)",
@@ -2795,7 +2800,7 @@ def page_sr():
     if sel:
         with detail:
             no, closed = sel["doc_no"], sel["status"] == "C"
-            st.markdown(f"**{no}** — {sel['service_ar']}  \\n"
+            st.markdown(f"**{no}** — {sel['service_ar']}  \n"
                          f"**Priority:** {priority_badge(sel.get('priority'))}", unsafe_allow_html=True)
             st.markdown(f"**Executing Party:** {sel['executor'] or '—'} · "
                         f"**Requester:** {db.dept_en(sel['requesting_dept']) or '—'} · "
@@ -3282,7 +3287,7 @@ def page_tir():
     sel, detail = record_browser(
         shown,
         {"doc_no": "No.", "plan_code": "Plan Code", "doc_date": "Date", "wr_no": "Work Request",
-         "equip": "Equipment", "types_ar": "Inspection Types", "stage_ar": "Stage"},
+         "equip": "Equipment", "types_ar": "Inspection Types", "priority": "Priority", "stage_ar": "Stage"},
         f"tir_{flt}", title="Technical Inspection Request List", height=_h(len(shown), 500))
     if sel:
         with detail:
