@@ -1294,10 +1294,8 @@ def page_dashboard():
             ("New", wr_pending), ("Under Study", wr_study),
             ("Converted", wr_converted), ("Rejected", wr_rejected)] if count]
         if rows:
-            chart_left, chart_center, chart_right = st.columns([1, 6, 1], gap="small")
-            with chart_center:
-                render_bar_chart(st, pd, rows, "Status", "Count", height=260,
-                                 chart_width=600, bar_size=88,
+            render_bar_chart(st, pd, rows, "Status", "Count", height=320,
+                                 chart_width=850, bar_size=110,
                                  chart_background="#FFFFFF", band_padding_inner=0.0)
         else:
             st.info("No Work Requests recorded.")
@@ -1306,12 +1304,10 @@ def page_dashboard():
             chart_rows = [{"Department": db.dept_en(r["exec_dept"]),
                 "Status": fmt_status(r["status"]), "Work Orders": int(r["n"])}
                 for r in wo_rows]
-            chart_left, chart_center, chart_right = st.columns([1, 6, 1], gap="small")
-            with chart_center:
-                render_bar_chart(st, pd, chart_rows, "Department", "Work Orders",
+            render_bar_chart(st, pd, chart_rows, "Department", "Work Orders",
                                  color_col="Status", color_domain=["Completed", "In Progress", "Pending"],
                                  color_range=["#4E7A3E", "#A6CC3A", "#87957D"],
-                                 height=270, chart_width=600, bar_size=88,
+                                 height=330, chart_width=850, bar_size=110,
                                  chart_background="#FFFFFF", band_padding_inner=0.0)
         else:
             st.info("No Work Orders recorded.")
@@ -1321,10 +1317,8 @@ def page_dashboard():
         rows = [{"Status": fmt_status(status), "Count": count}
                 for status, count in sorted(sr_counts.items()) if count]
         if rows:
-            chart_left, chart_center, chart_right = st.columns([1, 6, 1], gap="small")
-            with chart_center:
-                render_bar_chart(st, pd, rows, "Status", "Count", height=260,
-                                 chart_width=600, bar_size=88,
+            render_bar_chart(st, pd, rows, "Status", "Count", height=320,
+                                 chart_width=850, bar_size=110,
                                  chart_background="#FFFFFF", band_padding_inner=0.0)
         else:
             st.info("No Service Requests recorded.")
