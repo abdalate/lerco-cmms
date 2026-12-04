@@ -217,8 +217,7 @@ div[data-testid="stForm"] {
   background:#FFFFFF!important; box-shadow:0 3px 12px rgba(36,69,43,.055)!important;
 }
 [data-testid="stForm"] {
-  border:1px solid #C8D8B8!important; border-radius:13px!important;
-  padding:16px 18px!important; background:rgba(255,255,255,.97)!important;
+  border:1px solid #C8D8B8!important; border-radius:13px!important;  padding:16px 18px!important; background:rgba(255,255,255,.97)!important;
 }
 .stButton button,.stDownloadButton button,[data-testid="stFormSubmitButton"] button {
   min-height:39px; border-radius:9px!important; font-weight:750!important;
@@ -437,8 +436,7 @@ div[data-testid="stElementContainer"]:has(.planning-kpi) {
 }
 [data-testid="stHorizontalBlock"]:has(.planning-kpi) > [data-testid="column"] {
   min-width:0!important; display:flex!important; align-items:stretch!important;
-}
-[data-testid="stHorizontalBlock"]:has(.planning-kpi) > [data-testid="column"] > div {
+}[data-testid="stHorizontalBlock"]:has(.planning-kpi) > [data-testid="column"] > div {
   width:100%!important; min-width:0!important;
 }
 .planning-kpi-content { min-width:0!important; flex:1 1 auto!important; display:flex!important; flex-direction:column!important; justify-content:center!important; }
@@ -612,6 +610,19 @@ div[data-testid="stHorizontalBlock"]:has([data-testid="stPopover"]) {
 @media (max-width:900px) {
   [data-testid="stMetricValue"], .planning-kpi-value { font-size:1.5rem!important; }
 }
+
+/* Compact horizontal footprint for KPI cards across every workspace. */
+[data-testid="stMetric"], .planning-kpi {
+  max-width:250px!important;
+  min-width:0!important;
+  margin-left:auto!important;
+  margin-right:auto!important;
+}
+[data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]),
+[data-testid="stHorizontalBlock"]:has(.planning-kpi) {
+  justify-content:center!important;
+  column-gap:10px!important;
+}
 </style>"""
 
 
@@ -657,8 +668,7 @@ PLANNING_CSS = """
 .planning-queue-header-frame {
   margin:12px 0 9px; padding:8px 13px 9px;
   background:#F7F9EF; border:1px solid #BFD29E;
-  border-left:4px solid #8AB851; border-radius:10px;
-  box-shadow:0 2px 7px rgba(36,69,43,.05);
+  border-left:4px solid #8AB851; border-radius:10px;  box-shadow:0 2px 7px rgba(36,69,43,.05);
 }
 .planning-queue-heading {
   display:flex; align-items:center; gap:10px; margin:0 0 3px;
@@ -732,9 +742,16 @@ PLANNING_CSS = """
 @media (max-width:900px) {
   .planning-kpi-value { font-size:1.5rem!important; }
 }
+
+/* Keep Planning KPI cards compact horizontally, matching the shared workspace rule. */
+.planning-kpi {
+  max-width:250px!important;
+  min-width:0!important;
+  margin-left:auto!important;
+  margin-right:auto!important;
+}
 """
-
-
+ 
 def apply_planning_theme(st):
     """Inject the page-scoped Planning stylesheet."""
     st.markdown(f"<style>{PLANNING_CSS}</style>", unsafe_allow_html=True)
