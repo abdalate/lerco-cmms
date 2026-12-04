@@ -1690,11 +1690,22 @@ def page_tracking():
                  progress=None if j["doc_type"] == "JC" else j["progress"],
                  category=fmt_cat(j["category"] if j["cat_set"] else None),
                  exec_dept=db.dept_en(j["exec_dept"])) for j in with_equip(jobs)]
-    tracking_columns = {"doc_no": "No.", "exec_dept": "Department",
-                        "equip": "Equipment", "description": "Description", "notes": "Notes", "category": "Type",
-                        "status": "Status"}
+    # Keep the tracking table focused on the fields needed for daily review.
+    # Department is shown to Planning; maintenance departments already know their own scope.
+    tracking_columns = {
+        "doc_no": "No.",
+        "doc_date": "Issue Date",
+        "equip": "Equipment",
+        "description": "Description",
+        "priority": "Priority",
+        "category": "Type",
+        "status": "Status",
+    }
     if any(j["doc_type"] == "WO" for j in jobs):
         tracking_columns["progress"] = "Progress %"
+    tracking_columns["notes"] = "Notes"
+    if ROLE == "PLN":
+        tracking_columns["exec_dept"] = "Department"
 
     filters = [
         {"key": "status", "label": "Status", "field": "status_code", "inline": True,
