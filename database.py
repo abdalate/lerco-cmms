@@ -727,6 +727,9 @@ def list_equipment():
 
 def log_event(conn, doc_no, event, actor=None, note=None, field=None,
               old_value=None, new_value=None):
+    # Self-heal older Streamlit-cached sessions whose init_db() ran before this migration.
+    # SQLite permits these additive ALTER TABLE operations inside the caller's transaction.
+    _migrate_event_details(conn)
     conn.execute(
         "INSERT INTO events(doc_no,ts,actor,event,note,field,old_value,new_value) "
         "VALUES(?,?,?,?,?,?,?,?)",
