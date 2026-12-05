@@ -3290,11 +3290,12 @@ def hier_rows(works, hours=True):
     flat = []
 
     def row(pad, kind, key, desc, notes, equip, party, status, prog, mh, st_, en_):
-        r = {"No.": pad + key, "Type": KIND_LABELS[kind], "Description": desc, "Notes": notes or "", "Equipment": equip or "",
+        r = {"No.": pad + key, "Description": desc, "Equipment": equip or "",
              "Department": party, "Status": status, "Progress %": prog,
              "Started": st_ or "—", "End Date": en_ or "—"}
         if hours:
             r["Today's Hours"] = mh
+        r["Notes"] = notes or ""
         flat.append(r)
 
     def wr_rows(w, wpad, cpad):
