@@ -663,7 +663,12 @@ EVENT_AR = {
     "TIR_SENT": "📤 Planning sent the inspection report to the requesting department",
     "WR_FROM_TIR": "📨 Work Request raised following an inspection report",
     "PLAN_IMPORTED": "🗓️ Annual Plan approved",
-    "PLAN_KEPT": "📝 Plan item retained with reason"}
+    "PLAN_KEPT": "📝 Plan item retained with reason",
+    "LABOR_RECORDED": "🕒 Daily labor recorded",
+    "LABOR_UPDATED": "🕒 Daily labor updated",
+    "SPARE_ADDED": "🔩 Spare part recorded",
+    "SR_LABOR_UPDATED": "🕒 Service labor updated",
+    "SR_MATERIAL_ADDED": "📦 Service material recorded"}
 
 
 def stepper(step):
@@ -680,10 +685,12 @@ def show_timeline(doc_no, height=190):
         if not evs:
             st.caption("No events recorded.")
         for e in evs:
-            who = f" _({db.dept_en(e['actor'])})_" if e["actor"] else ""
+            who = f" · **{e['actor']}**" if e["actor"] else ""
             note = f" — {e['note']}" if e["note"] else ""
             st.markdown(f"`{ltr(e['ts'])}` · {EVENT_AR.get(e['event'], e['event'])} · "
                         f"**{e['doc_no']}**{note}{who}")
+            if e.get("field"):
+                st.caption(f"{e['field']}: {e.get('old_value') or '—'} → {e.get('new_value') or '—'}")
 
 
 JOB_COLS = {"doc_no": "No.", "doc_type": "Type", "doc_date": "Date", "equip": "Equipment",
@@ -1177,7 +1184,8 @@ def dlg_labor(job_no):
         note = st.text_input("Note")
         if st.form_submit_button("Record", type="primary"):
             try:
-                db.add_labor(job_no, wd, 0, spv, tech, ot, cont, note or None)
+                db.add_labor(job_no, wd, 0, spv, tech, ot, cont, note or None,
+                              actor=_dept_user["display_name"])
                 done("Hours recorded")
             except ValueError as e:
                 st.error(str(e))
@@ -1195,7 +1203,7 @@ def dlg_spare(job_no):
         q = d_.number_input("Quantity", min_value=0.0, step=1.0)
         rt = e.number_input("Returned", min_value=0.0, step=1.0)
         if st.form_submit_button("Add", type="primary"):
-            db.add_spare(job_no, stock, sd, un, q, rt)
+            db.add_spare(job_no, stock, sd, un, q, rt, actor=_dept_user["display_name"])
             done("Added successfully")
 
 
@@ -2964,7 +2972,8 @@ def page_hours(embedded=False):
                 try:
                     hours = [_num(new[c]) for c in hcols]
                     if hours != [_num(old[c]) for c in hcols]:
-                        db.set_daily_labor(job, d, int(hours[0]), *hours[1:])
+                        db.set_daily_labor(job, d, int(hours[0]), *hours[1:],
+                                            actor=_dept_user["display_name"])
                         saved += 1
                     if is_wo:
                         if sum(hours[1:]) > 0 and new["Status"] == db.STATUS["P"]:
@@ -3072,7 +3081,8 @@ def page_sr():
                         note = st.text_input("Note")
                         if st.form_submit_button("Save Daily Hours", type="primary"):
                             try:
-                                db.set_sr_daily_hours(no, wd, wk, hr_, note or None)
+                                db.set_sr_daily_hours(no, wd, wk, hr_, note or None,
+                                                      actor=_dept_user["display_name"])
                                 st.session_state["_flash"] = "Service hours recorded"
                                 rerun_current_page()
                             except ValueError as e:
@@ -3095,7 +3105,8 @@ def page_sr():
                         rt = e_.number_input("Returned", min_value=0.0, step=1.0)
                         if st.form_submit_button("Add Material", type="primary"):
                             try:
-                                db.add_sr_material(no, stock, desc, unit, q, rt)
+                                db.add_sr_material(no, stock, desc, unit, q, rt,
+                                                    actor=_dept_user["display_name"])
                                 st.session_state["_flash"] = "Material added"
                                 rerun_current_page()
                             except ValueError as e:
