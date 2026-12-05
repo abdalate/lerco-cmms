@@ -3014,11 +3014,11 @@ def page_sr():
         r["status_ar"] = ("Awaiting Requester Acceptance"
                           if r["status"] == "C" and not r.get("accepted_date")
                           else fmt_status(r["status"]))
-    sel, detail = record_browser(rows, {"doc_no": "No.", "service_ar": "Service", "priority": "Priority",
-                                        "executor": "Executing Party", "status_ar": "Status",
-                                        "progress": "Progress %", "doc_date": "Date",
-                                        "wr_no": "Work Request", "job_no": "Work Order",
-                                        "equip": "Equipment", "description": "Description", "notes": "Notes"},
+    sel, detail = record_browser(rows, {"doc_no": "No.", "wr_no": "Work Request",
+                                        "doc_date": "Date", "service_ar": "Service",
+                                        "equip": "Equipment", "description": "Description",
+                                        "status_ar": "Status", "progress": "Progress %",
+                                        "executor": "Executing Party", "notes": "Notes"},
                                  f"sr_{flt}", title="Service Request List", height=_h(len(rows), 480),
                                  progress="Progress %")
     if sel:
