@@ -2193,6 +2193,29 @@ def _render_my_request_record(title, record):
                 st.write(_my_request_detail_value(key, value))
 
 
+def _sent_reports(wr_no):
+    """Show inspection reports that Planning has formally sent to this Work Request's requester."""
+    reports = db.tir_sent_for_wr(wr_no)
+    if not reports:
+        return
+    with st.expander(f"Inspection Reports Sent to Requester ({len(reports)})", expanded=False):
+        for report in reports:
+            title = f"{report['doc_no']} — Sent {report.get('sent_at') or '—'}"
+            with st.expander(title, expanded=False):
+                st.caption(
+                    f"Sent by: {report.get('sent_by') or '—'} · "
+                    f"Inspection: {report.get('types_ar') or report.get('scope_ar') or '—'}"
+                )
+                st.markdown("**Findings**")
+                st.write(report.get("findings") or "—")
+                st.markdown("**Recommendations**")
+                st.write(report.get("recommendations") or "No recommendations recorded.")
+                if report.get("sent_with_recs"):
+                    st.info("This report was sent with recommendations.")
+                else:
+                    st.caption("This report was sent without recommendations.")
+
+
 def page_my_requests():
     items = db.my_items(ROLE)
     is_maint = ROLE in MAINT
