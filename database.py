@@ -861,12 +861,19 @@ def is_wr_closed(wr_no):
     return False
 
 
-def set_wr_status(doc_no, status):
+def set_wr_status(doc_no, status, actor=None, note=None):
     if is_wr_closed(doc_no):
         raise ValueError("Work Request is closed; its status cannot be changed")
     with tx() as conn:
-        conn.execute("UPDATE work_requests SET status=? WHERE doc_no=?",
-                     (status, doc_no))
+        row = conn.execute("SELECT status FROM work_requests WHERE doc_no=?", (doc_no,)).fetchone()
+        if not row:
+            raise ValueError("Work Request does not exist")
+        old = row["status"]
+        if old == status:
+            return
+        conn.execute("UPDATE work_requests SET status=? WHERE doc_no=?", (status, doc_no))
+        log_event(conn, doc_no, "WR_STATUS", actor, note or f"{old} → {status}",
+                  field="Status", old_value=old, new_value=status)
 
 
 # ----------------------------------------------------------------------------
@@ -1036,6 +1043,12 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
             " updated_at=datetime('now') WHERE doc_no=?",
             (new_status, start, end, completed_at, prog, remarks, reopen, reopen, doc_no))
         who = actor or job["exec_dept"]
+        if new_status != old:
+            log_event(conn, doc_no, "JOB_STATUS", who, reason or f"{old} → {new_status}",
+                      field="Status", old_value=old, new_value=new_status)
+        if prog != (job["progress"] or 0):
+            log_event(conn, doc_no, "JOB_PROGRESS", who, f"{prog}%",
+                      field="Progress %", old_value=job["progress"] or 0, new_value=prog)
         if new_status == "C" and old != "C":
             log_event(conn, doc_no, "JOB_COMPLETED", who, reason or None)
         elif new_status == "P" and (old != "P" or reason):
@@ -1045,8 +1058,6 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
                 log_event(conn, doc_no, "JOB_STARTED", who, f"{prog}%")
             else:
                 log_event(conn, doc_no, "JOB_REOPENED", who, reason or None)
-        if prog != (job["progress"] or 0):
-            log_event(conn, doc_no, "JOB_PROGRESS", who, f"{prog}%")
 
 
 def accept_job(doc_no, actor=None, accept=True, note=None):
@@ -1573,16 +1584,12 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
             raise ValueError("A pending Service Request cannot have a completion percentage above zero")
         conn.execute("UPDATE service_requests SET status=?, progress=?, remarks=COALESCE(?,remarks)"
                      " WHERE doc_no=?", (status, new_progress, remarks, doc_no))
-        if status == "C" and sr["status"] != "C":
-            event_note = STATUS[status] + (f" — {reason}" if reason else "")
-            log_event(conn, doc_no, "SR_COMPLETED", actor or "PLN", event_note)
-        elif status == "P" and (sr["status"] != "P" or reason):
-            event_note = STATUS[status] + (f" — {reason}" if reason else "")
-            log_event(conn, doc_no, "SR_PENDING", actor or "PLN", event_note)
-        elif status != sr["status"]:
-            log_event(conn, doc_no, "SR_STATUS", actor or "PLN", STATUS[status])
-        if new_progress != int(sr["progress"] or 0) and status != "C":
-            log_event(conn, doc_no, "SR_PROGRESS", actor or "PLN", f"{new_progress}%")
+        if status != sr["status"]:
+            log_event(conn, doc_no, "SR_STATUS", actor or "PLN", STATUS[status],
+                      field="Status", old_value=sr["status"], new_value=status)
+        if new_progress != int(sr["progress"] or 0):
+            log_event(conn, doc_no, "SR_PROGRESS", actor or "PLN", f"{new_progress}%",
+                      field="Progress %", old_value=sr["progress"] or 0, new_value=new_progress)
 
 
 
