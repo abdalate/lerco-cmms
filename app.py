@@ -2548,8 +2548,8 @@ def page_wr_review():
                             status=w["status"],
                             st_ar=db.WR_STATUS.get(w["status"], w["status"])) for w in wrs])
     rename = {"doc_no": "No.", "doc_date": "Date", "req": "Requester",
-              "src": "Source", "ex": "Executor", "equip": "Equipment",
-              "description": "Description", "notes": "Notes", "prio": "Priority", "st_ar": "Status"}
+              "st_ar": "Status", "ex": "Executor", "equip": "Equipment",
+              "description": "Description", "notes": "Notes", "prio": "Priority"}
 
     # عند طلب العودة إلى عرض الجدول , نمسح اختيار الصف قبل إنشاء الجدول مجدداً.
     if st.session_state.pop("_rev_force_list", False):
@@ -2573,7 +2573,6 @@ def page_wr_review():
             {"key": "priority", "label": "Priority", "field": "prio"},
             {"key": "requester", "label": "Requesting Department / Entity", "field": "req"},
             {"key": "executor", "label": "Executing Department", "field": "ex"},
-            {"key": "source", "label": "Source", "field": "src"},
         ],
         sort_options=["date_desc", "date_asc", "priority", "doc_asc"],
         default_sort="date_desc",
