@@ -2766,11 +2766,13 @@ def page_maint_home():
         status_counts = {key: len(g[key]) for key in names}
         maintenance_columns = {
             "doc_no": "No.", "doc_type": "Type", "equip": "Equipment",
-            "description": "Description", "category": "Maintenance",
-            "stage": "Stage", "age": "Age",
+            "description": "Description", "stage": "Stage",
         }
         if any(j.get("doc_type") == "WO" for j in rows):
             maintenance_columns["progress"] = "Progress %"
+        maintenance_columns["age"] = "Age"
+        maintenance_columns["notes"] = "Notes"
+        maintenance_columns["priority"] = "Priority"
 
         filtered_rows = apply_table_controls(
             st, rows, maintenance_columns, key="maintenance_home_work_orders",
