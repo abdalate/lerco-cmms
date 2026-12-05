@@ -2212,9 +2212,9 @@ def page_my_requests():
 
     filtered = apply_table_controls(
         st, rows,
-        {"doc_no": "No.", "kind_ar": "Type", "doc_date": "Date",
-         "equip": "Equipment", "description": "Description", "stage": "Stage",
-         "ex": "Executor", "progress": "Progress %", "notes": "Notes"},
+        {"doc_no": "No.", "doc_date": "Date", "equip": "Equipment",
+         "description": "Description", "stage": "Stage", "progress": "Progress %",
+         "ex": "Executor", "notes": "Notes"},
         key=f"my_requests_{ROLE}",
         filters=[
             {
@@ -2245,9 +2245,9 @@ def page_my_requests():
 
     sel, detail = record_browser(
         filtered,
-        {"doc_no": "No.", "kind_ar": "Type", "doc_date": "Date",
-         "equip": "Equipment", "description": "Description", "stage": "Stage",
-         "ex": "Executor", "progress": "Progress %", "notes": "Notes"},
+        {"doc_no": "No.", "doc_date": "Date", "equip": "Equipment",
+         "description": "Description", "stage": "Stage", "progress": "Progress %",
+         "ex": "Executor", "notes": "Notes"},
         f"my_{ROLE}_filtered", title="My Requests",
         height=_h(len(filtered), 480), progress="Progress %",
         filter_rows=False,
