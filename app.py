@@ -1928,8 +1928,9 @@ def page_inspection_daily():
         backlog = [{
             "No.": r["doc_no"], "Issue Date": r["doc_date"], "Work Request": r.get("wr_no") or "—",
             "Equipment": r.get("equip") or "—", "Inspection Types": r.get("types_ar") or "—",
+            "Stage": r.get("stage_ar") or "—", "Required By": r.get("due_date") or "—",
             "Priority": db.PRIORITY.get(r.get("priority"), r.get("priority") or "—"),
-            "Required By": r.get("due_date") or "—", "Stage": r.get("stage_ar") or "—"
+            "Notes": r.get("notes") or "—"
         } for r in open_rows]
         df_open = pd.DataFrame(backlog)
         st.dataframe(style_priority_df(df_open), hide_index=True, width="stretch")
