@@ -484,6 +484,14 @@ def _migrate(conn):
 
 
 
+def _migrate_event_details(conn):
+    """Extend the immutable activity log with field-level change details."""
+    have = _cols(conn, "events")
+    for column in ("field", "old_value", "new_value"):
+        if column not in have:
+            conn.execute(f"ALTER TABLE events ADD COLUMN {column} TEXT")
+
+
 def _migrate_notes(conn):
     """Add a common notes field while preserving legacy remarks/note values."""
     tables = {
@@ -561,6 +569,7 @@ def init_db():
         _migrate_plans(conn)
         _migrate_admin(conn)
         conn.executescript(SCHEMA)
+        _migrate_event_details(conn)
         _migrate_notes(conn)
         # Backfill shared catalogs from existing records without altering or deleting legacy data.
         conn.execute(
@@ -716,9 +725,14 @@ def list_equipment():
     return rows
 
 
-def log_event(conn, doc_no, event, actor=None, note=None):
-    conn.execute("INSERT INTO events(doc_no,ts,actor,event,note) VALUES(?,?,?,?,?)",
-                 (doc_no, _stamp(), actor, event, note))
+def log_event(conn, doc_no, event, actor=None, note=None, field=None,
+              old_value=None, new_value=None):
+    conn.execute(
+        "INSERT INTO events(doc_no,ts,actor,event,note,field,old_value,new_value) "
+        "VALUES(?,?,?,?,?,?,?,?)",
+        (doc_no, _stamp(), actor, event, note, field,
+         None if old_value is None else str(old_value),
+         None if new_value is None else str(new_value)))
 
 
 def _today():
@@ -1253,7 +1267,7 @@ def get_daily_labor_capacity(report_date, dept):
 
 
 def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
-              ot_hours=0, cont_hours=0, note=None):
+              ot_hours=0, cont_hours=0, note=None, actor=None):
     for v in (workers, spv_hours, tech_hours, ot_hours, cont_hours):
         if v is None or v < 0:
             raise ValueError("Values cannot be negative")
@@ -1279,10 +1293,14 @@ def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
             "ot_hours,cont_hours,note) VALUES(?,?,?,?,?,?,?,?)",
             (job_no, day, int(workers), spv_hours, tech_hours,
              ot_hours, cont_hours, note))
+        summary = (f"Date {day}; workers {int(workers)}; supervisor {spv_hours:g} h; "
+                   f"technicians {tech_hours:g} h; overtime {ot_hours:g} h; "
+                   f"contractors {cont_hours:g} h")
+        log_event(conn, job_no, "LABOR_RECORDED", actor, summary + (f"; {note}" if note else ""))
 
 
 def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
-                    ot_hours=0, cont_hours=0):
+                    ot_hours=0, cont_hours=0, actor=None):
     """يحفظ ساعات يوم واحد لعمل واحد: يستبدل ما سُجّل لنفس العمل والتاريخ
     (وإذا كانت كل القيم صفراً يحذف السجل)."""
     vals = (workers, spv_hours, tech_hours, ot_hours, cont_hours)
@@ -1298,18 +1316,28 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
             raise ValueError("A Job Card is valid for its issue date only. Raise a Work Request if execution must continue on another day.")
         if job["doc_type"] == "JC" and float(cont_hours or 0) > 0:
             raise ValueError("Contractor hours cannot be recorded against a Job Card. Raise a Work Request for a Work Order and Service Request.")
-        _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
-        conn.execute("DELETE FROM labor_log WHERE job_no=? AND work_date=?",
-                     (job_no, _iso(work_date)))
+        day = _iso(work_date)
+        previous = conn.execute(
+            "SELECT workers,spv_hours,tech_hours,ot_hours,cont_hours FROM labor_log "
+            "WHERE job_no=? AND work_date=?", (job_no, day)).fetchone()
+        conn.execute("DELETE FROM labor_log WHERE job_no=? AND work_date=?", (job_no, day))
         if any(v > 0 for v in vals):
             conn.execute(
                 "INSERT INTO labor_log(job_no,work_date,workers,spv_hours,tech_hours,"
                 "ot_hours,cont_hours) VALUES(?,?,?,?,?,?,?)",
-                (job_no, _iso(work_date), int(workers), spv_hours, tech_hours,
-                 ot_hours, cont_hours))
+                (job_no, day, int(workers), spv_hours, tech_hours, ot_hours, cont_hours))
+        old_summary = (", ".join(f"{k}={previous[k]}" for k in previous.keys())
+                       if previous else "No previous entry")
+        new_summary = (f"workers={int(workers)}, supervisor={spv_hours}h, "
+                       f"technicians={tech_hours}h, overtime={ot_hours}h, contractors={cont_hours}h"
+                       if any(v > 0 for v in vals) else "Entry removed")
+        if old_summary != new_summary:
+            log_event(conn, job_no, "LABOR_UPDATED", actor,
+                      f"Date {day}; {old_summary} → {new_summary}",
+                      field="Daily labor", old_value=old_summary, new_value=new_summary)
 
 
-def add_spare(job_no, stock_no, description, unit, qty, returned=0):
+def add_spare(job_no, stock_no, description, unit, qty, returned=0, actor=None):
     with tx() as conn:
         job = conn.execute("SELECT doc_type, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
         if not job:
@@ -1322,6 +1350,8 @@ def add_spare(job_no, stock_no, description, unit, qty, returned=0):
             "INSERT INTO spare_parts(job_no,stock_no,description,unit,qty,returned)"
             " VALUES(?,?,?,?,?,?)",
             (job_no, stock_no, description, unit, qty, returned))
+        log_event(conn, job_no, "SPARE_ADDED", actor,
+                  f"{description}; stock {stock_no or '—'}; quantity {qty} {unit or ''}; returned {returned}")
 
 
 # ----------------------------------------------------------------------------
@@ -1584,7 +1614,7 @@ def accept_sr(doc_no, actor=None, accept=True, note=None):
             log_event(conn, doc_no, "SR_RETURNED", who, reason)
 
 
-def set_sr_daily_hours(sr_no, work_date, workers=0, hours=0, note=None):
+def set_sr_daily_hours(sr_no, work_date, workers=0, hours=0, note=None, actor=None):
     """ساعات يوم واحد لطلب خدمة: تستبدل ما سُجّل لنفس الطلب والتاريخ
     (وإذا كانت القيم صفراً يُحذف السجل)."""
     if any(v is None or v < 0 for v in (workers, hours)):
@@ -1596,15 +1626,25 @@ def set_sr_daily_hours(sr_no, work_date, workers=0, hours=0, note=None):
             raise ValueError("Service Request does not exist")
         if sr["status"] == "C":
             raise ValueError("Service Request is complete and closed; its hours cannot be modified")
-        conn.execute("DELETE FROM sr_labor_log WHERE sr_no=? AND work_date=?",
-                     (sr_no, _iso(work_date)))
+        day = _iso(work_date)
+        previous = conn.execute(
+            "SELECT workers,hours,note FROM sr_labor_log WHERE sr_no=? AND work_date=?",
+            (sr_no, day)).fetchone()
+        conn.execute("DELETE FROM sr_labor_log WHERE sr_no=? AND work_date=?", (sr_no, day))
         if workers > 0 or hours > 0:
             conn.execute("INSERT INTO sr_labor_log(sr_no,work_date,workers,hours,note)"
-                         " VALUES(?,?,?,?,?)",
-                         (sr_no, _iso(work_date), int(workers), hours, note))
+                         " VALUES(?,?,?,?,?)", (sr_no, day, int(workers), hours, note))
+        old_summary = (f"workers={previous['workers']}, hours={previous['hours']}h"
+                       if previous else "No previous entry")
+        new_summary = (f"workers={int(workers)}, hours={hours}h" if workers > 0 or hours > 0
+                       else "Entry removed")
+        if old_summary != new_summary:
+            log_event(conn, sr_no, "SR_LABOR_UPDATED", actor,
+                      f"Date {day}; {old_summary} → {new_summary}",
+                      field="Daily service labor", old_value=old_summary, new_value=new_summary)
 
 
-def add_sr_material(sr_no, stock_no, description, unit, qty, returned=0):
+def add_sr_material(sr_no, stock_no, description, unit, qty, returned=0, actor=None):
     if not _clean(description):
         raise ValueError("Material description is required")
     if (qty or 0) < 0 or (returned or 0) < 0:
@@ -1620,6 +1660,9 @@ def add_sr_material(sr_no, stock_no, description, unit, qty, returned=0):
                      " VALUES(?,?,?,?,?,?)",
                      (sr_no, _clean(stock_no), _clean(description), _clean(unit),
                       qty or 0, returned or 0))
+        log_event(conn, sr_no, "SR_MATERIAL_ADDED", actor,
+                  f"{_clean(description)}; stock {_clean(stock_no) or '—'}; "
+                  f"quantity {qty or 0} {_clean(unit)}; returned {returned or 0}")
 
 
 # ----------------------------------------------------------------------------
