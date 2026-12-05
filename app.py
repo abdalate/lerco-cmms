@@ -1697,15 +1697,14 @@ def page_tracking():
         "doc_date": "Issue Date",
         "equip": "Equipment",
         "description": "Description",
-        "priority": "Priority",
-        "category": "Type",
         "status": "Status",
     }
     if any(j["doc_type"] == "WO" for j in jobs):
         tracking_columns["progress"] = "Progress %"
-    tracking_columns["notes"] = "Notes"
     if ROLE == "PLN":
         tracking_columns["exec_dept"] = "Department"
+    tracking_columns["notes"] = "Notes"
+    tracking_columns["priority"] = "Priority"
 
     filters = [
         {"key": "status", "label": "Status", "field": "status_code", "inline": True,
