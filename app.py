@@ -664,6 +664,8 @@ EVENT_AR = {
     "WR_FROM_TIR": "📨 Work Request raised following an inspection report",
     "PLAN_IMPORTED": "🗓️ Annual Plan approved",
     "PLAN_KEPT": "📝 Plan item retained with reason",
+    "WR_STATUS": "📨 Work Request status updated",
+    "JOB_STATUS": "🛠️ Work Order status updated",
     "LABOR_RECORDED": "🕒 Daily labor recorded",
     "LABOR_UPDATED": "🕒 Daily labor updated",
     "SPARE_ADDED": "🔩 Spare part recorded",
