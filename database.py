@@ -1337,8 +1337,9 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
                 "INSERT INTO labor_log(job_no,work_date,workers,spv_hours,tech_hours,"
                 "ot_hours,cont_hours) VALUES(?,?,?,?,?,?,?)",
                 (job_no, day, int(workers), spv_hours, tech_hours, ot_hours, cont_hours))
-        old_summary = (", ".join(f"{k}={previous[k]}" for k in previous.keys())
-                       if previous else "No previous entry")
+        old_summary = (f"workers={int(previous['workers'])}, supervisor={previous['spv_hours']}h, "
+                       f"technicians={previous['tech_hours']}h, overtime={previous['ot_hours']}h, "
+                       f"contractors={previous['cont_hours']}h" if previous else "No previous entry")
         new_summary = (f"workers={int(workers)}, supervisor={spv_hours}h, "
                        f"technicians={tech_hours}h, overtime={ot_hours}h, contractors={cont_hours}h"
                        if any(v > 0 for v in vals) else "Entry removed")
