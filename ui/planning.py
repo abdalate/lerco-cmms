@@ -97,13 +97,15 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
         return value if len(value) <= limit else value[:limit - 1].rstrip() + "…"
 
     table_rows = [{
-        "#": index, "Type": row.get("type", "—"),
+        "Type": row.get("type", "—"),
         "Request / Order No.": row.get("reference", "—"),
+        "Date": row.get("date", "—"),
         "Description": short_text(row.get("description"), 72),
         "Department / Company": row.get("department_company", "—"),
-        "Status": row.get("status", "—"), "Priority": row.get("priority", "—"),
-        "Date": row.get("date", "—"), "Notes": short_text(row.get("notes"), 48),
-    } for index, row in enumerate(filtered, 1)]
+        "Status": row.get("status", "—"),
+        "Notes": short_text(row.get("notes"), 48),
+        "Priority": row.get("priority", "—"),
+    } for row in filtered]
     dataframe = pd.DataFrame(table_rows)
 
     # Apply a subtle priority tint across each Work Queue row only.
@@ -156,8 +158,8 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
             styled_df, hide_index=True, width="stretch", height=440,
             column_config={
                 column: st.column_config.TextColumn(width=column_widths[column])
-                for column in dataframe.columns if column != "#"
-            } | {"#": st.column_config.NumberColumn(width=column_widths["#"])},
+                for column in dataframe.columns
+            },
             on_select="rerun", selection_mode="single-row", key=table_key,
         )
 
