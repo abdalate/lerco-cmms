@@ -3518,8 +3518,8 @@ def page_tir():
     sel, detail = record_browser(
         shown,
         {"doc_no": "No.", "doc_date": "Date", "wr_no": "Work Request",
-         "equip": "Equipment", "types_ar": "Inspection Types", "priority": "Priority", "stage_ar": "Stage",
-          "notes": "Notes"},
+         "equip": "Equipment", "types_ar": "Inspection Types", "stage_ar": "Stage",
+         "notes": "Notes", "priority": "Priority"},
         f"tir_{flt}", title="Technical Inspection Request List", height=_h(len(shown), 500))
     if sel:
         with detail:
