@@ -530,7 +530,7 @@ def record_browser(rows, rename, key, title="Records", height=None, progress=Non
 
     left, right = st.columns([1, 1], gap="medium")
     with left:
-        with st.container(border=True, height=RECORD_BROWSER_PANEL_HEIGHT):
+        with st.container(border=True, height=panel_height or RECORD_BROWSER_PANEL_HEIGHT):
             st.markdown(f"### {title}")
             st.caption(f"{len(filtered)} records — Select another row to change the details.")
             render_table()
@@ -2042,8 +2042,8 @@ def page_tracking():
         height=_h(len(view), 520),
         progress="Progress %" if "progress" in tracking_columns else None,
         filter_rows=False,
-        panel_height=480,
-        table_height=380,
+        panel_height=700,
+        table_height=600,
     )
     if sel:
         with detail:
@@ -3157,7 +3157,7 @@ def page_maint_home():
             title="Work Order List", height=_h(len(filtered_rows), 430),
             progress="Progress %" if "progress" in maintenance_columns else None,
             filter_rows=False, details_expanded=True,
-            panel_height=480, table_height=380,
+            panel_height=700, table_height=600,
         )
         if sel:
             with detail:
