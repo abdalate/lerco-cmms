@@ -2506,6 +2506,29 @@ def _render_my_request_record(title, record):
                 st.caption(label)
                 st.write(_my_request_detail_value(key, value))
 
+def _render_my_request_summary(record):
+    """Show concise Work Request information in My Requests without expanding every DB field."""
+    if not record:
+        st.caption("No additional request details are available.")
+        return
+    st.markdown("**Request Details**")
+    preferred = (
+        "doc_no", "doc_date", "tag_no", "equipment_name", "location",
+        "description", "requesting_dept", "requester_name", "priority",
+        "need", "required_by", "notes",
+    )
+    entries = [(key, record.get(key)) for key in preferred
+               if key in record and record.get(key) not in (None, "")]
+    for start in range(0, len(entries), 2):
+        cols = st.columns(2)
+        for col, (key, value) in zip(cols, entries[start:start + 2]):
+            label = MY_REQUEST_DETAIL_LABELS.get(
+                key, key.replace("_", " ").strip().title()
+            )
+            with col:
+                st.caption(label)
+                st.write(_my_request_detail_value(key, value))
+
 
 def _sent_reports(wr_no):
     """Show inspection reports that Planning has formally sent to this Work Request's requester."""
@@ -2605,15 +2628,14 @@ def page_my_requests(read_only=False):
     )
     if sel:
         with detail:
-            with st.expander("Selected Record Details", expanded=(read_only or is_maint)):
+            with st.container(border=True):
                 stepper(sel["step"])
                 st.markdown(f"**Status:** {sel['stage']}")
     
                 if sel["kind"] == "WR":
                     wr_rows = db.query("SELECT * FROM work_requests WHERE doc_no=?", (sel["doc_no"],))
                     wr = wr_rows[0] if wr_rows else None
-                    with st.expander("Work Request — Full Details", expanded=True):
-                        _render_my_request_record("Work Request Details", wr)
+                    _render_my_request_summary(wr)
     
                     related_jobs = db.query(
                         "SELECT * FROM jobs WHERE wr_no=? AND doc_type='WO' ORDER BY doc_no",
