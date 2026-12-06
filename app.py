@@ -1615,27 +1615,226 @@ def _job_tir(job):
             tir_form.requirements_card(data)
 
 
+def _render_job_detail_group(record, title, keys, wide_keys=()):
+    """Render a compact, grouped set of Work Order fields."""
+    entries = []
+    boolean_keys = {"cat_set", "need_crane", "need_forklift", "need_scaffold",
+                    "need_transport"}
+    for key in keys:
+        if key not in record:
+            continue
+        value = record.get(key)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            continue
+        if key in boolean_keys:
+            value = bool(value)
+        entries.append((key, value))
+
+    if not entries:
+        return
+
+    with st.container(border=True):
+        st.markdown(f"**{title}**")
+        compact = [(key, value) for key, value in entries if key not in wide_keys]
+        for start in range(0, len(compact), 2):
+            cols = st.columns(2)
+            for col, (key, value) in zip(cols, compact[start:start + 2]):
+                label = MY_REQUEST_DETAIL_LABELS.get(
+                    key, key.replace("_", " ").strip().title()
+                )
+                with col:
+                    st.caption(label)
+                    st.write(_my_request_detail_value(key, value))
+        for key, value in entries:
+            if key in wide_keys:
+                st.caption(MY_REQUEST_DETAIL_LABELS.get(
+                    key, key.replace("_", " ").strip().title()
+                ))
+                st.write(_my_request_detail_value(key, value))
+
+
+def _render_job_full_details(job):
+    """Render all non-tabular Work Order fields in four compact sections."""
+    record = dict(job)
+    if job.get("wr_no"):
+        requests = db.query(
+            "SELECT requesting_dept, requesting_entity FROM work_requests WHERE doc_no=?",
+            (job["wr_no"],))
+        if requests:
+            request = requests[0]
+            record["requesting_entity"] = request.get("requesting_entity")
+            record["requesting_dept"] = (
+                record.get("requesting_dept") or request.get("requesting_dept")
+            )
+
+    _render_job_detail_group(
+        record, "General Information",
+        ("doc_no", "doc_type", "doc_date", "wr_no", "requesting_dept",
+         "requesting_entity", "exec_dept", "tag_no", "equipment_name",
+         "location", "cost_center", "contact", "description"),
+        wide_keys=("description",),
+    )
+    _render_job_detail_group(
+        record, "Planning & Requirements",
+        ("category", "cat_set", "priority", "est_hours", "plan_code",
+         "group_no", "planning_note", "need_crane", "need_forklift",
+         "need_scaffold", "need_transport"),
+        wide_keys=("planning_note",),
+    )
+    _render_job_detail_group(
+        record, "Execution Details",
+        ("start_date", "end_date", "completed_at", "accepted_date",
+         "accepted_by", "auto_closed_at", "close_reason", "close_note"),
+        wide_keys=("close_note",),
+    )
+    _render_job_detail_group(
+        record, "Additional Information",
+        ("legacy_no", "remarks", "notes", "created_at", "updated_at"),
+        wide_keys=("remarks", "notes"),
+    )
+
+
+def _render_job_overview(job):
+    """Show the Work Order summary and linked-document references by default."""
+    request_dept = job.get("requesting_dept")
+    request_entity = job.get("requesting_entity")
+    if job.get("wr_no"):
+        requests = db.query(
+            "SELECT requesting_dept, requesting_entity FROM work_requests WHERE doc_no=?",
+            (job["wr_no"],))
+        if requests:
+            request_dept = request_dept or requests[0].get("requesting_dept")
+            request_entity = request_entity or requests[0].get("requesting_entity")
+
+    if request_entity and request_dept:
+        requester = f"{db.dept_en(request_dept)} — {request_entity}"
+    elif request_entity:
+        requester = request_entity
+    elif request_dept:
+        requester = db.dept_en(request_dept)
+    else:
+        requester = "—"
+
+    st.markdown("**Document Header**")
+    header = st.columns(3)
+    for col, label, value in (
+        (header[0], "Document Number", job.get("doc_no") or "—"),
+        (header[1], "Issue Date", job.get("doc_date") or "—"),
+        (header[2], "Document Type", "Work Order"),
+    ):
+        col.caption(label)
+        col.markdown(f"**{value}**")
+
+    st.markdown("**Basic Information**")
+    basic_left, basic_right = st.columns(2)
+    with basic_left:
+        st.caption("Equipment")
+        st.write(db.equipment_label(
+            job.get("tag_no"), job.get("equipment_name"), job.get("location")
+        ) or "—")
+        st.caption("Requesting Department / Entity")
+        st.write(requester)
+    with basic_right:
+        st.caption("Executing Department")
+        st.write(db.dept_en(job.get("exec_dept")) or "—")
+        st.caption("Cost Center")
+        st.write(job.get("cost_center") or "—")
+    st.caption("Description")
+    st.write(job.get("description") or "—")
+
+    progress = 100 if job.get("status") == "C" else int(job.get("progress") or 0)
+    st.markdown("**Current Status**")
+    status_cols = st.columns(3)
+    status_cols[0].metric("Status", fmt_status(job.get("status")))
+    status_cols[1].markdown(
+        f"**Priority**  \n{priority_badge(job.get('priority'))}",
+        unsafe_allow_html=True,
+    )
+    status_cols[2].metric("Progress", f"{progress}%")
+
+    links = []
+    if job.get("wr_no"):
+        links.append(("Work Request", job["wr_no"]))
+    if job.get("group_no"):
+        links.append(("Work Group", job["group_no"]))
+
+    service_rows = db.query(
+        "SELECT doc_no, service_type, status FROM service_requests "
+        "WHERE job_no=? OR (? IS NOT NULL AND wr_no=?) ORDER BY doc_no",
+        (job["doc_no"], job.get("wr_no"), job.get("wr_no")),
+    )
+    if service_rows:
+        links.append((
+            "Service Requests",
+            ", ".join(
+                f"{row['doc_no']} ({db.SERVICE_TYPES.get(row['service_type'], '')} — "
+                f"{fmt_status(row['status'])})" for row in service_rows
+            ),
+        ))
+
+    inspection_rows = db.tir_for_job(job)
+    if inspection_rows:
+        links.append(("Inspection Reports", ", ".join(
+            row["doc_no"] for row in inspection_rows
+        )))
+
+    raised_requests = db.query(
+        "SELECT doc_no, requesting_dept, exec_dept FROM work_requests "
+        "WHERE parent_job=? ORDER BY doc_no", (job["doc_no"],)
+    )
+    if raised_requests:
+        links.append((
+            "Work Requests Raised During Execution",
+            ", ".join(
+                f"{row['doc_no']} ({db.dept_en(row['requesting_dept'])} → "
+                f"{db.dept_en(row['exec_dept'])})" for row in raised_requests
+            ),
+        ))
+
+    st.markdown("**Linked Documents**")
+    if links:
+        for start in range(0, len(links), 2):
+            cols = st.columns(2)
+            for col, (label, value) in zip(cols, links[start:start + 2]):
+                with col:
+                    st.caption(label)
+                    st.write(value)
+    else:
+        st.caption("No linked documents.")
+
+
 def _job_readonly(job):
-    """View job status only (Planning): no data entry."""
+    """Display a selected Work Order summary and its dedicated read-only tabs."""
+    if job["doc_type"] == "WO":
+        _render_job_overview(job)
+        with st.expander("Full Details", expanded=False):
+            _render_job_full_details(job)
+
+        t1, t2, t3 = st.tabs(["Inspection", "Hours", "Spare Parts"])
+        with t1:
+            _job_tir(job)
+        with t2:
+            rows = db.query(
+                "SELECT work_date, workers, spv_hours, tech_hours, ot_hours, cont_hours"
+                " FROM labor_log WHERE job_no=? ORDER BY work_date DESC", (job["doc_no"],))
+            show_df(rows, {"work_date": "Date", "workers": "Workers", "spv_hours": "SPV",
+                           "tech_hours": "TECH", "ot_hours": "OV.T", "cont_hours": "CONT"}, 220)
+        with t3:
+            show_df(db.query("SELECT * FROM spare_parts WHERE job_no=?", (job["doc_no"],)),
+                    {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
+                     "qty": "Quantity", "returned": "Returned"}, 220)
+        show_timeline_section(job["doc_no"])
+        return
+
+    # Keep the existing Job Card presentation unchanged during the Work Order pilot.
     st.markdown(f"**{job['doc_no']}** — "
                 f"{db.equipment_label(job['tag_no'], job['equipment_name'], job['location'])}")
-    _render_my_request_record("Work Order — Full Details", job)
+    _render_my_request_record("Job Card — Full Details", job)
     st.markdown(f"**Priority:** {priority_badge(job.get('priority'))}", unsafe_allow_html=True)
-    tabs = ["Status", "Hours"] + (["Spare Parts"] if job["doc_type"] == "WO" else [])
-    tab_items = st.tabs(tabs)
-    t1, t2 = tab_items[0], tab_items[1]
-    if job["doc_type"] == "WO":
-        t3 = tab_items[2]
+    t1, t2 = st.tabs(["Status", "Hours"])
     with t1:
         _job_tir(job)
-        if job["doc_type"] == "WO":
-            c = st.columns(3)
-            c[0].metric("Status", fmt_status(job["status"]))
-            c[1].metric("Progress", f"{100 if job['status'] == 'C' else (job['progress'] or 0)}%")
-            c[2].metric("Executing Department", db.dept_en(job["exec_dept"]))
-            st.progress((100 if job["status"] == "C" else (job["progress"] or 0)) / 100)
-        else:
-            st.metric("Executing Department", db.dept_en(job["exec_dept"]))
+        st.metric("Executing Department", db.dept_en(job["exec_dept"]))
         info = [f"**Maintenance Category:** {fmt_cat(job['category'] if job['cat_set'] else None)}",
                 f"**Started:** {ltr(job['start_date'] or '—')}",
                 f"**End Date:** {ltr(job['end_date'] or '—')}",
@@ -1645,29 +1844,12 @@ def _job_readonly(job):
         st.markdown(" · ".join(info))
         if job["remarks"]:
             st.info(job["remarks"])
-        srs = db.query("SELECT doc_no, service_type, status FROM service_requests"
-                       " WHERE job_no=?", (job["doc_no"],))
-        if srs:
-            st.markdown("**Service Requests:** " + ", ".join(
-                f"{s['doc_no']} ({db.SERVICE_TYPES.get(s['service_type'], '')} — "
-                f"{fmt_status(s['status'])})" for s in srs))
-        cw = db.query("SELECT doc_no, requesting_dept, exec_dept FROM work_requests"
-                      " WHERE parent_job=?", (job["doc_no"],))
-        if cw:
-            st.markdown("**Work Requests Raised During Execution:** " + ", ".join(
-                f"{w['doc_no']} ({db.dept_en(w['requesting_dept'])}→{db.dept_en(w['exec_dept'])})"
-                for w in cw))
     with t2:
         rows = db.query(
             "SELECT work_date, workers, spv_hours, tech_hours, ot_hours, cont_hours"
             " FROM labor_log WHERE job_no=? ORDER BY work_date DESC", (job["doc_no"],))
         show_df(rows, {"work_date": "Date", "workers": "Workers", "spv_hours": "SPV",
                        "tech_hours": "TECH", "ot_hours": "OV.T", "cont_hours": "CONT"}, 220)
-    if job["doc_type"] == "WO":
-        with t3:
-            show_df(db.query("SELECT * FROM spare_parts WHERE job_no=?", (job["doc_no"],)),
-                    {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
-                     "qty": "Quantity", "returned": "Returned"}, 220)
     show_timeline_section(job["doc_no"])
 
 
@@ -1684,9 +1866,14 @@ def _job_editable(job):
                        f"({job.get('accepted_by') or ''}) — closed and cannot be modified.")
         _job_readonly(job)
         return
-    st.markdown(f"**{no}** — "
-                f"{db.equipment_label(job['tag_no'], job['equipment_name'], job['location'])}")
-    st.caption(job["description"])
+    if job["doc_type"] == "WO":
+        _render_job_overview(job)
+        with st.expander("Full Details", expanded=False):
+            _render_job_full_details(job)
+    else:
+        st.markdown(f"**{no}** — "
+                    f"{db.equipment_label(job['tag_no'], job['equipment_name'], job['location'])}")
+        st.caption(job["description"])
     tabs = ["Status & Inventory", "Work Hours"] + (["Spare Parts"] if job["doc_type"] == "WO" else []) + ["Related Requests"]
     tab_items = st.tabs(tabs)
     t1, t2 = tab_items[0], tab_items[1]
@@ -1705,7 +1892,6 @@ def _job_editable(job):
         _jc_close_ui(job)
         if job["doc_type"] == "WO":
             new = seg("New Status", list(db.STATUS), f"st_{no}", fmt_status, default=job["status"])
-            st.metric("Current Progress", f'{100 if job["status"] == "C" else int(job["progress"] or 0)}%')
             prog = st.slider("Completion Percentage", 0, 99,
                              min(99, int(job["progress"] or 0)), key=f"pg_{no}")
             rem = st.text_input("Notes / Reason", value=job["remarks"] or "", key=f"rm_{no}")
@@ -1823,19 +2009,30 @@ def page_tracking():
     )
     if sel:
         with detail:
-            with st.expander("Selected Record Details", expanded=False):
-                job = db.get_job(sel["doc_no"])
-                if job and job.get("wr_no"):
-                    requester = db.query("SELECT requesting_dept, requesting_entity FROM work_requests WHERE doc_no=?",
-                                         (job["wr_no"],))
-                    if requester:
-                        req = requester[0]
-                        st.caption("Requesting Department / Entity: "
-                                   + (req.get("requesting_entity") or db.dept_en(req["requesting_dept"])))
+            job = db.get_job(sel["doc_no"])
+            if not job:
+                st.warning("The selected record could not be loaded.")
+            elif job.get("doc_type") == "WO":
                 if ROLE == "PLN":
                     _job_readonly(job)
                 else:
                     _job_editable(job)
+            else:
+                with st.expander("Selected Record Details", expanded=False):
+                    if job.get("wr_no"):
+                        requester = db.query(
+                            "SELECT requesting_dept, requesting_entity FROM work_requests WHERE doc_no=?",
+                            (job["wr_no"],))
+                        if requester:
+                            req = requester[0]
+                            st.caption(
+                                "Requesting Department / Entity: "
+                                + (req.get("requesting_entity") or db.dept_en(req["requesting_dept"]))
+                            )
+                    if ROLE == "PLN":
+                        _job_readonly(job)
+                    else:
+                        _job_editable(job)
     
 def page_production_home():
     """Concise home indicators for the selected Production department."""
@@ -2925,12 +3122,14 @@ def page_maint_home():
         )
         if sel:
             with detail:
-                with st.expander("Selected Record Details", expanded=True):
-                    job = db.get_job(sel["doc_no"])
-                    if job:
+                job = db.get_job(sel["doc_no"])
+                if not job:
+                    st.warning("The selected record could not be loaded.")
+                elif job.get("doc_type") == "WO":
+                    _job_readonly(job)
+                else:
+                    with st.expander("Selected Record Details", expanded=True):
                         _job_readonly(job)
-                    else:
-                        st.warning("The selected work order could not be loaded.")
      
     
 # ----------------------------------------------------------------------------
