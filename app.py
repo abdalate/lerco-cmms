@@ -2927,10 +2927,10 @@ def page_maint_home():
             with detail:
                 with st.expander("Selected Record Details", expanded=True):
                     job = db.get_job(sel["doc_no"])
-                    st.markdown(f"**{job['doc_no']}** — {sel['equip']}")
-                    st.info(job["description"])
-                    st.caption(f"Stage: {sel['stage']}")
-                    st.caption("Read-only overview. To update progress, hours, stock checks, or spare parts, open Work Order Tracking.")
+                    if job:
+                        _job_readonly(job)
+                    else:
+                        st.warning("The selected work order could not be loaded.")
      
     
 # ----------------------------------------------------------------------------
