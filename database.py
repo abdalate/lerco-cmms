@@ -1297,20 +1297,36 @@ def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
             raise ValueError("Contractor hours cannot be recorded against a Job Card. Raise a Work Request for a Work Order and Service Request.")
         _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
         _validate_daily_contract_hours(conn, job_no, work_date, cont_hours, replacing=True)
-        # The legacy database has a non-unique index on (job_no, work_date),
-        # so replace matching daily rows explicitly instead of relying on ON CONFLICT.
+        # One daily labor row exists per job/date. Treat a changed resubmission as
+        # an update, and do not create another event when the saved values are identical.
         day = _iso(work_date)
+        previous = conn.execute(
+            "SELECT workers,spv_hours,tech_hours,ot_hours,cont_hours,note "
+            "FROM labor_log WHERE job_no=? AND work_date=?", (job_no, day)).fetchone()
+        new_values = (int(workers), float(spv_hours or 0), float(tech_hours or 0),
+                      float(ot_hours or 0), float(cont_hours or 0), note or None)
+        old_values = ((int(previous["workers"] or 0), float(previous["spv_hours"] or 0),
+                       float(previous["tech_hours"] or 0), float(previous["ot_hours"] or 0),
+                       float(previous["cont_hours"] or 0), previous["note"])
+                      if previous else None)
+        if old_values == new_values:
+            return
         conn.execute("DELETE FROM labor_log WHERE job_no=? AND work_date=?",
                      (job_no, day))
         conn.execute(
             "INSERT INTO labor_log(job_no,work_date,workers,spv_hours,tech_hours,"
             "ot_hours,cont_hours,note) VALUES(?,?,?,?,?,?,?,?)",
-            (job_no, day, int(workers), spv_hours, tech_hours,
-             ot_hours, cont_hours, note))
-        summary = (f"Date {day}; workers {int(workers)}; supervisor {spv_hours:g} h; "
-                   f"technicians {tech_hours:g} h; overtime {ot_hours:g} h; "
-                   f"contractors {cont_hours:g} h")
-        log_event(conn, job_no, "LABOR_RECORDED", actor, summary + (f"; {note}" if note else ""))
+            (job_no, day, *new_values))
+        def labor_summary(values):
+            return (f"workers {values[0]}; supervisor {values[1]:g} h; "
+                    f"technicians {values[2]:g} h; overtime {values[3]:g} h; "
+                    f"contractors {values[4]:g} h"
+                    + (f"; note: {values[5]}" if values[5] else ""))
+        event = "LABOR_RECORDED" if old_values is None else "LABOR_UPDATED"
+        old_summary = "No previous entry" if old_values is None else labor_summary(old_values)
+        new_summary = labor_summary(new_values)
+        log_event(conn, job_no, event, actor, f"Date {day}; {old_summary} → {new_summary}",
+                  field="Daily labor", old_value=old_summary, new_value=new_summary)
 
 
 def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
@@ -1365,8 +1381,10 @@ def add_spare(job_no, stock_no, description, unit, qty, returned=0, actor=None):
             "INSERT INTO spare_parts(job_no,stock_no,description,unit,qty,returned)"
             " VALUES(?,?,?,?,?,?)",
             (job_no, stock_no, description, unit, qty, returned))
-        log_event(conn, job_no, "SPARE_ADDED", actor,
-                  f"{description}; stock {stock_no or '—'}; quantity {qty} {unit or ''}; returned {returned}")
+        spare_summary = (f"Part: {description}; Stock No.: {stock_no or '—'}; "
+                         f"Issued: {qty:g} {unit or ''}; Returned: {returned:g} {unit or ''}")
+        log_event(conn, job_no, "SPARE_ADDED", actor, spare_summary,
+                  field="Spare part", new_value=spare_summary)
 
 
 # ----------------------------------------------------------------------------
