@@ -536,13 +536,13 @@ def record_browser(rows, rename, key, title="Records", height=None, progress=Non
             render_table()
     detail_panel = right.container(border=True, height=RECORD_BROWSER_PANEL_HEIGHT)
     with detail_panel:
-        with st.expander("Selected Record Details", expanded=details_expanded):
-            head, close = st.columns([5, 2])
-            head.markdown("### Selected Record")
-            if close.button("↩ Hide Details", key=f"{key}_hide_details", use_container_width=True):
-                st.session_state[hide_key] = True
-                rerun_current_page()
-    return selected, detail_panel
+        head, close = st.columns([5, 2])
+        head.markdown("### Selected Record")
+        if close.button("↩ Hide Details", key=f"{key}_hide_details", use_container_width=True):
+            st.session_state[hide_key] = True
+            rerun_current_page()
+        detail_content = st.expander("Selected Record Details", expanded=details_expanded)
+    return selected, detail_content
 
 
 def hint(txt="Select a row to view its details and available actions."):
