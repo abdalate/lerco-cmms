@@ -2429,43 +2429,49 @@ def page_my_requests(read_only=False):
                             for raised_wr in raised:
                                 with st.expander(f"Work Request — {raised_wr['doc_no']}"):
                                     _render_my_request_record("Work Request Details", raised_wr)
-                        elif st.button("➕ Raise Work Request from this Job Card", type="primary",
-                                       key=f"fromjc_{jc['doc_no']}"):
+                        elif not read_only and st.button("➕ Raise Work Request from this Job Card", type="primary",
+                                                         key=f"fromjc_{jc['doc_no']}"):
                             dlg_wr(from_jc=jc)
 
             if sel.get("awaiting_sr"):
                 for sr_no in sel["awaiting_sr"]:
-                    st.success(f"Service completed {sr_no} — Do you accept the completed service?")
-                    sr_note = st.text_input("Reason (required when returning the service)",
-                                            key=f"sr_acc_{sr_no}")
-                    sr_cols = st.columns(2)
-                    if sr_cols[0].button("Accept Service", type="primary", key=f"sr_ok_{sr_no}"):
-                        try:
-                            db.accept_sr(sr_no, ROLE, True)
-                            rerun_current_page()
-                        except ValueError as e:
-                            st.error(str(e))
-                    if sr_cols[1].button("Return Service", key=f"sr_back_{sr_no}"):
-                        try:
-                            db.accept_sr(sr_no, ROLE, False, sr_note)
-                            rerun_current_page()
-                        except ValueError as e:
-                            st.error(str(e))
+                    if read_only:
+                        st.info(f"Service {sr_no} completed — awaiting requester acceptance.")
+                    else:
+                        st.success(f"Service completed {sr_no} — Do you accept the completed service?")
+                        sr_note = st.text_input("Reason (required when returning the service)",
+                                                key=f"sr_acc_{sr_no}")
+                        sr_cols = st.columns(2)
+                        if sr_cols[0].button("Accept Service", type="primary", key=f"sr_ok_{sr_no}"):
+                            try:
+                                db.accept_sr(sr_no, ROLE, True)
+                                rerun_current_page()
+                            except ValueError as e:
+                                st.error(str(e))
+                        if sr_cols[1].button("Return Service", key=f"sr_back_{sr_no}"):
+                            try:
+                                db.accept_sr(sr_no, ROLE, False, sr_note)
+                                rerun_current_page()
+                            except ValueError as e:
+                                st.error(str(e))
                     show_timeline_section(sr_no)
 
             for jn in sel.get("awaiting", []):
-                st.success(f"Work completed {jn} — Do you accept the completed work?")
-                note = st.text_input("Note (required when returning to Maintenance)", key=f"acc_{jn}")
-                b1, b2 = st.columns(2)
-                if b1.button("✅ Confirm Acceptance", type="primary", key=f"ok_{jn}"):
-                    db.accept_job(jn, ROLE, True, note or None)
-                    rerun_current_page()
-                if b2.button("↩️ Return to Maintenance", key=f"back_{jn}"):
-                    try:
-                        db.accept_job(jn, ROLE, False, note)
+                if read_only:
+                    st.info(f"Work {jn} completed — awaiting requester acceptance.")
+                else:
+                    st.success(f"Work completed {jn} — Do you accept the completed work?")
+                    note = st.text_input("Note (required when returning to Maintenance)", key=f"acc_{jn}")
+                    b1, b2 = st.columns(2)
+                    if b1.button("✅ Confirm Acceptance", type="primary", key=f"ok_{jn}"):
+                        db.accept_job(jn, ROLE, True, note or None)
                         rerun_current_page()
-                    except ValueError as e:
-                        st.error(str(e))
+                    if b2.button("↩️ Return to Maintenance", key=f"back_{jn}"):
+                        try:
+                            db.accept_job(jn, ROLE, False, note)
+                            rerun_current_page()
+                        except ValueError as e:
+                            st.error(str(e))
 
             if sel["kind"] == "WR":
                 _sent_reports(sel["doc_no"])
@@ -2843,8 +2849,7 @@ def page_maint_home():
         ("Ready / In Progress", len(g["ready"]) + len(g["in_progress"]), "Orders ready for or undergoing execution", "blue", "work"),
         ("Awaiting Requester Acceptance", len(g["awaiting"]), "Completed work awaiting requester acceptance", "", "check"),
     ])
-    t1, t2 = st.tabs(["📋 Work Orders", "⏱️ Daily Hours Entry"])
-    with t1:
+    with st.container():
         names = {
             "new": "New (Awaiting Inspection)",
             "ready": "Ready for Execution",
@@ -2924,9 +2929,7 @@ def page_maint_home():
                 st.info(job["description"])
                 st.caption(f"Stage: {sel['stage']}")
                 st.caption("Read-only overview. To update progress, hours, stock checks, or spare parts, open Work Order Tracking.")
-    with t2:
-        page_hours(embedded=True)
-
+ 
 
 # ----------------------------------------------------------------------------
 MP_LABELS = {"approved": "Approved", "supervisors": "Available Supervisors",
