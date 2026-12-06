@@ -700,34 +700,68 @@ EVENT_CATEGORY = {
 
 def show_timeline(doc_no, height=230):
     """Render a readable, newest-first activity feed inside the selected record."""
+    from html import escape as html_escape
+
     with st.container(height=height, border=True):
         evs = db.timeline(doc_no)
         if not evs:
             st.caption("No events recorded.")
             return
 
-        # Keep the database history unchanged; reverse only the display order.
+        cards = []
         for e in reversed(evs):
             category = EVENT_CATEGORY.get(e["event"], "Updates")
             label = EVENT_AR.get(e["event"], e["event"])
-            with st.container(border=True):
-                date_col, event_col = st.columns([1.25, 4], gap="small")
-                with date_col:
-                    st.caption(ltr(e["ts"]))
-                with event_col:
-                    st.markdown(f"**{label}**")
-                    st.caption(f"{category} · {e['doc_no']}")
+            timestamp = html_escape(str(e.get("ts") or ""))
+            category_text = html_escape(str(category))
+            label_text = html_escape(str(label))
+            doc_text = html_escape(str(e.get("doc_no") or ""))
 
-                    if e.get("note"):
-                        st.markdown(f"Details: {e['note']}")
-                    if e.get("field"):
-                        old_value = e.get("old_value") or "—"
-                        new_value = e.get("new_value") or "—"
-                        st.markdown(
-                            f"**{e['field']}:** {old_value} → {new_value}"
-                        )
-                    if e.get("actor"):
-                        st.caption(f"Recorded by: {e['actor']}")
+            body = []
+            if e.get("note"):
+                body.append(
+                    '<div style="margin-top:7px;color:#344238;font-size:13px;'
+                    'line-height:1.5;overflow-wrap:anywhere">'
+                    + html_escape(str(e["note"])) + '</div>'
+                )
+            if e.get("field"):
+                old_value = html_escape(str(e.get("old_value") or "—"))
+                new_value = html_escape(str(e.get("new_value") or "—"))
+                field = html_escape(str(e["field"]))
+                body.append(
+                    '<div style="margin-top:7px;padding:7px 9px;border-radius:5px;'
+                    'background:#f1f4e8;color:#263b2d;font-size:13px">'
+                    f'<strong>{field}:</strong> {old_value} → {new_value}</div>'
+                )
+            if e.get("actor"):
+                body.append(
+                    '<div style="margin-top:8px;color:#58665b;font-size:11px">'
+                    'Recorded by: ' + html_escape(str(e["actor"])) + '</div>'
+                )
+
+            cards.append(
+                '<div style="border:1px solid #c4cda9;border-left:3px solid #8eaa55;'
+                'border-radius:7px;padding:10px 12px;margin:0 0 9px 0;'
+                'background:#fbfcf5;text-align:left">'
+                '<div style="display:flex;flex-wrap:wrap;align-items:center;'
+                'justify-content:space-between;gap:6px;margin-bottom:6px">'
+                f'<span style="font-size:11px;color:#596657;direction:ltr;'
+                f'text-align:left">{timestamp}</span>'
+                f'<span style="font-size:10px;font-weight:600;color:#405b36;'
+                f'background:#e8eedb;border-radius:10px;padding:3px 8px">'
+                f'{category_text}</span></div>'
+                f'<div style="font-size:13px;font-weight:650;color:#263b2d;'
+                f'line-height:1.45;overflow-wrap:anywhere">{label_text}</div>'
+                f'<div style="margin-top:3px;font-size:11px;color:#687568">'
+                f'Document: {doc_text}</div>'
+                + "".join(body) + '</div>'
+            )
+
+        st.markdown(
+            '<div style="width:100%;text-align:left;direction:ltr">'
+            + "".join(cards) + '</div>',
+            unsafe_allow_html=True,
+        )
 
 
 JOB_COLS = {"doc_no": "No.", "doc_type": "Type", "doc_date": "Date", "equip": "Equipment",
