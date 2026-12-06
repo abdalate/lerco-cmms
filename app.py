@@ -480,10 +480,17 @@ RECORD_BROWSER_TABLE_HEIGHT = 800
 
 
 def record_browser(rows, rename, key, title="Records", height=None, progress=None, filter_rows=True, details_expanded=False, panel_height=None, table_height=None):
-    """Show a full-width table, then an equal-width table/details layout with internal scrolling."""
+    """Render a paired list/details view with page-specific height and aligned panels."""
     if not rows:
         st.info("No data available.")
         return None, None
+
+    # Keep the table and details frame aligned. Page-specific values can increase
+    # the available space, while the table retains room for its title and caption.
+    panel_height = int(panel_height or RECORD_BROWSER_PANEL_HEIGHT)
+    table_height = int(table_height or RECORD_BROWSER_TABLE_HEIGHT)
+    table_height = max(300, min(table_height, panel_height - 100))
+
     rows, rename = add_priority_column(rows, rename)
     filtered = filter_bar(rows, rename) if filter_rows else list(rows)
     if not filtered:
@@ -517,12 +524,12 @@ def record_browser(rows, rename, key, title="Records", height=None, progress=Non
         if progress and progress in df.columns:
             cfg[progress] = st.column_config.ProgressColumn(min_value=0, max_value=100,
                                                             format="%d%%")
-        st.dataframe(style_priority_df(df), hide_index=True, width="stretch", height=table_height or RECORD_BROWSER_TABLE_HEIGHT,
+        st.dataframe(style_priority_df(df), hide_index=True, width="stretch", height=table_height,
                      on_select="rerun", selection_mode="single-row", key=table_key,
                      column_config=cfg)
 
     if selected is None:
-        with st.container(border=True, height=panel_height or RECORD_BROWSER_PANEL_HEIGHT):
+        with st.container(border=True, height=panel_height):
             st.markdown(f"### {title}")
             st.caption(f"{len(filtered)} records — Select a row to view its details and available actions.")
             render_table()
@@ -534,7 +541,7 @@ def record_browser(rows, rename, key, title="Records", height=None, progress=Non
             st.markdown(f"### {title}")
             st.caption(f"{len(filtered)} records — Select another row to change the details.")
             render_table()
-    detail_panel = right.container(border=True, height=panel_height or RECORD_BROWSER_PANEL_HEIGHT)
+    detail_panel = right.container(border=True, height=panel_height)
     with detail_panel:
         head, close = st.columns([5, 2])
         head.markdown("### Selected Record")
