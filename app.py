@@ -2616,29 +2616,43 @@ def page_my_requests(read_only=False):
                         _render_my_request_record("Work Request Details", wr)
     
                     related_jobs = db.query(
-                        "SELECT * FROM jobs WHERE wr_no=? ORDER BY doc_no", (sel["doc_no"],)
+                        "SELECT * FROM jobs WHERE wr_no=? AND doc_type='WO' ORDER BY doc_no",
+                        (sel["doc_no"],)
                     )
                     related_srs = db.query(
                         "SELECT * FROM service_requests WHERE wr_no=? ORDER BY doc_no",
                         (sel["doc_no"],)
                     )
+
+                    # Collect service requests linked directly to the Work Request
+                    # and those issued against its Work Orders, without repeating numbers.
+                    service_request_numbers = {row["doc_no"] for row in related_srs}
+                    for related_job in related_jobs:
+                        job_srs = db.query(
+                            "SELECT doc_no FROM service_requests WHERE job_no=? ORDER BY doc_no",
+                            (related_job["doc_no"],)
+                        )
+                        service_request_numbers.update(row["doc_no"] for row in job_srs)
+
+                    # Inspection requests can be linked to the Work Request or to
+                    # one of its Work Orders (including an inspection that initiated it).
+                    inspection_numbers = {
+                        row["doc_no"] for row in db.tir_children(sel["doc_no"])
+                    }
+                    for related_job in related_jobs:
+                        inspection_numbers.update(
+                            row["doc_no"] for row in db.tir_for_job(related_job)
+                        )
+
                     if related_jobs:
-                        st.markdown("**Related Work Orders / Job Cards**")
-                        for related_job in related_jobs:
-                            with st.expander(f"{related_job['doc_type']} — {related_job['doc_no']}"):
-                                _render_my_request_record("Complete Document Details", related_job)
-                                related_job_srs = db.query(
-                                    "SELECT * FROM service_requests WHERE job_no=? ORDER BY doc_no",
-                                    (related_job["doc_no"],)
-                                )
-                                for related_sr in related_job_srs:
-                                    with st.expander(f"Service Request — {related_sr['doc_no']}"):
-                                        _render_my_request_record("Complete Service Request Details", related_sr)
-                    if related_srs:
-                        st.markdown("**Related Service Requests**")
-                        for related_sr in related_srs:
-                            with st.expander(f"Service Request — {related_sr['doc_no']}"):
-                                _render_my_request_record("Complete Service Request Details", related_sr)
+                        st.markdown("**Work Orders**")
+                        st.write(" · ".join(row["doc_no"] for row in related_jobs))
+                    if service_request_numbers:
+                        st.markdown("**Service Requests**")
+                        st.write(" · ".join(sorted(service_request_numbers)))
+                    if inspection_numbers:
+                        st.markdown("**Inspection Requests**")
+                        st.write(" · ".join(sorted(inspection_numbers))
     
                 elif sel["kind"] == "JC":
                     jc = db.get_job(sel["doc_no"])
