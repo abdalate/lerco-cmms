@@ -479,7 +479,7 @@ RECORD_BROWSER_PANEL_HEIGHT = 580
 RECORD_BROWSER_TABLE_HEIGHT = 480
 
 
-def record_browser(rows, rename, key, title="Records", height=None, progress=None, filter_rows=True):
+def record_browser(rows, rename, key, title="Records", height=None, progress=None, filter_rows=True, details_expanded=False):
     """Show a full-width table, then an equal-width table/details layout with internal scrolling."""
     if not rows:
         st.info("No data available.")
@@ -536,11 +536,12 @@ def record_browser(rows, rename, key, title="Records", height=None, progress=Non
             render_table()
     detail_panel = right.container(border=True, height=RECORD_BROWSER_PANEL_HEIGHT)
     with detail_panel:
-        head, close = st.columns([5, 2])
-        head.markdown("### Selected Record")
-        if close.button("↩ Hide Details", key=f"{key}_hide_details", use_container_width=True):
-            st.session_state[hide_key] = True
-            rerun_current_page()
+        with st.expander("Selected Record Details", expanded=details_expanded):
+            head, close = st.columns([5, 2])
+            head.markdown("### Selected Record")
+            if close.button("↩ Hide Details", key=f"{key}_hide_details", use_container_width=True):
+                st.session_state[hide_key] = True
+                rerun_current_page()
     return selected, detail_panel
 
 
@@ -1885,7 +1886,7 @@ def page_production_home():
         ("Job Cards Completed Today", jc_completed_today, "Job cards completed today", "", "check"),
     ])
     st.divider()
-    page_my_requests()
+    page_my_requests(read_only=True)
 
 
 def page_inspection_home():
@@ -1905,7 +1906,7 @@ def page_inspection_home():
         ("Overdue Requests", len(overdue), "Open requests past their required date", "", "alert"),
     ])
     st.divider()
-    page_tir()
+    page_tir(read_only=True)
 
 
 def page_inspection_dashboard():
@@ -2289,15 +2290,16 @@ def _sent_reports(wr_no):
                     st.caption("This report was sent without recommendations.")
 
 
-def page_my_requests():
+def page_my_requests(read_only=False):
     items = db.my_items(ROLE)
     is_maint = ROLE in MAINT
     h = st.columns([6, 2, 2])
     h[0].subheader(f"Requests — {db.dept_label(ROLE)}")
-    if h[1].button("➕ Work Request / Assistance", type="primary"):
-        dlg_wr()
-    if not is_maint and h[2].button("⚡ Job Card"):
-        dlg_jc()
+    if not read_only:
+        if h[1].button("➕ Work Request / Assistance", type="primary"):
+            dlg_wr()
+        if not is_maint and h[2].button("⚡ Job Card"):
+            dlg_jc()
 
     rows = [dict(
         item,
@@ -2357,6 +2359,7 @@ def page_my_requests():
         f"my_{ROLE}_filtered", title="My Requests",
         height=_h(len(filtered), 480), progress="Progress %",
         filter_rows=False,
+        details_expanded=read_only,
     )
     if sel:
         with detail:
@@ -2912,7 +2915,7 @@ def page_maint_home():
             filtered_rows, maintenance_columns, "maintenance_home_work_orders",
             title="Work Order List", height=_h(len(filtered_rows), 430),
             progress="Progress %" if "progress" in maintenance_columns else None,
-            filter_rows=False,
+            filter_rows=False, details_expanded=True,
         )
         if sel:
             with detail:
@@ -2920,20 +2923,7 @@ def page_maint_home():
                 st.markdown(f"**{job['doc_no']}** — {sel['equip']}")
                 st.info(job["description"])
                 st.caption(f"Stage: {sel['stage']}")
-                q = st.columns(2)
-                if job["doc_type"] == "WO" and not job["stock_checked"]:
-                    if q[0].button("✅ Inspection and stock check completed", key=f"q_ins_{job['doc_no']}"):
-                        db.set_stock_checked(job["doc_no"], True, ROLE)
-                        rerun_current_page()
-                if job["status"] == "P" and q[1].button("▶️ Start Execution", type="primary",
-                                                        key=f"q_start_{job['doc_no']}"):
-                    try:
-                        db.set_job_status(job["doc_no"], "O", 0, actor=ROLE)
-                        rerun_current_page()
-                    except ValueError as e:
-                        st.error(str(e))
-                _jc_close_ui(job)
-                st.caption("To update progress, hours, or spare parts, open Work Order Tracking.")
+                st.caption("Read-only overview. To update progress, hours, stock checks, or spare parts, open Work Order Tracking.")
     with t2:
         page_hours(embedded=True)
 
@@ -3528,7 +3518,7 @@ def page_planning_daily():
 # صفحة التفتيش الفني TIR
 # التخطيط: يُصدر طلبات التفتيش / التفتيش: يرفع النتائج وRecommendations
 # ----------------------------------------------------------------------------
-def _tir_detail(tir):
+def _tir_detail(tir, read_only=False):
     """Request, requirements, report and role actions for one TIR."""
     equip_lbl = tir["equip"]
     no = tir["doc_no"]
@@ -3569,7 +3559,7 @@ def _tir_detail(tir):
     st.markdown("---")
 
     # --- actions by role
-    if ROLE == "INSP" and tir["status"] != "C":
+    if not read_only and ROLE == "INSP" and tir["status"] != "C":
         b = st.columns(3)
         if b[0].button("🔎 Study request / Requirements", key=f"tir_study_{no}", use_container_width=True):
             dlg_tir_study(tir)
@@ -3582,7 +3572,7 @@ def _tir_detail(tir):
             dlg_tir_submit(tir)
         if tir["stage"] in ("STUDY", "ISSUE", "PREP"):
             st.warning("Preparations are not complete yet — you can still start, but check the requirements above.")
-    elif ROLE == "PLN":
+    elif not read_only and ROLE == "PLN":
         open_reqs = [r for r in tir["reqs"] if not r.get("doc_no")]
         if open_reqs and tir["status"] != "C":
             st.warning(f"{len(open_reqs)} requirement(s) need a Planning document. Issue them on the main Work Request "
@@ -3609,7 +3599,7 @@ def _tir_detail(tir):
     show_timeline_section(no)
 
 
-def page_tir():
+def page_tir(read_only=False):
     st.subheader("Technical Inspection")
     if ROLE == "PLN":
         st.caption("Inspection Requests are issued from Work Request Review. Inspection studies each request and sends "
@@ -3629,10 +3619,11 @@ def page_tir():
         {"doc_no": "No.", "doc_date": "Date", "wr_no": "Work Request",
          "equip": "Equipment", "types_ar": "Inspection Types", "stage_ar": "Stage",
          "notes": "Notes", "priority": "Priority"},
-        f"tir_{flt}", title="Technical Inspection Request List", height=_h(len(shown), 500))
+        f"tir_{flt}", title="Technical Inspection Request List", height=_h(len(shown), 500),
+        details_expanded=read_only)
     if sel:
         with detail:
-            _tir_detail(db.get_tir(sel["doc_no"]))
+            _tir_detail(db.get_tir(sel["doc_no"]), read_only=read_only)
 
 
     # ----------------------------------------------------------------------------
