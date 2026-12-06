@@ -2288,12 +2288,25 @@ def related_docs(doc_no):
 
 
 def timeline(doc_no):
-    """Return the chronological activity across all documents in the workflow chain."""
+    """Return chronological activity across the workflow chain without mirrored legacy duplicates."""
     docs = related_docs(doc_no)
     if not docs:
         return []
     placeholders = ",".join("?" for _ in docs)
-    return query(f"SELECT * FROM events WHERE doc_no IN ({placeholders}) ORDER BY ts, id", docs)
+    rows = query(f"SELECT * FROM events WHERE doc_no IN ({placeholders}) ORDER BY ts, id", docs)
+
+    # Older versions wrote the same cross-document action on both sides of a link.
+    # Keep the event on the document that owns the action; never delete stored history.
+    mirrored = {
+        "TIR_ISSUED": lambda row: row["doc_no"].startswith("WR-"),
+        "TIR_SUBMITTED": lambda row: row["doc_no"].startswith("WR-"),
+        "TIR_STUDIED": lambda row: row["doc_no"].startswith("WR-"),
+        "TIR_SENT": lambda row: row["doc_no"].startswith("WR-"),
+        "WR_FROM_TIR": lambda row: row["doc_no"].startswith(("TIR-", "INSP-")),
+        "WR_FROM_JC": lambda row: row["doc_no"].startswith("JC-"),
+    }
+    return [row for row in rows
+            if not (row["event"] in mirrored and mirrored[row["event"]](row))]
 
 
 def _parse(ts):
