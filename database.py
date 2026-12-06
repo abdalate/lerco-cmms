@@ -2221,7 +2221,7 @@ def new_wo_count(dept):
 
 
 def related_docs(doc_no):
-    """Return every document in the same WR/WO/SR/inspection workflow chain."""
+    """Return every document in the same WR/WO/SR/inspection/Work Group chain."""
     docs, pending = [], [doc_no]
     seen = set()
     while pending:
@@ -2232,27 +2232,35 @@ def related_docs(doc_no):
         docs.append(current)
         linked = []
 
-        if current.startswith("WR-"):
+        if current.startswith("WG-"):
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM work_requests WHERE group_no=? UNION "
+                "SELECT doc_no FROM jobs WHERE group_no=?",
+                (current, current))]
+        elif current.startswith("WR-"):
             linked += [r["doc_no"] for r in query(
                 "SELECT doc_no FROM jobs WHERE wr_no=? UNION "
                 "SELECT doc_no FROM service_requests WHERE wr_no=? UNION "
                 "SELECT doc_no FROM inspection_reports WHERE wr_no=?",
                 (current, current, current))]
-            row = query("SELECT parent_job, linked_wo, linked_sr FROM work_requests WHERE doc_no=?",
-                        (current,))
+            row = query(
+                "SELECT parent_job, linked_wo, linked_sr, group_no, src_tir, src_jc "
+                "FROM work_requests WHERE doc_no=?", (current,))
             if row:
-                linked += [row[0][k] for k in ("parent_job", "linked_wo", "linked_sr")
+                linked += [row[0][k] for k in
+                           ("parent_job", "linked_wo", "linked_sr", "group_no", "src_tir", "src_jc")
                            if row[0][k]]
         elif current.startswith(("WO-", "JC-")):
-            row = query("SELECT wr_no FROM jobs WHERE doc_no=?", (current,))
-            if row and row[0]["wr_no"]:
-                linked.append(row[0]["wr_no"])
+            row = query("SELECT wr_no, group_no FROM jobs WHERE doc_no=?", (current,))
+            if row:
+                linked += [row[0][k] for k in ("wr_no", "group_no") if row[0][k]]
             linked += [r["doc_no"] for r in query(
                 "SELECT doc_no FROM service_requests WHERE job_no=? UNION "
                 "SELECT doc_no FROM inspection_reports WHERE job_no=?",
                 (current, current))]
             linked += [r["doc_no"] for r in query(
-                "SELECT doc_no FROM work_requests WHERE parent_job=?", (current,))]
+                "SELECT doc_no FROM work_requests WHERE parent_job=? OR src_jc=?",
+                (current, current))]
         elif current.startswith("SR-"):
             row = query("SELECT wr_no, job_no FROM service_requests WHERE doc_no=?", (current,))
             if row:
@@ -2261,6 +2269,8 @@ def related_docs(doc_no):
             row = query("SELECT wr_no, job_no FROM inspection_reports WHERE doc_no=?", (current,))
             if row:
                 linked += [row[0][k] for k in ("wr_no", "job_no") if row[0][k]]
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM work_requests WHERE src_tir=?", (current,))]
 
         pending.extend(x for x in linked if x and x not in seen)
 
@@ -2660,8 +2670,6 @@ def create_tir(doc_date, wr_no, scope, tag_no=None, equipment_name=None,
              _iso(due_date) if due_date else None, equip_state or None, _clean(notes) or None))
         log_event(conn, no, "TIR_ISSUED", actor or "PLN",
                   f"Regarding {wr_no}" if wr_no else scope)
-        if wr_no:
-            log_event(conn, wr_no, "TIR_ISSUED", actor or "PLN", no)
     return no
 
 
@@ -2688,8 +2696,6 @@ def submit_tir(doc_no, findings, recommendations=None, wps_spec=None,
              if form_data else None, doc_no))
         snippet = findings[:80] + ("…" if len(findings) > 80 else "")
         log_event(conn, doc_no, "TIR_SUBMITTED", actor or "INSP", snippet)
-        if t["wr_no"]:
-            log_event(conn, t["wr_no"], "TIR_SUBMITTED", actor or "INSP", doc_no)
         # نتيجة التفتيش تحدّث حالة المعدة وقراءة الاهتزاز (تُستخدم في اختيار معدات الخطة)
         eq_vals = {}
         if condition:
@@ -2876,8 +2882,6 @@ def tir_study(doc_no, reqs, actor=None):
                      " WHERE doc_no=?", (json.dumps(new, ensure_ascii=False), _stamp(), doc_no))
         note = f"{len(new)} requirement(s)" if new else "No preparations required"
         log_event(conn, doc_no, "TIR_STUDIED", actor or "INSP", note)
-        if t["wr_no"]:
-            log_event(conn, t["wr_no"], "TIR_STUDIED", actor or "INSP", doc_no)
 
 
 def tir_open_reqs(wr_no):
@@ -2936,7 +2940,6 @@ def tir_send(doc_no, actor=None, note=None, has_recs=False):
                      (_stamp(), actor, 1 if has_recs else 0, doc_no))
         txt = "Sent to the requesting department" + (f" — {_clean(note)}" if _clean(note) else "")
         log_event(conn, doc_no, "TIR_SENT", actor, txt)
-        log_event(conn, t["wr_no"], "TIR_SENT", actor, f"{doc_no} — {txt}")
 
 
 def tir_sent_for_wr(wr_no):
@@ -2953,7 +2956,6 @@ def link_wr_to_tir(wr_no, tir_no, actor=None):
             raise ValueError("The inspection report was not sent with recommendations")
         conn.execute("UPDATE work_requests SET src_tir=? WHERE doc_no=?", (tir_no, wr_no))
         log_event(conn, wr_no, "WR_FROM_TIR", actor, tir_no)
-        log_event(conn, tir_no, "WR_FROM_TIR", actor, wr_no)
 
 
 TIR_VIEWS = {"ACT": "Needs my action", "WAIT": "In progress", "DONE": "Closed"}
@@ -3740,4 +3742,3 @@ def link_wr_to_jc(wr_no, jc_no, actor=None):
             raise ValueError("The Job Card was not closed before completion")
         conn.execute("UPDATE work_requests SET src_jc=? WHERE doc_no=?", (jc_no, wr_no))
         log_event(conn, wr_no, "WR_FROM_JC", actor, jc_no)
-        log_event(conn, jc_no, "WR_FROM_JC", actor, wr_no)
