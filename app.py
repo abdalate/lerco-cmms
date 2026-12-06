@@ -716,7 +716,7 @@ def show_timeline(doc_no, height=400):
             return
 
         cards = []
-        for e in reversed(evs):
+        for e in evs:
             category = EVENT_CATEGORY.get(e["event"], "Updates")
             label = EVENT_AR.get(e["event"], e["event"])
             timestamp = html_escape(str(e.get("ts") or ""))
