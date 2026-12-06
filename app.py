@@ -2448,7 +2448,7 @@ def page_my_requests():
                             rerun_current_page()
                         except ValueError as e:
                             st.error(str(e))
-                    show_timeline(sr_no, 400)
+                    show_timeline_section(sr_no)
 
             for jn in sel.get("awaiting", []):
                 st.success(f"Work completed {jn} — Do you accept the completed work?")
@@ -2466,7 +2466,7 @@ def page_my_requests():
 
             if sel["kind"] == "WR":
                 _sent_reports(sel["doc_no"])
-            show_timeline(sel["doc_no"], 400)
+            show_timeline_section(sel["doc_no"])
 
 
 
@@ -2549,8 +2549,7 @@ def _render_planning_queue_details(item):
                 for x in srs
             ]
             show_df(related, height=160)
-        st.markdown("#### Timeline")
-        show_timeline(w["doc_no"], 400)
+        show_timeline_section(w["doc_no"])
         return
 
     if doc_type == "Service Request":
