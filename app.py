@@ -1695,28 +1695,43 @@ def _render_job_full_details(job):
 
 
 def _render_job_current_status(job):
-    """Render status, priority, and progress together inside the Status tab."""
+    """Render status, progress, and priority as consistent compact cards."""
     progress = 100 if job.get("status") == "C" else max(
         0, min(100, int(job.get("progress") or 0))
     )
     status = fmt_status(job.get("status")) or "—"
     with st.container(border=True):
         st.markdown("**Current Status**")
-        cols = st.columns(3)
-        with cols[0]:
-            st.caption("Status")
-            st.markdown(
-                f'<span style="display:inline-block;padding:4px 11px;border-radius:7px;'
-                f'background:#E8EEE7;color:#354A39;font-weight:800;'
-                f'border:1px solid #C9D6C7;">{status}</span>',
-                unsafe_allow_html=True,
-            )
-        with cols[1]:
-            st.caption("Priority")
-            st.markdown(priority_badge(job.get("priority")), unsafe_allow_html=True)
-        with cols[2]:
-            st.metric("Progress", f"{progress}%")
-        st.progress(progress / 100)
+        status_col, progress_col, priority_col = st.columns(3)
+        with status_col:
+            with st.container(border=True):
+                st.caption("Status")
+                st.markdown(
+                    f'<div style="text-align:center;padding:5px 2px;">'
+                    f'<span style="display:inline-block;padding:5px 12px;border-radius:7px;'
+                    f'background:#E8EEE7;color:#354A39;font-weight:800;'
+                    f'border:1px solid #C9D6C7;">{status}</span></div>',
+                    unsafe_allow_html=True,
+                )
+        with progress_col:
+            with st.container(border=True):
+                st.caption("Progress")
+                st.markdown(
+                    f'<div style="text-align:center;padding:5px 2px;">'
+                    f'<span style="display:inline-block;padding:5px 12px;border-radius:7px;'
+                    f'background:#E8EEE7;color:#354A39;font-weight:800;'
+                    f'border:1px solid #C9D6C7;">{progress}%</span></div>',
+                    unsafe_allow_html=True,
+                )
+                st.progress(progress / 100)
+        with priority_col:
+            with st.container(border=True):
+                st.caption("Priority")
+                st.markdown(
+                    f'<div style="text-align:center;padding:5px 2px;">'
+                    f'{priority_badge(job.get("priority"))}</div>',
+                    unsafe_allow_html=True,
+                )
 
 
 def _render_job_overview(job):
@@ -1749,6 +1764,9 @@ def _render_job_overview(job):
     ):
         col.caption(label)
         col.markdown(f"**{value}**")
+
+    with st.expander("Full Details", expanded=False):
+        _render_job_full_details(job)
 
     st.markdown("**Basic Information**")
     basic_left, basic_right = st.columns(2)
@@ -1822,8 +1840,6 @@ def _job_readonly(job):
     """Display a selected Work Order summary and its dedicated read-only tabs."""
     if job["doc_type"] == "WO":
         _render_job_overview(job)
-        with st.expander("Full Details", expanded=False):
-            _render_job_full_details(job)
 
         t1, t2, t3, t4 = st.tabs(["Status", "Hours", "Spare Parts", "Activity Timeline"])
         with t1:
