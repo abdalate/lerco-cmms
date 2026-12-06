@@ -698,25 +698,36 @@ EVENT_CATEGORY = {
 }
 
 
-def show_timeline(doc_no, height=190):
+def show_timeline(doc_no, height=230):
+    """Render a readable, newest-first activity feed inside the selected record."""
     with st.container(height=height, border=True):
         evs = db.timeline(doc_no)
         if not evs:
             st.caption("No events recorded.")
-        for e in evs:
+            return
+
+        # Keep the database history unchanged; reverse only the display order.
+        for e in reversed(evs):
             category = EVENT_CATEGORY.get(e["event"], "Updates")
             label = EVENT_AR.get(e["event"], e["event"])
-            st.markdown(f"`{ltr(e['ts'])}` · **{category}** · {label} · "
-                        f"**{e['doc_no']}**")
-            details = []
-            if e.get("note"):
-                details.append(f"Details: {e['note']}")
-            if e.get("actor"):
-                details.append(f"Recorded by: {e['actor']}")
-            if details:
-                st.caption(" · ".join(details))
-            if e.get("field"):
-                st.caption(f"{e['field']}: {e.get('old_value') or '—'} → {e.get('new_value') or '—'}")
+            with st.container(border=True):
+                date_col, event_col = st.columns([1.25, 4], gap="small")
+                with date_col:
+                    st.caption(ltr(e["ts"]))
+                with event_col:
+                    st.markdown(f"**{label}**")
+                    st.caption(f"{category} · {e['doc_no']}")
+
+                    if e.get("note"):
+                        st.markdown(f"Details: {e['note']}")
+                    if e.get("field"):
+                        old_value = e.get("old_value") or "—"
+                        new_value = e.get("new_value") or "—"
+                        st.markdown(
+                            f"**{e['field']}:** {old_value} → {new_value}"
+                        )
+                    if e.get("actor"):
+                        st.caption(f"Recorded by: {e['actor']}")
 
 
 JOB_COLS = {"doc_no": "No.", "doc_type": "Type", "doc_date": "Date", "equip": "Equipment",
