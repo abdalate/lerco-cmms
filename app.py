@@ -698,7 +698,7 @@ EVENT_CATEGORY = {
 }
 
 
-def show_timeline(doc_no, height=230):
+def show_timeline(doc_no, height=400):
     """Render a readable, newest-first activity feed inside the selected record."""
     from html import escape as html_escape
 
@@ -720,8 +720,8 @@ def show_timeline(doc_no, height=230):
             body = []
             if e.get("note"):
                 body.append(
-                    '<div style="margin-top:7px;color:#344238;font-size:13px;'
-                    'line-height:1.5;overflow-wrap:anywhere">'
+                    '<div style="margin-top:7px;color:#344238;font-size:14px;'
+                    'line-height:1.55;overflow-wrap:anywhere">'
                     + html_escape(str(e["note"])) + '</div>'
                 )
             if e.get("field"):
@@ -1665,7 +1665,7 @@ def _job_readonly(job):
                     {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
                      "qty": "Quantity", "returned": "Returned"}, 220)
     with t4:
-        show_timeline(job["doc_no"], 320)
+        show_timeline(job["doc_no"], 400)
 
 
 def _job_editable(job):
@@ -2445,7 +2445,7 @@ def page_my_requests():
                             rerun_current_page()
                         except ValueError as e:
                             st.error(str(e))
-                    show_timeline(sr_no, 150)
+                    show_timeline(sr_no, 400)
 
             for jn in sel.get("awaiting", []):
                 st.success(f"Work completed {jn} — Do you accept the completed work?")
@@ -2463,7 +2463,7 @@ def page_my_requests():
 
             if sel["kind"] == "WR":
                 _sent_reports(sel["doc_no"])
-            show_timeline(sel["doc_no"], 200)
+            show_timeline(sel["doc_no"], 400)
 
 
 
@@ -2547,7 +2547,7 @@ def _render_planning_queue_details(item):
             ]
             show_df(related, height=160)
         st.markdown("#### Timeline")
-        show_timeline(w["doc_no"], 190)
+        show_timeline(w["doc_no"], 400)
         return
 
     if doc_type == "Service Request":
@@ -2599,7 +2599,7 @@ def _render_planning_queue_details(item):
             show_df(materials, {"stock_no": "Stock No.", "description": "Description",
                                 "unit": "Unit", "qty": "Quantity", "returned": "Returned"}, 190)
         with tabs[2]:
-            show_timeline(doc_no, 190)
+            show_timeline(doc_no, 400)
         return
 
     st.info("Select a Work Request, Work Order, or Service Request to view its details.")
@@ -2807,7 +2807,7 @@ def page_wr_review():
                               "Recommendations": (t.get("recommendations") or "—")[:60]}
                              for t in tirs], height=_h(len(tirs), 120))
             with st.expander("Request Timeline", expanded=False):
-                show_timeline(w["doc_no"], 180)
+                show_timeline(w["doc_no"], 400)
             # سجل الأعمال السابقة يبقى في نهاية تفاصيل الطلب ومغلقاً افتراضياً.
             if w["tag_no"]:
                 hist = [h for h in db.equipment_history(w["tag_no"])
@@ -3210,7 +3210,7 @@ def page_sr():
                         {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
                          "qty": "Quantity", "returned": "Returned"}, 170)
             with t4:
-                show_timeline(no, 190)
+                show_timeline(no, 400)
 
 def page_daily():
     st.header("Daily Report")
@@ -3475,7 +3475,7 @@ def page_groups():
                     dlg_link(sel["group_no"])
             else:
                 st.success("🔒 Work Group complete — all its documents are complete.")
-            show_timeline(sel["group_no"], 130)
+            show_timeline(sel["group_no"], 400)
 
 def page_planning_daily():
     h = st.columns([3, 3, 3])
@@ -3607,7 +3607,7 @@ def _tir_detail(tir):
                     done(f"Report {no} sent to the requesting department")
                 except ValueError as e:
                     st.error(str(e))
-    show_timeline(no, 170)
+    show_timeline(no, 400)
 
 
 def page_tir():
