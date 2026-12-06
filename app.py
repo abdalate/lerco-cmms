@@ -475,8 +475,8 @@ def table_pick(rows, rename, key, height=None, progress=None):
     return rows[idx[0]] if idx and idx[0] < len(rows) else None
 
 
-RECORD_BROWSER_PANEL_HEIGHT = 580
-RECORD_BROWSER_TABLE_HEIGHT = 480
+RECORD_BROWSER_PANEL_HEIGHT = 900
+RECORD_BROWSER_TABLE_HEIGHT = 800
 
 
 def record_browser(rows, rename, key, title="Records", height=None, progress=None, filter_rows=True, details_expanded=False, panel_height=None, table_height=None):
@@ -2595,6 +2595,7 @@ def page_my_requests(read_only=False):
         height=_h(len(filtered), 480), progress="Progress %",
         filter_rows=False,
         details_expanded=read_only,
+        panel_height=1100, table_height=1000,
     )
     if sel:
         with detail:
@@ -3359,7 +3360,8 @@ def page_sr():
                                         "status_ar": "Status", "progress": "Progress %",
                                         "executor": "Executing Party", "notes": "Notes"},
                                  f"sr_{flt}", title="Service Request List", height=_h(len(rows), 480),
-                                 progress="Progress %")
+                                 progress="Progress %",
+                                 panel_height=1000, table_height=900)
     if sel:
         with detail:
             with st.expander("Selected Record Details", expanded=False):
@@ -3572,7 +3574,8 @@ def page_master():
         sel, detail = record_browser(eqs, {"tag_no": "Tag No.", "name": "Name", "location": "Location",
                                            "cost_center": "Cost Center", "cls_ar": "Equipment Type",
                                            "dept_ar": "Maintenance Department"},
-                                     "eq_tbl", title="Equipment List", height=340)
+                                     "eq_tbl", title="Equipment List", height=340,
+                                     panel_height=900, table_height=800)
         if sel and sel["tag_no"]:
             with detail:
                 with st.expander("Selected Record Details", expanded=False):
@@ -3684,7 +3687,8 @@ def page_groups():
                                         "depts_s": "Departments", "st_ar": "Status",
                                         "progress": "Overall Progress %", "notes": "Notes"},
                                  f"wg_{show_closed}", title="Work Group List",
-                                 height=_h(len(rows), 440), progress="Overall Progress %")
+                                 height=_h(len(rows), 440), progress="Overall Progress %",
+                                 panel_height=1000, table_height=900)
     if sel:
         with detail:
             with st.expander("Selected Record Details", expanded=False):
@@ -3866,7 +3870,7 @@ def page_tir(read_only=False):
          "equip": "Equipment", "types_ar": "Inspection Types", "stage_ar": "Stage",
          "notes": "Notes", "priority": "Priority"},
         f"tir_{flt}", title="Technical Inspection Request List", height=_h(len(shown), 500),
-        details_expanded=read_only)
+        details_expanded=read_only, panel_height=1100, table_height=1000)
     if sel:
         with detail:
             with st.expander("Selected Record Details", expanded=read_only):
@@ -4182,7 +4186,8 @@ def _pm_items_tab(year, prod, dept, ptype):
                                         "depts_s": "Executing Party", "wr": "Work Request", "state": "Status",
                                         "reason": "Retention Reason", "notes": "Notes"},
                                  f"pmi_{year}_{prod}_{dept}_{ptype}", title="Annual Plan Items",
-                                 height=_h(len(rows), 380))
+                                 height=_h(len(rows), 380),
+                                 panel_height=900, table_height=800)
     if sel and sel["code"]:
         with detail:
             with st.expander("Selected Record Details", expanded=False):
