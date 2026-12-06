@@ -953,6 +953,9 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
                 " exec_dept=CASE WHEN exec_dept='' THEN ? ELSE exec_dept END WHERE doc_no=?",
                 (no, _stamp(), exec_dept, vals["wr_no"]))
             log_event(conn, vals["wr_no"], "WR_CONVERTED", actor or "PLN", no)
+            if doc_type == "WO":
+                log_event(conn, no, "WO_ISSUED", actor or "PLN",
+                          f"Regarding {vals['wr_no']}")
         else:
             log_event(conn, no, f"{doc_type}_ISSUED",
                       actor or vals["requesting_dept"] or "PLN")
@@ -2222,13 +2225,20 @@ def related_docs(doc_no):
     if doc_no.startswith("WR-"):
         jobs, srs = wr_children(doc_no)
         docs += [j["doc_no"] for j in jobs] + [s_["doc_no"] for s_ in srs]
+        docs += [x["doc_no"] for x in
+                 query("SELECT doc_no FROM inspection_reports WHERE wr_no=?", (doc_no,))]
         r = query("SELECT parent_job FROM work_requests WHERE doc_no=?", (doc_no,))
         if r and r[0]["parent_job"]:
             docs.append(r[0]["parent_job"])
     elif doc_no.startswith(("WO-", "JC-")):
         r = query("SELECT wr_no FROM jobs WHERE doc_no=?", (doc_no,))
         if r and r[0]["wr_no"]:
-            docs.append(r[0]["wr_no"])
+            wr_no = r[0]["wr_no"]
+            docs.append(wr_no)
+            docs += [x["doc_no"] for x in
+                     query("SELECT doc_no FROM inspection_reports WHERE wr_no=?", (wr_no,))]
+        docs += [x["doc_no"] for x in
+                 query("SELECT doc_no FROM inspection_reports WHERE job_no=?", (doc_no,))]
         docs += [x["doc_no"] for x in
                  query("SELECT doc_no FROM work_requests WHERE parent_job=?", (doc_no,))]
     for j in [d for d in docs if d.startswith(("WO-", "JC-"))]:
