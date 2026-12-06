@@ -2248,9 +2248,8 @@ def related_docs(doc_no):
 
 
 def timeline(doc_no):
-    docs = related_docs(doc_no)
-    q = ",".join("?" * len(docs))
-    return query(f"SELECT * FROM events WHERE doc_no IN ({q}) ORDER BY ts, id", docs)
+    """Return only events recorded against the selected document."""
+    return query("SELECT * FROM events WHERE doc_no=? ORDER BY ts, id", (doc_no,))
 
 
 def _parse(ts):
