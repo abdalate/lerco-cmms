@@ -681,16 +681,40 @@ def stepper(step):
     st.markdown('<div class="stepper">' + "".join(cells) + "</div>", unsafe_allow_html=True)
 
 
+EVENT_CATEGORY = {
+    "WR_CREATED": "Workflow", "WR_STUDY": "Workflow", "WR_REJECTED": "Workflow",
+    "WR_CONVERTED": "Workflow", "WR_TO_SR": "Workflow", "WO_ISSUED": "Workflow",
+    "JC_ISSUED": "Workflow", "JOB_STARTED": "Workflow", "JOB_COMPLETED": "Workflow",
+    "JOB_REOPENED": "Workflow", "JOB_ACCEPTED": "Workflow", "JOB_RETURNED": "Workflow",
+    "JOB_AUTO_CLOSED": "Workflow", "SR_ISSUED": "Workflow", "SR_COMPLETED": "Workflow",
+    "SR_ACCEPTED": "Workflow", "SR_RETURNED": "Workflow", "WG_CREATED": "Workflow",
+    "WG_LINKED": "Workflow", "WG_UNLINKED": "Workflow", "TIR_ISSUED": "Workflow",
+    "TIR_SUBMITTED": "Workflow", "TIR_STUDIED": "Workflow", "TIR_SENT": "Workflow",
+    "TIR_REQ_LINKED": "Workflow", "WR_FROM_TIR": "Workflow", "WR_FROM_JC": "Workflow",
+    "JC_CLOSED_PLN": "Workflow", "JC_AUTO_CLOSED": "Workflow",
+    "LABOR_RECORDED": "Resources", "LABOR_UPDATED": "Resources",
+    "SPARE_ADDED": "Resources", "SR_LABOR_UPDATED": "Resources",
+    "SR_MATERIAL_ADDED": "Resources",
+}
+
+
 def show_timeline(doc_no, height=190):
     with st.container(height=height, border=True):
         evs = db.timeline(doc_no)
         if not evs:
             st.caption("No events recorded.")
         for e in evs:
-            who = f" · **{e['actor']}**" if e["actor"] else ""
-            note = f" — {e['note']}" if e["note"] else ""
-            st.markdown(f"`{ltr(e['ts'])}` · {EVENT_AR.get(e['event'], e['event'])} · "
-                        f"**{e['doc_no']}**{note}{who}")
+            category = EVENT_CATEGORY.get(e["event"], "Updates")
+            label = EVENT_AR.get(e["event"], e["event"])
+            st.markdown(f"`{ltr(e['ts'])}` · **{category}** · {label} · "
+                        f"**{e['doc_no']}**")
+            details = []
+            if e.get("note"):
+                details.append(f"Details: {e['note']}")
+            if e.get("actor"):
+                details.append(f"Recorded by: {e['actor']}")
+            if details:
+                st.caption(" · ".join(details))
             if e.get("field"):
                 st.caption(f"{e['field']}: {e.get('old_value') or '—'} → {e.get('new_value') or '—'}")
 
