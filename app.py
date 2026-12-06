@@ -1678,7 +1678,7 @@ def _render_job_full_details(job):
         record, "Planning & Requirements",
         ("category", "cat_set", "priority", "est_hours", "plan_code",
          "group_no", "planning_note", "need_crane", "need_forklift",
-         "need_scaffold", "need_transport"),
+         "need_scaffold", "need_transport", "stock_checked"),
         wide_keys=("planning_note",),
     )
     _render_job_detail_group(
