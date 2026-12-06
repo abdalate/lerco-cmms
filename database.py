@@ -995,10 +995,16 @@ def set_stock_checked(doc_no, flag, actor=None):
             raise ValueError("Document does not exist")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("Work Order is finally closed; it cannot be modified")
+        new_flag = 1 if flag else 0
+        old_flag = int(job["stock_checked"] or 0)
+        if new_flag == old_flag:
+            return
         conn.execute("UPDATE jobs SET stock_checked=?, updated_at=datetime('now') "
-                     "WHERE doc_no=?", (1 if flag else 0, doc_no))
-        if flag and not job["stock_checked"]:
-            log_event(conn, doc_no, "WO_INSPECTED", actor or job["exec_dept"])
+                     "WHERE doc_no=?", (new_flag, doc_no))
+        log_event(conn, doc_no, "WO_INSPECTED" if new_flag else "WO_STOCK_CHECK_REVOKED",
+                  actor or job["exec_dept"],
+                  "Theoretical stock check confirmed" if new_flag else "Theoretical stock check confirmation revoked",
+                  field="Theoretical stock check", old_value=old_flag, new_value=new_flag)
 
 
 def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None,
@@ -1580,7 +1586,7 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
     if status not in STATUS:
         raise ValueError("Invalid status")
     with tx() as conn:
-        sr = conn.execute("SELECT status, progress, accepted_date FROM service_requests WHERE doc_no=?",
+        sr = conn.execute("SELECT status, progress, accepted_date, remarks FROM service_requests WHERE doc_no=?",
                           (doc_no,)).fetchone()
         if not sr:
             raise ValueError("Service Request does not exist")
@@ -1615,6 +1621,10 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
         if new_progress != int(sr["progress"] or 0):
             log_event(conn, doc_no, "SR_PROGRESS", actor or "PLN", f"{new_progress}%",
                       field="Progress %", old_value=sr["progress"] or 0, new_value=new_progress)
+        if remarks is not None and (remarks or "").strip() != (sr["remarks"] or ""):
+            log_event(conn, doc_no, "SR_REMARKS_UPDATED", actor or "PLN",
+                      (remarks or "").strip() or "Remarks cleared",
+                      field="Remarks", old_value=sr["remarks"] or "", new_value=(remarks or "").strip())
 
 
 
@@ -2719,15 +2729,23 @@ def submit_tir(doc_no, findings, recommendations=None, wps_spec=None,
 def save_tir_form(doc_no, form_data, actor=None):
     """Saves the INSP form as a draft (no closing). A pending request moves to 'in progress'."""
     with tx() as conn:
-        t = conn.execute("SELECT status FROM inspection_reports WHERE doc_no=?",
+        t = conn.execute("SELECT status, form_json FROM inspection_reports WHERE doc_no=?",
                          (doc_no,)).fetchone()
         if not t:
             raise ValueError("Report does not exist")
         if t["status"] == "C":
             raise ValueError("Inspection report has already been submitted; it cannot be modified")
+        new_form = json.dumps(form_data or {}, ensure_ascii=False, default=str)
+        if new_form == (t["form_json"] or "") and t["status"] == "O":
+            return
         conn.execute("UPDATE inspection_reports SET form_json=?, status='O' WHERE doc_no=?",
-                     (json.dumps(form_data or {}, ensure_ascii=False, default=str), doc_no))
-        log_event(conn, doc_no, "TIR_FORM_SAVED", actor or "INSP")
+                     (new_form, doc_no))
+        old_status = t["status"]
+        log_event(conn, doc_no, "TIR_FORM_SAVED", actor or "INSP",
+                  "Inspection form draft saved" if not t["form_json"] else "Inspection form draft updated",
+                  field="Status" if old_status != "O" else "Inspection form",
+                  old_value=old_status if old_status != "O" else "Previous draft",
+                  new_value="O" if old_status != "O" else "Updated draft")
 
 
 def set_tir_status(doc_no, status, actor=None):
@@ -2741,9 +2759,13 @@ def set_tir_status(doc_no, status, actor=None):
             raise ValueError("Report does not exist")
         if t["status"] == "C":
             raise ValueError("Inspection Request is closed and its report has been issued; its status cannot be changed")
+        old_status = t["status"]
+        if status == old_status:
+            return
         conn.execute("UPDATE inspection_reports SET status=? WHERE doc_no=?",
                      (status, doc_no))
-        log_event(conn, doc_no, "TIR_STATUS", actor or "INSP", TIR_STATUS.get(status, status))
+        log_event(conn, doc_no, "TIR_STATUS", actor or "INSP", TIR_STATUS.get(status, status),
+                  field="Status", old_value=old_status, new_value=status)
 
 
 def _parse_reqs(t):
