@@ -2042,8 +2042,8 @@ def page_tracking():
         height=_h(len(view), 520),
         progress="Progress %" if "progress" in tracking_columns else None,
         filter_rows=False,
-        panel_height=700,
-        table_height=600,
+        panel_height=900,
+        table_height=800,
     )
     if sel:
         with detail:
@@ -3157,7 +3157,7 @@ def page_maint_home():
             title="Work Order List", height=_h(len(filtered_rows), 430),
             progress="Progress %" if "progress" in maintenance_columns else None,
             filter_rows=False, details_expanded=True,
-            panel_height=700, table_height=600,
+            panel_height=900, table_height=800,
         )
         if sel:
             with detail:
