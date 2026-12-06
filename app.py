@@ -1909,8 +1909,6 @@ def _job_editable(job):
         return
     if job["doc_type"] == "WO":
         _render_job_overview(job)
-        with st.expander("Full Details", expanded=False):
-            _render_job_full_details(job)
     else:
         st.markdown(f"**{no}** — "
                     f"{db.equipment_label(job['tag_no'], job['equipment_name'], job['location'])}")
@@ -2602,7 +2600,8 @@ def page_my_requests(read_only=False):
         height=_h(len(filtered), 480), progress="Progress %",
         filter_rows=False,
         details_expanded=read_only,
-        panel_height=1100, table_height=1000,
+        panel_height=1200 if is_maint else 1100,
+        table_height=1100 if is_maint else 1000,
     )
     if sel:
         with detail:
@@ -3910,7 +3909,8 @@ def _pm_type_table(year, prod, dept, ptype, etype, hdr, idx):
     cols = {"tag": "Tag No", "loc": "Location",
             **{f"m{m}": db.MONTHS_EN[m - 1] for m in range(1, 13)},
             "shared": "Shared With", "notes": "Notes"}
-    show_df(rows, cols, _h(len(rows), 480))
+    plan_table_height = 900 if ROLE in MAINT else _h(len(rows), 480)
+    show_df(rows, cols, plan_table_height)
     xlsx = report.build_plan_grid_xlsx(year, prod, dept, ptype, etype, hdr, grid)
     st.download_button("⬇️ Download Table (Excel)", xlsx, key=f"pmx_{prod}_{dept}_{ptype}_{idx}",
                        file_name=f"Plan_{year}_{prod}_{dept}_{ptype}_{idx + 1}.xlsx",
