@@ -541,8 +541,7 @@ def record_browser(rows, rename, key, title="Records", height=None, progress=Non
         if close.button("↩ Hide Details", key=f"{key}_hide_details", use_container_width=True):
             st.session_state[hide_key] = True
             rerun_current_page()
-        detail_content = st.expander("Selected Record Details", expanded=details_expanded)
-    return selected, detail_content
+    return selected, detail_panel
 
 
 def hint(txt="Select a row to view its details and available actions."):
@@ -1824,19 +1823,20 @@ def page_tracking():
     )
     if sel:
         with detail:
-            job = db.get_job(sel["doc_no"])
-            if job and job.get("wr_no"):
-                requester = db.query("SELECT requesting_dept, requesting_entity FROM work_requests WHERE doc_no=?",
-                                     (job["wr_no"],))
-                if requester:
-                    req = requester[0]
-                    st.caption("Requesting Department / Entity: "
-                               + (req.get("requesting_entity") or db.dept_en(req["requesting_dept"])))
-            if ROLE == "PLN":
-                _job_readonly(job)
-            else:
-                _job_editable(job)
-
+            with st.expander("Selected Record Details", expanded=False):
+                job = db.get_job(sel["doc_no"])
+                if job and job.get("wr_no"):
+                    requester = db.query("SELECT requesting_dept, requesting_entity FROM work_requests WHERE doc_no=?",
+                                         (job["wr_no"],))
+                    if requester:
+                        req = requester[0]
+                        st.caption("Requesting Department / Entity: "
+                                   + (req.get("requesting_entity") or db.dept_en(req["requesting_dept"])))
+                if ROLE == "PLN":
+                    _job_readonly(job)
+                else:
+                    _job_editable(job)
+    
 def page_production_home():
     """Concise home indicators for the selected Production department."""
     dept = ROLE
@@ -2363,122 +2363,123 @@ def page_my_requests(read_only=False):
     )
     if sel:
         with detail:
-            stepper(sel["step"])
-            st.markdown(f"**Status:** {sel['stage']}")
-
-            if sel["kind"] == "WR":
-                wr_rows = db.query("SELECT * FROM work_requests WHERE doc_no=?", (sel["doc_no"],))
-                wr = wr_rows[0] if wr_rows else None
-                with st.expander("Work Request — Full Details", expanded=True):
-                    _render_my_request_record("Work Request Details", wr)
-
-                related_jobs = db.query(
-                    "SELECT * FROM jobs WHERE wr_no=? ORDER BY doc_no", (sel["doc_no"],)
-                )
-                related_srs = db.query(
-                    "SELECT * FROM service_requests WHERE wr_no=? ORDER BY doc_no",
-                    (sel["doc_no"],)
-                )
-                if related_jobs:
-                    st.markdown("**Related Work Orders / Job Cards**")
-                    for related_job in related_jobs:
-                        with st.expander(f"{related_job['doc_type']} — {related_job['doc_no']}"):
-                            _render_my_request_record("Complete Document Details", related_job)
-                            related_job_srs = db.query(
-                                "SELECT * FROM service_requests WHERE job_no=? ORDER BY doc_no",
-                                (related_job["doc_no"],)
-                            )
-                            for related_sr in related_job_srs:
-                                with st.expander(f"Service Request — {related_sr['doc_no']}"):
-                                    _render_my_request_record("Complete Service Request Details", related_sr)
-                if related_srs:
-                    st.markdown("**Related Service Requests**")
-                    for related_sr in related_srs:
-                        with st.expander(f"Service Request — {related_sr['doc_no']}"):
-                            _render_my_request_record("Complete Service Request Details", related_sr)
-
-            elif sel["kind"] == "JC":
-                jc = db.get_job(sel["doc_no"])
-                with st.expander("Job Card — Full Details", expanded=True):
-                    _render_my_request_record("Job Card Details", jc)
-                if jc and jc.get("wr_no"):
-                    wr_rows = db.query(
-                        "SELECT * FROM work_requests WHERE doc_no=?", (jc["wr_no"],)
+            with st.expander("Selected Record Details", expanded=read_only):
+                stepper(sel["step"])
+                st.markdown(f"**Status:** {sel['stage']}")
+    
+                if sel["kind"] == "WR":
+                    wr_rows = db.query("SELECT * FROM work_requests WHERE doc_no=?", (sel["doc_no"],))
+                    wr = wr_rows[0] if wr_rows else None
+                    with st.expander("Work Request — Full Details", expanded=True):
+                        _render_my_request_record("Work Request Details", wr)
+    
+                    related_jobs = db.query(
+                        "SELECT * FROM jobs WHERE wr_no=? ORDER BY doc_no", (sel["doc_no"],)
                     )
-                    if wr_rows:
-                        with st.expander(f"Related Work Request — {jc['wr_no']}"):
-                            _render_my_request_record("Work Request Details", wr_rows[0])
-                if jc:
                     related_srs = db.query(
-                        "SELECT * FROM service_requests WHERE job_no=? ORDER BY doc_no",
-                        (jc["doc_no"],)
+                        "SELECT * FROM service_requests WHERE wr_no=? ORDER BY doc_no",
+                        (sel["doc_no"],)
                     )
-                    for related_sr in related_srs:
-                        with st.expander(f"Related Service Request — {related_sr['doc_no']}"):
-                            _render_my_request_record("Service Request Details", related_sr)
-
-                    if jc.get("close_reason"):
-                        st.warning(f"Closed: {db.JC_CLOSE_REASONS.get(jc['close_reason'], '')}"
-                                   + (f" — {jc['close_note']}" if jc.get("close_note") else ""))
-                        raised = db.query(
-                            "SELECT * FROM work_requests WHERE src_jc=? ORDER BY doc_no",
+                    if related_jobs:
+                        st.markdown("**Related Work Orders / Job Cards**")
+                        for related_job in related_jobs:
+                            with st.expander(f"{related_job['doc_type']} — {related_job['doc_no']}"):
+                                _render_my_request_record("Complete Document Details", related_job)
+                                related_job_srs = db.query(
+                                    "SELECT * FROM service_requests WHERE job_no=? ORDER BY doc_no",
+                                    (related_job["doc_no"],)
+                                )
+                                for related_sr in related_job_srs:
+                                    with st.expander(f"Service Request — {related_sr['doc_no']}"):
+                                        _render_my_request_record("Complete Service Request Details", related_sr)
+                    if related_srs:
+                        st.markdown("**Related Service Requests**")
+                        for related_sr in related_srs:
+                            with st.expander(f"Service Request — {related_sr['doc_no']}"):
+                                _render_my_request_record("Complete Service Request Details", related_sr)
+    
+                elif sel["kind"] == "JC":
+                    jc = db.get_job(sel["doc_no"])
+                    with st.expander("Job Card — Full Details", expanded=True):
+                        _render_my_request_record("Job Card Details", jc)
+                    if jc and jc.get("wr_no"):
+                        wr_rows = db.query(
+                            "SELECT * FROM work_requests WHERE doc_no=?", (jc["wr_no"],)
+                        )
+                        if wr_rows:
+                            with st.expander(f"Related Work Request — {jc['wr_no']}"):
+                                _render_my_request_record("Work Request Details", wr_rows[0])
+                    if jc:
+                        related_srs = db.query(
+                            "SELECT * FROM service_requests WHERE job_no=? ORDER BY doc_no",
                             (jc["doc_no"],)
                         )
-                        if raised:
-                            st.markdown("**Work Requests Raised from this Job Card**")
-                            for raised_wr in raised:
-                                with st.expander(f"Work Request — {raised_wr['doc_no']}"):
-                                    _render_my_request_record("Work Request Details", raised_wr)
-                        elif not read_only and st.button("➕ Raise Work Request from this Job Card", type="primary",
-                                                         key=f"fromjc_{jc['doc_no']}"):
-                            dlg_wr(from_jc=jc)
-
-            if sel.get("awaiting_sr"):
-                for sr_no in sel["awaiting_sr"]:
+                        for related_sr in related_srs:
+                            with st.expander(f"Related Service Request — {related_sr['doc_no']}"):
+                                _render_my_request_record("Service Request Details", related_sr)
+    
+                        if jc.get("close_reason"):
+                            st.warning(f"Closed: {db.JC_CLOSE_REASONS.get(jc['close_reason'], '')}"
+                                       + (f" — {jc['close_note']}" if jc.get("close_note") else ""))
+                            raised = db.query(
+                                "SELECT * FROM work_requests WHERE src_jc=? ORDER BY doc_no",
+                                (jc["doc_no"],)
+                            )
+                            if raised:
+                                st.markdown("**Work Requests Raised from this Job Card**")
+                                for raised_wr in raised:
+                                    with st.expander(f"Work Request — {raised_wr['doc_no']}"):
+                                        _render_my_request_record("Work Request Details", raised_wr)
+                            elif not read_only and st.button("➕ Raise Work Request from this Job Card", type="primary",
+                                                             key=f"fromjc_{jc['doc_no']}"):
+                                dlg_wr(from_jc=jc)
+    
+                if sel.get("awaiting_sr"):
+                    for sr_no in sel["awaiting_sr"]:
+                        if read_only:
+                            st.info(f"Service {sr_no} completed — awaiting requester acceptance.")
+                        else:
+                            st.success(f"Service completed {sr_no} — Do you accept the completed service?")
+                            sr_note = st.text_input("Reason (required when returning the service)",
+                                                    key=f"sr_acc_{sr_no}")
+                            sr_cols = st.columns(2)
+                            if sr_cols[0].button("Accept Service", type="primary", key=f"sr_ok_{sr_no}"):
+                                try:
+                                    db.accept_sr(sr_no, ROLE, True)
+                                    rerun_current_page()
+                                except ValueError as e:
+                                    st.error(str(e))
+                            if sr_cols[1].button("Return Service", key=f"sr_back_{sr_no}"):
+                                try:
+                                    db.accept_sr(sr_no, ROLE, False, sr_note)
+                                    rerun_current_page()
+                                except ValueError as e:
+                                    st.error(str(e))
+                        show_timeline_section(sr_no)
+    
+                for jn in sel.get("awaiting", []):
                     if read_only:
-                        st.info(f"Service {sr_no} completed — awaiting requester acceptance.")
+                        st.info(f"Work {jn} completed — awaiting requester acceptance.")
                     else:
-                        st.success(f"Service completed {sr_no} — Do you accept the completed service?")
-                        sr_note = st.text_input("Reason (required when returning the service)",
-                                                key=f"sr_acc_{sr_no}")
-                        sr_cols = st.columns(2)
-                        if sr_cols[0].button("Accept Service", type="primary", key=f"sr_ok_{sr_no}"):
-                            try:
-                                db.accept_sr(sr_no, ROLE, True)
-                                rerun_current_page()
-                            except ValueError as e:
-                                st.error(str(e))
-                        if sr_cols[1].button("Return Service", key=f"sr_back_{sr_no}"):
-                            try:
-                                db.accept_sr(sr_no, ROLE, False, sr_note)
-                                rerun_current_page()
-                            except ValueError as e:
-                                st.error(str(e))
-                    show_timeline_section(sr_no)
-
-            for jn in sel.get("awaiting", []):
-                if read_only:
-                    st.info(f"Work {jn} completed — awaiting requester acceptance.")
-                else:
-                    st.success(f"Work completed {jn} — Do you accept the completed work?")
-                    note = st.text_input("Note (required when returning to Maintenance)", key=f"acc_{jn}")
-                    b1, b2 = st.columns(2)
-                    if b1.button("✅ Confirm Acceptance", type="primary", key=f"ok_{jn}"):
-                        db.accept_job(jn, ROLE, True, note or None)
-                        rerun_current_page()
-                    if b2.button("↩️ Return to Maintenance", key=f"back_{jn}"):
-                        try:
-                            db.accept_job(jn, ROLE, False, note)
+                        st.success(f"Work completed {jn} — Do you accept the completed work?")
+                        note = st.text_input("Note (required when returning to Maintenance)", key=f"acc_{jn}")
+                        b1, b2 = st.columns(2)
+                        if b1.button("✅ Confirm Acceptance", type="primary", key=f"ok_{jn}"):
+                            db.accept_job(jn, ROLE, True, note or None)
                             rerun_current_page()
-                        except ValueError as e:
-                            st.error(str(e))
-
-            if sel["kind"] == "WR":
-                _sent_reports(sel["doc_no"])
-            show_timeline_section(sel["doc_no"])
-
-
-
+                        if b2.button("↩️ Return to Maintenance", key=f"back_{jn}"):
+                            try:
+                                db.accept_job(jn, ROLE, False, note)
+                                rerun_current_page()
+                            except ValueError as e:
+                                st.error(str(e))
+    
+                if sel["kind"] == "WR":
+                    _sent_reports(sel["doc_no"])
+                show_timeline_section(sel["doc_no"])
+    
+    
+    
 # ----------------------------------------------------------------------------
 # التخطيط: الرئيسية + مراجعة الطلبات
 # ----------------------------------------------------------------------------
@@ -2924,13 +2925,14 @@ def page_maint_home():
         )
         if sel:
             with detail:
-                job = db.get_job(sel["doc_no"])
-                st.markdown(f"**{job['doc_no']}** — {sel['equip']}")
-                st.info(job["description"])
-                st.caption(f"Stage: {sel['stage']}")
-                st.caption("Read-only overview. To update progress, hours, stock checks, or spare parts, open Work Order Tracking.")
- 
-
+                with st.expander("Selected Record Details", expanded=True):
+                    job = db.get_job(sel["doc_no"])
+                    st.markdown(f"**{job['doc_no']}** — {sel['equip']}")
+                    st.info(job["description"])
+                    st.caption(f"Stage: {sel['stage']}")
+                    st.caption("Read-only overview. To update progress, hours, stock checks, or spare parts, open Work Order Tracking.")
+     
+    
 # ----------------------------------------------------------------------------
 MP_LABELS = {"approved": "Approved", "supervisors": "Available Supervisors",
              "technicians": "Available Technicians", "leave_n": "Leave", "absent": "Absent",
@@ -3122,88 +3124,89 @@ def page_sr():
                                  progress="Progress %")
     if sel:
         with detail:
-            no, closed = sel["doc_no"], sel["status"] == "C"
-            st.markdown(f"**{no}** — {sel['service_ar']}  \n"
-                         f"**Priority:** {priority_badge(sel.get('priority'))}", unsafe_allow_html=True)
-            st.markdown(f"**Executing Party:** {sel['executor'] or '—'} · "
-                        f"**Requester:** {db.dept_en(sel['requesting_dept']) or '—'} · "
-                        f"**Equipment:** {sel['equip'] or '—'}")
-            st.info(sel["description"])
-            if sel.get("notes"):
-                st.caption(f"Notes: {sel['notes']}")
-            st.caption(f"From {ltr(sel['from_date'] or '—')} to {ltr(sel['to_date'] or '—')}")
-            if closed and not sel.get("accepted_date"):
-                st.warning("Service completed — awaiting acceptance by the requesting department.")
-            elif closed:
-                st.success("Service accepted by the requesting department — finally closed.")
-            t1, t2, t3 = st.tabs(["Status", "Work Hours", "Inventory & Materials"])
-            with t1:
-                st.metric("Progress", f"{int(sel.get('progress') or 0)}%")
-                if not closed:
-                    ns = seg("Status", list(db.STATUS), f"srs_{no}", fmt_status, default=sel["status"])
-                    progress = st.slider("Completion Percentage", 0, 99,
-                                         min(99, int(sel.get("progress") or 0)),
-                                         key=f"sr_progress_{no}")
-                    reason = st.text_input("Notes / Reason (required for Pending or completion without hours)",
-                                           value=sel.get("remarks") or "", key=f"sr_reason_{no}")
-                    if st.button("Update Status and Progress", type="primary", key=f"srb_{no}"):
-                        try:
-                            db.set_sr_status(no, ns, remarks=reason or None,
-                                             actor=ROLE, progress=progress)
-                            rerun_current_page()
-                        except ValueError as e:
-                            st.error(str(e))
-                elif not sel.get("accepted_date"):
-                    st.warning("Completed — awaiting acceptance by the requesting department.")
-                else:
-                    st.success(f"Accepted by {db.dept_en(sel.get('accepted_by')) or sel.get('accepted_by')} "
-                               f"on {sel.get('accepted_date')}.")
-            with t2:
-                if not closed:
-                    st.caption("Recording hours for the same date replaces the previous entry.")
-                    with st.form(f"srh_{no}", border=False):
-                        a_, b_, c_ = st.columns(3)
-                        wd = a_.date_input("Work Date", date.today())
-                        wk = b_.number_input("Number of Workers", min_value=0, step=1)
-                        hr_ = c_.number_input("Total Hours", min_value=0.0, step=0.5)
-                        note = st.text_input("Note")
-                        if st.form_submit_button("Save Daily Hours", type="primary"):
+            with st.expander("Selected Record Details", expanded=False):
+                no, closed = sel["doc_no"], sel["status"] == "C"
+                st.markdown(f"**{no}** — {sel['service_ar']}  \n"
+                             f"**Priority:** {priority_badge(sel.get('priority'))}", unsafe_allow_html=True)
+                st.markdown(f"**Executing Party:** {sel['executor'] or '—'} · "
+                            f"**Requester:** {db.dept_en(sel['requesting_dept']) or '—'} · "
+                            f"**Equipment:** {sel['equip'] or '—'}")
+                st.info(sel["description"])
+                if sel.get("notes"):
+                    st.caption(f"Notes: {sel['notes']}")
+                st.caption(f"From {ltr(sel['from_date'] or '—')} to {ltr(sel['to_date'] or '—')}")
+                if closed and not sel.get("accepted_date"):
+                    st.warning("Service completed — awaiting acceptance by the requesting department.")
+                elif closed:
+                    st.success("Service accepted by the requesting department — finally closed.")
+                t1, t2, t3 = st.tabs(["Status", "Work Hours", "Inventory & Materials"])
+                with t1:
+                    st.metric("Progress", f"{int(sel.get('progress') or 0)}%")
+                    if not closed:
+                        ns = seg("Status", list(db.STATUS), f"srs_{no}", fmt_status, default=sel["status"])
+                        progress = st.slider("Completion Percentage", 0, 99,
+                                             min(99, int(sel.get("progress") or 0)),
+                                             key=f"sr_progress_{no}")
+                        reason = st.text_input("Notes / Reason (required for Pending or completion without hours)",
+                                               value=sel.get("remarks") or "", key=f"sr_reason_{no}")
+                        if st.button("Update Status and Progress", type="primary", key=f"srb_{no}"):
                             try:
-                                db.set_sr_daily_hours(no, wd, wk, hr_, note or None,
-                                                      actor=_dept_user["display_name"])
-                                st.session_state["_flash"] = "Service hours recorded"
+                                db.set_sr_status(no, ns, remarks=reason or None,
+                                                 actor=ROLE, progress=progress)
                                 rerun_current_page()
                             except ValueError as e:
                                 st.error(str(e))
-                hrs_rows = db.query("SELECT work_date, workers, hours, note FROM sr_labor_log"
-                                    " WHERE sr_no=? ORDER BY work_date DESC", (no,))
-                if hrs_rows:
-                    st.metric("Total Hours", f"{sum(r_['hours'] or 0 for r_ in hrs_rows):g}")
-                show_df(hrs_rows, {"work_date": "Date", "workers": "Workers",
-                                   "hours": "Hours", "note": "Note"}, 170)
-            with t3:
-                if not closed:
-                    with st.form(f"srm_{no}", border=False):
-                        a_, b_, c_ = st.columns([1, 3, 1])
-                        stock = a_.text_input("Stock No.")
-                        desc = b_.text_input("Description *")
-                        unit = c_.text_input("Unit")
-                        d_, e_ = st.columns(2)
-                        q = d_.number_input("Quantity", min_value=0.0, step=1.0)
-                        rt = e_.number_input("Returned", min_value=0.0, step=1.0)
-                        if st.form_submit_button("Add Material", type="primary"):
-                            try:
-                                db.add_sr_material(no, stock, desc, unit, q, rt,
-                                                    actor=_dept_user["display_name"])
-                                st.session_state["_flash"] = "Material added"
-                                rerun_current_page()
-                            except ValueError as e:
-                                st.error(str(e))
-                show_df(db.query("SELECT * FROM sr_materials WHERE sr_no=?", (no,)),
-                        {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
-                         "qty": "Quantity", "returned": "Returned"}, 170)
-            show_timeline_section(no)
-
+                    elif not sel.get("accepted_date"):
+                        st.warning("Completed — awaiting acceptance by the requesting department.")
+                    else:
+                        st.success(f"Accepted by {db.dept_en(sel.get('accepted_by')) or sel.get('accepted_by')} "
+                                   f"on {sel.get('accepted_date')}.")
+                with t2:
+                    if not closed:
+                        st.caption("Recording hours for the same date replaces the previous entry.")
+                        with st.form(f"srh_{no}", border=False):
+                            a_, b_, c_ = st.columns(3)
+                            wd = a_.date_input("Work Date", date.today())
+                            wk = b_.number_input("Number of Workers", min_value=0, step=1)
+                            hr_ = c_.number_input("Total Hours", min_value=0.0, step=0.5)
+                            note = st.text_input("Note")
+                            if st.form_submit_button("Save Daily Hours", type="primary"):
+                                try:
+                                    db.set_sr_daily_hours(no, wd, wk, hr_, note or None,
+                                                          actor=_dept_user["display_name"])
+                                    st.session_state["_flash"] = "Service hours recorded"
+                                    rerun_current_page()
+                                except ValueError as e:
+                                    st.error(str(e))
+                    hrs_rows = db.query("SELECT work_date, workers, hours, note FROM sr_labor_log"
+                                        " WHERE sr_no=? ORDER BY work_date DESC", (no,))
+                    if hrs_rows:
+                        st.metric("Total Hours", f"{sum(r_['hours'] or 0 for r_ in hrs_rows):g}")
+                    show_df(hrs_rows, {"work_date": "Date", "workers": "Workers",
+                                       "hours": "Hours", "note": "Note"}, 170)
+                with t3:
+                    if not closed:
+                        with st.form(f"srm_{no}", border=False):
+                            a_, b_, c_ = st.columns([1, 3, 1])
+                            stock = a_.text_input("Stock No.")
+                            desc = b_.text_input("Description *")
+                            unit = c_.text_input("Unit")
+                            d_, e_ = st.columns(2)
+                            q = d_.number_input("Quantity", min_value=0.0, step=1.0)
+                            rt = e_.number_input("Returned", min_value=0.0, step=1.0)
+                            if st.form_submit_button("Add Material", type="primary"):
+                                try:
+                                    db.add_sr_material(no, stock, desc, unit, q, rt,
+                                                        actor=_dept_user["display_name"])
+                                    st.session_state["_flash"] = "Material added"
+                                    rerun_current_page()
+                                except ValueError as e:
+                                    st.error(str(e))
+                    show_df(db.query("SELECT * FROM sr_materials WHERE sr_no=?", (no,)),
+                            {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
+                             "qty": "Quantity", "returned": "Returned"}, 170)
+                show_timeline_section(no)
+    
 def page_daily():
     st.header("Daily Report")
     c1, c2 = st.columns(2)
@@ -3334,15 +3337,16 @@ def page_master():
                                      "eq_tbl", title="Equipment List", height=340)
         if sel and sel["tag_no"]:
             with detail:
-                hist = db.equipment_history(sel["tag_no"])
-                st.markdown(f"**Work History {sel['tag_no']}** — Includes plan items that grouped it with other equipment")
-                if hist:
-                    show_df([dict(h, via="From Plan Item" if h["via_plan"] else "") for h in hist],
-                            {"kind": "Type", "doc_no": "No.", "doc_date": "Date",
-                             "status_ar": "Status", "plan_code": "Plan Code", "via": "Note"},
-                            _h(len(hist), 240))
-                else:
-                    st.caption("No documents recorded for this equipment yet.")
+                with st.expander("Selected Record Details", expanded=False):
+                    hist = db.equipment_history(sel["tag_no"])
+                    st.markdown(f"**Work History {sel['tag_no']}** — Includes plan items that grouped it with other equipment")
+                    if hist:
+                        show_df([dict(h, via="From Plan Item" if h["via_plan"] else "") for h in hist],
+                                {"kind": "Type", "doc_no": "No.", "doc_date": "Date",
+                                 "status_ar": "Status", "plan_code": "Plan Code", "via": "Note"},
+                                _h(len(hist), 240))
+                    else:
+                        st.caption("No documents recorded for this equipment yet.")
     with t2:
         show_df([{"Code": c, "Name": en, "Name": ar, "Type": k}
                  for c, en, ar, k in db.DEPARTMENTS])
@@ -3445,30 +3449,31 @@ def page_groups():
                                  height=_h(len(rows), 440), progress="Overall Progress %")
     if sel:
         with detail:
-            st.markdown(f"**{sel['group_no']}** — {sel['title']}")
-            st.progress(sel["progress"] / 100,
-                        text=f"Overall Progress {sel['progress']}%")
-            if sel["wrs"] or sel.get("notes") or sel.get("remarks"):
-                group_row = dict(
-                    sel, kind="WG", key=sel["group_no"],
-                    equip=db.equipment_label(sel.get("tag_no"), sel.get("equipment_name"),
-                                             sel.get("location")),
-                    mh_today=0,
-                )
-                hierarchy = hier_rows([group_row], hours=False)
-                show_df(hierarchy, None, _h(len(sel["docs"]) + len(sel["wrs"]) + 1, 360))
-            else:
-                st.info("No Work Requests linked yet — click Link Work Request.")
-            closed = sel["status"] == "C"
-            st.markdown(f"**Work Group Status:** {fmt_status(sel['status'])}. This status is calculated automatically from linked jobs "
-                        "and is complete only when all linked documents are complete.")
-            if not closed:
-                if st.button("🔗 Link Work Request", type="primary", key=f"lnk_{sel['group_no']}"):
-                    dlg_link(sel["group_no"])
-            else:
-                st.success("🔒 Work Group complete — all its documents are complete.")
-            show_timeline(sel["group_no"], 400)
-
+            with st.expander("Selected Record Details", expanded=False):
+                st.markdown(f"**{sel['group_no']}** — {sel['title']}")
+                st.progress(sel["progress"] / 100,
+                            text=f"Overall Progress {sel['progress']}%")
+                if sel["wrs"] or sel.get("notes") or sel.get("remarks"):
+                    group_row = dict(
+                        sel, kind="WG", key=sel["group_no"],
+                        equip=db.equipment_label(sel.get("tag_no"), sel.get("equipment_name"),
+                                                 sel.get("location")),
+                        mh_today=0,
+                    )
+                    hierarchy = hier_rows([group_row], hours=False)
+                    show_df(hierarchy, None, _h(len(sel["docs"]) + len(sel["wrs"]) + 1, 360))
+                else:
+                    st.info("No Work Requests linked yet — click Link Work Request.")
+                closed = sel["status"] == "C"
+                st.markdown(f"**Work Group Status:** {fmt_status(sel['status'])}. This status is calculated automatically from linked jobs "
+                            "and is complete only when all linked documents are complete.")
+                if not closed:
+                    if st.button("🔗 Link Work Request", type="primary", key=f"lnk_{sel['group_no']}"):
+                        dlg_link(sel["group_no"])
+                else:
+                    st.success("🔒 Work Group complete — all its documents are complete.")
+                show_timeline(sel["group_no"], 400)
+    
 def page_planning_daily():
     h = st.columns([3, 3, 3])
     d = h[0].date_input("Report Date", date.today())
@@ -3626,9 +3631,10 @@ def page_tir(read_only=False):
         details_expanded=read_only)
     if sel:
         with detail:
-            _tir_detail(db.get_tir(sel["doc_no"]), read_only=read_only)
-
-
+            with st.expander("Selected Record Details", expanded=read_only):
+                _tir_detail(db.get_tir(sel["doc_no"]), read_only=read_only)
+    
+    
     # ----------------------------------------------------------------------------
     # Annual Overhaul & Preventive Maintenance Plan
     # تُعتمد في اجتماع نهاية Year خارج المنظومة , ثم يُنزَّل قالب Excel فارغ لكل قسم إنتاج،
@@ -3941,16 +3947,17 @@ def _pm_items_tab(year, prod, dept, ptype):
                                  height=_h(len(rows), 380))
     if sel and sel["code"]:
         with detail:
-            docs = db.plan_code_docs(sel["code"])
-            for ev in reversed(db.plan_events(sel["code"])):
-                st.warning(f"📝 {ev['ts']} · {db.dept_en(ev['actor'])} · Retention decision: {ev['note']}")
-            st.markdown(f"**Documents for Plan Item {sel['code']}** — {sel['tags_s']}")
-            if docs:
-                show_df(docs, {"kind": "Type", "doc_no": "No.", "doc_date": "Date",
-                               "status_ar": "Status", "description": "Description"}, _h(len(docs), 220))
-            else:
-                st.caption("No documents have been issued for this item yet.")
-
+            with st.expander("Selected Record Details", expanded=False):
+                docs = db.plan_code_docs(sel["code"])
+                for ev in reversed(db.plan_events(sel["code"])):
+                    st.warning(f"📝 {ev['ts']} · {db.dept_en(ev['actor'])} · Retention decision: {ev['note']}")
+                st.markdown(f"**Documents for Plan Item {sel['code']}** — {sel['tags_s']}")
+                if docs:
+                    show_df(docs, {"kind": "Type", "doc_no": "No.", "doc_date": "Date",
+                                   "status_ar": "Status", "description": "Description"}, _h(len(docs), 220))
+                else:
+                    st.caption("No documents have been issued for this item yet.")
+    
 def page_pm_plan():
     is_pln = ROLE == "PLN"
     st.subheader("Annual Overhaul & Preventive Maintenance Plan")
