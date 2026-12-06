@@ -2600,12 +2600,12 @@ def page_my_requests(read_only=False):
         height=_h(len(filtered), 480), progress="Progress %",
         filter_rows=False,
         details_expanded=read_only,
-        panel_height=1200 if is_maint else 1100,
-        table_height=1100 if is_maint else 1000,
+        panel_height=1350 if is_maint else 1100,
+        table_height=1250 if is_maint else 1000,
     )
     if sel:
         with detail:
-            with st.expander("Selected Record Details", expanded=read_only):
+            with st.expander("Selected Record Details", expanded=(read_only or is_maint)):
                 stepper(sel["step"])
                 st.markdown(f"**Status:** {sel['stage']}")
     
@@ -3909,12 +3909,22 @@ def _pm_type_table(year, prod, dept, ptype, etype, hdr, idx):
     cols = {"tag": "Tag No", "loc": "Location",
             **{f"m{m}": db.MONTHS_EN[m - 1] for m in range(1, 13)},
             "shared": "Shared With", "notes": "Notes"}
-    plan_table_height = 900 if ROLE in MAINT else _h(len(rows), 480)
-    show_df(rows, cols, plan_table_height)
-    xlsx = report.build_plan_grid_xlsx(year, prod, dept, ptype, etype, hdr, grid)
-    st.download_button("⬇️ Download Table (Excel)", xlsx, key=f"pmx_{prod}_{dept}_{ptype}_{idx}",
-                       file_name=f"Plan_{year}_{prod}_{dept}_{ptype}_{idx + 1}.xlsx",
-                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    plan_table_height = min(42 + 35 * max(len(rows), 1), 1250) if ROLE in MAINT else _h(len(rows), 480)
+    if ROLE in MAINT:
+        with st.container(border=True, height=1350):
+            st.markdown("**Annual Maintenance Schedule — Equipment List**")
+            st.caption(f"{len(rows)} equipment records · Monthly plan status")
+            show_df(rows, cols, plan_table_height)
+            xlsx = report.build_plan_grid_xlsx(year, prod, dept, ptype, etype, hdr, grid)
+            st.download_button("⬇️ Download Table (Excel)", xlsx, key=f"pmx_{prod}_{dept}_{ptype}_{idx}",
+                               file_name=f"Plan_{year}_{prod}_{dept}_{ptype}_{idx + 1}.xlsx",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    else:
+        show_df(rows, cols, plan_table_height)
+        xlsx = report.build_plan_grid_xlsx(year, prod, dept, ptype, etype, hdr, grid)
+        st.download_button("⬇️ Download Table (Excel)", xlsx, key=f"pmx_{prod}_{dept}_{ptype}_{idx}",
+                           file_name=f"Plan_{year}_{prod}_{dept}_{ptype}_{idx + 1}.xlsx",
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 def _pm_grid_view(year, prod, dept, ptype):
@@ -4194,10 +4204,11 @@ def _pm_items_tab(year, prod, dept, ptype):
                                         "reason": "Retention Reason", "notes": "Notes"},
                                  f"pmi_{year}_{prod}_{dept}_{ptype}", title="Annual Plan Items",
                                  height=_h(len(rows), 380),
-                                 panel_height=900, table_height=800)
+                                 panel_height=1200 if ROLE in MAINT else 900,
+                                 table_height=1100 if ROLE in MAINT else 800)
     if sel and sel["code"]:
         with detail:
-            with st.expander("Selected Record Details", expanded=False):
+            with st.expander("Selected Record Details", expanded=(ROLE in MAINT)):
                 docs = db.plan_code_docs(sel["code"])
                 for ev in reversed(db.plan_events(sel["code"])):
                     st.warning(f"📝 {ev['ts']} · {db.dept_en(ev['actor'])} · Retention decision: {ev['note']}")
