@@ -2221,35 +2221,59 @@ def new_wo_count(dept):
 
 
 def related_docs(doc_no):
-    docs = [doc_no]
-    if doc_no.startswith("WR-"):
-        jobs, srs = wr_children(doc_no)
-        docs += [j["doc_no"] for j in jobs] + [s_["doc_no"] for s_ in srs]
-        docs += [x["doc_no"] for x in
-                 query("SELECT doc_no FROM inspection_reports WHERE wr_no=?", (doc_no,))]
-        r = query("SELECT parent_job FROM work_requests WHERE doc_no=?", (doc_no,))
-        if r and r[0]["parent_job"]:
-            docs.append(r[0]["parent_job"])
-    elif doc_no.startswith(("WO-", "JC-")):
-        r = query("SELECT wr_no FROM jobs WHERE doc_no=?", (doc_no,))
-        if r and r[0]["wr_no"]:
-            wr_no = r[0]["wr_no"]
-            docs.append(wr_no)
-            docs += [x["doc_no"] for x in
-                     query("SELECT doc_no FROM inspection_reports WHERE wr_no=?", (wr_no,))]
-        docs += [x["doc_no"] for x in
-                 query("SELECT doc_no FROM inspection_reports WHERE job_no=?", (doc_no,))]
-        docs += [x["doc_no"] for x in
-                 query("SELECT doc_no FROM work_requests WHERE parent_job=?", (doc_no,))]
-    for j in [d for d in docs if d.startswith(("WO-", "JC-"))]:
-        docs += [x["doc_no"] for x in
-                 query("SELECT doc_no FROM service_requests WHERE job_no=?", (j,))]
-    return list(dict.fromkeys(docs))
+    """Return every document in the same WR/WO/SR/inspection workflow chain."""
+    docs, pending = [], [doc_no]
+    seen = set()
+    while pending:
+        current = pending.pop(0)
+        if not current or current in seen:
+            continue
+        seen.add(current)
+        docs.append(current)
+        linked = []
+
+        if current.startswith("WR-"):
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM jobs WHERE wr_no=? UNION "
+                "SELECT doc_no FROM service_requests WHERE wr_no=? UNION "
+                "SELECT doc_no FROM inspection_reports WHERE wr_no=?",
+                (current, current, current))]
+            row = query("SELECT parent_job, linked_wo, linked_sr FROM work_requests WHERE doc_no=?",
+                        (current,))
+            if row:
+                linked += [row[0][k] for k in ("parent_job", "linked_wo", "linked_sr")
+                           if row[0][k]]
+        elif current.startswith(("WO-", "JC-")):
+            row = query("SELECT wr_no FROM jobs WHERE doc_no=?", (current,))
+            if row and row[0]["wr_no"]:
+                linked.append(row[0]["wr_no"])
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM service_requests WHERE job_no=? UNION "
+                "SELECT doc_no FROM inspection_reports WHERE job_no=?",
+                (current, current))]
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM work_requests WHERE parent_job=?", (current,))]
+        elif current.startswith("SR-"):
+            row = query("SELECT wr_no, job_no FROM service_requests WHERE doc_no=?", (current,))
+            if row:
+                linked += [row[0][k] for k in ("wr_no", "job_no") if row[0][k]]
+        elif current.startswith(("TIR-", "INSP-")):
+            row = query("SELECT wr_no, job_no FROM inspection_reports WHERE doc_no=?", (current,))
+            if row:
+                linked += [row[0][k] for k in ("wr_no", "job_no") if row[0][k]]
+
+        pending.extend(x for x in linked if x and x not in seen)
+
+    return docs
 
 
 def timeline(doc_no):
-    """Return only events recorded against the selected document."""
-    return query("SELECT * FROM events WHERE doc_no=? ORDER BY ts, id", (doc_no,))
+    """Return the chronological activity across all documents in the workflow chain."""
+    docs = related_docs(doc_no)
+    if not docs:
+        return []
+    placeholders = ",".join("?" for _ in docs)
+    return query(f"SELECT * FROM events WHERE doc_no IN ({placeholders}) ORDER BY ts, id", docs)
 
 
 def _parse(ts):
