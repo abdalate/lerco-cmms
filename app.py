@@ -2636,6 +2636,8 @@ def page_my_requests(read_only=False):
                     wr_rows = db.query("SELECT * FROM work_requests WHERE doc_no=?", (sel["doc_no"],))
                     wr = wr_rows[0] if wr_rows else None
                     _render_my_request_summary(wr)
+                    with st.expander("Work Request — Full Details", expanded=False):
+                        _render_my_request_record("Work Request Details", wr)
     
                     related_jobs = db.query(
                         "SELECT * FROM jobs WHERE wr_no=? AND doc_type='WO' ORDER BY doc_no",
