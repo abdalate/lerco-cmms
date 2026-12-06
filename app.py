@@ -1856,7 +1856,7 @@ def _job_readonly(job):
                     {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
                      "qty": "Quantity", "returned": "Returned"}, 220)
         with t4:
-            show_timeline_section(job["doc_no"])
+            show_timeline(job["doc_no"])
         return
 
     # Keep the existing Job Card presentation unchanged during the Work Order pilot.
@@ -1976,7 +1976,7 @@ def _job_editable(job):
                 {"doc_no": "Service Request", "service_type": "Service", "description": "Description",
                  "status": "Status"}, 130)
     with t5:
-        show_timeline_section(no)
+        show_timeline(no)
 
 
 def page_tracking():
