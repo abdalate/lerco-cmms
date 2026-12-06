@@ -945,6 +945,7 @@ def dlg_sr(wr=None, job_no=None):
         contact = c9.text_input("Contact / Phone", value=contact_default)
         desc = st.text_area("Required Service Description", value=wr.get("description") or "", height=70)
         note = st.text_input("Planning Notes")
+        notes = st.text_area("Notes", height=60)
         _reqs = {r["tir_no"] + "|" + r["id"]: r["label"] for r in db.tir_open_reqs(wr.get("doc_no"))}
         sel_req = st.selectbox("Satisfies Inspection requirement (optional)", [""] + list(_reqs),
                                format_func=lambda k: "—" if not k else _reqs[k]) if _reqs else ""
