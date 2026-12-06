@@ -1619,7 +1619,7 @@ def _job_readonly(job):
     """View job status only (Planning): no data entry."""
     st.markdown(f"**{job['doc_no']}** — "
                 f"{db.equipment_label(job['tag_no'], job['equipment_name'], job['location'])}")
-    st.caption(job["description"])
+    _render_my_request_record("Work Order — Full Details", job)
     st.markdown(f"**Priority:** {priority_badge(job.get('priority'))}", unsafe_allow_html=True)
     tabs = ["Status", "Hours"] + (["Spare Parts"] if job["doc_type"] == "WO" else [])
     tab_items = st.tabs(tabs)
