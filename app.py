@@ -479,7 +479,7 @@ RECORD_BROWSER_PANEL_HEIGHT = 580
 RECORD_BROWSER_TABLE_HEIGHT = 480
 
 
-def record_browser(rows, rename, key, title="Records", height=None, progress=None, filter_rows=True, details_expanded=False):
+def record_browser(rows, rename, key, title="Records", height=None, progress=None, filter_rows=True, details_expanded=False, panel_height=None, table_height=None):
     """Show a full-width table, then an equal-width table/details layout with internal scrolling."""
     if not rows:
         st.info("No data available.")
@@ -517,12 +517,12 @@ def record_browser(rows, rename, key, title="Records", height=None, progress=Non
         if progress and progress in df.columns:
             cfg[progress] = st.column_config.ProgressColumn(min_value=0, max_value=100,
                                                             format="%d%%")
-        st.dataframe(style_priority_df(df), hide_index=True, width="stretch", height=RECORD_BROWSER_TABLE_HEIGHT,
+        st.dataframe(style_priority_df(df), hide_index=True, width="stretch", height=table_height or RECORD_BROWSER_TABLE_HEIGHT,
                      on_select="rerun", selection_mode="single-row", key=table_key,
                      column_config=cfg)
 
     if selected is None:
-        with st.container(border=True, height=RECORD_BROWSER_PANEL_HEIGHT):
+        with st.container(border=True, height=panel_height or RECORD_BROWSER_PANEL_HEIGHT):
             st.markdown(f"### {title}")
             st.caption(f"{len(filtered)} records — Select a row to view its details and available actions.")
             render_table()
@@ -534,7 +534,7 @@ def record_browser(rows, rename, key, title="Records", height=None, progress=Non
             st.markdown(f"### {title}")
             st.caption(f"{len(filtered)} records — Select another row to change the details.")
             render_table()
-    detail_panel = right.container(border=True, height=RECORD_BROWSER_PANEL_HEIGHT)
+    detail_panel = right.container(border=True, height=panel_height or RECORD_BROWSER_PANEL_HEIGHT)
     with detail_panel:
         head, close = st.columns([5, 2])
         head.markdown("### Selected Record")
@@ -1704,7 +1704,7 @@ def _render_job_current_status(job):
         st.markdown("**Current Status**")
         status_col, progress_col, priority_col = st.columns(3)
         with status_col:
-            with st.container(border=True):
+            with st.container(border=True, height=105):
                 st.caption("Status")
                 st.markdown(
                     f'<div style="text-align:center;padding:5px 2px;">'
@@ -1714,7 +1714,7 @@ def _render_job_current_status(job):
                     unsafe_allow_html=True,
                 )
         with progress_col:
-            with st.container(border=True):
+            with st.container(border=True, height=105):
                 st.caption("Progress")
                 st.markdown(
                     f'<div style="text-align:center;padding:5px 2px;">'
@@ -1723,9 +1723,8 @@ def _render_job_current_status(job):
                     f'border:1px solid #C9D6C7;">{progress}%</span></div>',
                     unsafe_allow_html=True,
                 )
-                st.progress(progress / 100)
         with priority_col:
-            with st.container(border=True):
+            with st.container(border=True, height=105):
                 st.caption("Priority")
                 st.markdown(
                     f'<div style="text-align:center;padding:5px 2px;">'
@@ -1909,7 +1908,7 @@ def _job_editable(job):
         st.markdown(f"**{no}** — "
                     f"{db.equipment_label(job['tag_no'], job['equipment_name'], job['location'])}")
         st.caption(job["description"])
-    tabs = ["Status & Inventory", "Work Hours"] + (["Spare Parts"] if job["doc_type"] == "WO" else []) + ["Related Requests", "Activity Timeline"]
+    tabs = ["Status", "Work Hours"] + (["Spare Parts"] if job["doc_type"] == "WO" else []) + ["Related Requests", "Activity Timeline"]
     tab_items = st.tabs(tabs)
     t1, t2 = tab_items[0], tab_items[1]
     if job["doc_type"] == "WO":
@@ -2043,6 +2042,8 @@ def page_tracking():
         height=_h(len(view), 520),
         progress="Progress %" if "progress" in tracking_columns else None,
         filter_rows=False,
+        panel_height=480,
+        table_height=380,
     )
     if sel:
         with detail:
@@ -3156,6 +3157,7 @@ def page_maint_home():
             title="Work Order List", height=_h(len(filtered_rows), 430),
             progress="Progress %" if "progress" in maintenance_columns else None,
             filter_rows=False, details_expanded=True,
+            panel_height=480, table_height=380,
         )
         if sel:
             with detail:
