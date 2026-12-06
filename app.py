@@ -764,6 +764,12 @@ def show_timeline(doc_no, height=400):
         )
 
 
+def show_timeline_section(doc_no, title="Activity Timeline", expanded=False, height=400):
+    """Display the shared activity timeline in a collapsible section."""
+    with st.expander(title, expanded=expanded):
+        show_timeline(doc_no, height)
+
+
 JOB_COLS = {"doc_no": "No.", "doc_type": "Type", "doc_date": "Date", "equip": "Equipment",
             "description": "Description", "category": "Maintenance", "priority": "Priority",
             "stage": "Stage", "progress": "Progress %", "age": "Age (days)"}
@@ -1615,13 +1621,11 @@ def _job_readonly(job):
                 f"{db.equipment_label(job['tag_no'], job['equipment_name'], job['location'])}")
     st.caption(job["description"])
     st.markdown(f"**Priority:** {priority_badge(job.get('priority'))}", unsafe_allow_html=True)
-    tabs = ["Status", "Hours"] + (["Spare Parts"] if job["doc_type"] == "WO" else []) + ["Timeline"]
+    tabs = ["Status", "Hours"] + (["Spare Parts"] if job["doc_type"] == "WO" else [])
     tab_items = st.tabs(tabs)
     t1, t2 = tab_items[0], tab_items[1]
     if job["doc_type"] == "WO":
-        t3, t4 = tab_items[2], tab_items[3]
-    else:
-        t4 = tab_items[2]
+        t3 = tab_items[2]
     with t1:
         _job_tir(job)
         if job["doc_type"] == "WO":
@@ -1664,8 +1668,7 @@ def _job_readonly(job):
             show_df(db.query("SELECT * FROM spare_parts WHERE job_no=?", (job["doc_no"],)),
                     {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
                      "qty": "Quantity", "returned": "Returned"}, 220)
-    with t4:
-        show_timeline(job["doc_no"], 400)
+    show_timeline_section(job["doc_no"])
 
 
 def _job_editable(job):
@@ -2586,7 +2589,7 @@ def _render_planning_queue_details(item):
                        f"on {sr['accepted_date']}.")
         elif sr.get("status") == "C":
             st.warning("Service completed — awaiting acceptance by the requesting department.")
-        tabs = st.tabs(["Work Hours", "Inventory & Materials", "Timeline"])
+        tabs = st.tabs(["Work Hours", "Inventory & Materials"])
         with tabs[0]:
             hrs = db.query("SELECT work_date, workers, hours, note FROM sr_labor_log "
                            "WHERE sr_no=? ORDER BY work_date DESC", (doc_no,))
@@ -2598,8 +2601,7 @@ def _render_planning_queue_details(item):
             materials = db.query("SELECT * FROM sr_materials WHERE sr_no=?", (doc_no,))
             show_df(materials, {"stock_no": "Stock No.", "description": "Description",
                                 "unit": "Unit", "qty": "Quantity", "returned": "Returned"}, 190)
-        with tabs[2]:
-            show_timeline(doc_no, 400)
+        show_timeline_section(doc_no)
         return
 
     st.info("Select a Work Request, Work Order, or Service Request to view its details.")
@@ -2806,8 +2808,7 @@ def page_wr_review():
                               "Status": t["status_ar"],
                               "Recommendations": (t.get("recommendations") or "—")[:60]}
                              for t in tirs], height=_h(len(tirs), 120))
-            with st.expander("Request Timeline", expanded=False):
-                show_timeline(w["doc_no"], 400)
+            show_timeline_section(w["doc_no"])
             # سجل الأعمال السابقة يبقى في نهاية تفاصيل الطلب ومغلقاً افتراضياً.
             if w["tag_no"]:
                 hist = [h for h in db.equipment_history(w["tag_no"])
@@ -3143,7 +3144,7 @@ def page_sr():
                 st.warning("Service completed — awaiting acceptance by the requesting department.")
             elif closed:
                 st.success("Service accepted by the requesting department — finally closed.")
-            t1, t2, t3, t4 = st.tabs(["Status", "Work Hours", "Inventory & Materials", "Timeline"])
+            t1, t2, t3 = st.tabs(["Status", "Work Hours", "Inventory & Materials"])
             with t1:
                 st.metric("Progress", f"{int(sel.get('progress') or 0)}%")
                 if not closed:
@@ -3209,8 +3210,7 @@ def page_sr():
                 show_df(db.query("SELECT * FROM sr_materials WHERE sr_no=?", (no,)),
                         {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
                          "qty": "Quantity", "returned": "Returned"}, 170)
-            with t4:
-                show_timeline(no, 400)
+            show_timeline_section(no)
 
 def page_daily():
     st.header("Daily Report")
@@ -3607,7 +3607,7 @@ def _tir_detail(tir):
                     done(f"Report {no} sent to the requesting department")
                 except ValueError as e:
                     st.error(str(e))
-    show_timeline(no, 400)
+    show_timeline_section(no)
 
 
 def page_tir():
