@@ -2652,7 +2652,7 @@ def page_my_requests(read_only=False):
                         st.write(" · ".join(sorted(service_request_numbers)))
                     if inspection_numbers:
                         st.markdown("**Inspection Requests**")
-                        st.write(" · ".join(sorted(inspection_numbers))
+                        st.write(" · ".join(sorted(inspection_numbers)))
     
                 elif sel["kind"] == "JC":
                     jc = db.get_job(sel["doc_no"])
