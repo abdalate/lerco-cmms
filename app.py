@@ -1665,7 +1665,7 @@ def _job_readonly(job):
                     {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
                      "qty": "Quantity", "returned": "Returned"}, 220)
     with t4:
-        show_timeline(job["doc_no"], 230)
+        show_timeline(job["doc_no"], 320)
 
 
 def _job_editable(job):
