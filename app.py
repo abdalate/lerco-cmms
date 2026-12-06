@@ -1694,6 +1694,31 @@ def _render_job_full_details(job):
     )
 
 
+def _render_job_current_status(job):
+    """Render status, priority, and progress together inside the Status tab."""
+    progress = 100 if job.get("status") == "C" else max(
+        0, min(100, int(job.get("progress") or 0))
+    )
+    status = fmt_status(job.get("status")) or "—"
+    with st.container(border=True):
+        st.markdown("**Current Status**")
+        cols = st.columns(3)
+        with cols[0]:
+            st.caption("Status")
+            st.markdown(
+                f'<span style="display:inline-block;padding:4px 11px;border-radius:7px;'
+                f'background:#E8EEE7;color:#354A39;font-weight:800;'
+                f'border:1px solid #C9D6C7;">{status}</span>',
+                unsafe_allow_html=True,
+            )
+        with cols[1]:
+            st.caption("Priority")
+            st.markdown(priority_badge(job.get("priority")), unsafe_allow_html=True)
+        with cols[2]:
+            st.metric("Progress", f"{progress}%")
+        st.progress(progress / 100)
+
+
 def _render_job_overview(job):
     """Show the Work Order summary and linked-document references by default."""
     request_dept = job.get("requesting_dept")
@@ -1741,16 +1766,6 @@ def _render_job_overview(job):
         st.write(job.get("cost_center") or "—")
     st.caption("Description")
     st.write(job.get("description") or "—")
-
-    progress = 100 if job.get("status") == "C" else int(job.get("progress") or 0)
-    st.markdown("**Current Status**")
-    status_cols = st.columns(3)
-    status_cols[0].metric("Status", fmt_status(job.get("status")))
-    status_cols[1].markdown(
-        f"**Priority**  \n{priority_badge(job.get('priority'))}",
-        unsafe_allow_html=True,
-    )
-    status_cols[2].metric("Progress", f"{progress}%")
 
     links = []
     if job.get("wr_no"):
@@ -1812,6 +1827,7 @@ def _job_readonly(job):
 
         t1, t2, t3, t4 = st.tabs(["Status", "Hours", "Spare Parts", "Activity Timeline"])
         with t1:
+            _render_job_current_status(job)
             _job_tir(job)
         with t2:
             rows = db.query(
@@ -1834,6 +1850,8 @@ def _job_readonly(job):
     st.markdown(f"**Priority:** {priority_badge(job.get('priority'))}", unsafe_allow_html=True)
     t1, t2 = st.tabs(["Status", "Hours"])
     with t1:
+        if job["doc_type"] == "WO":
+            _render_job_current_status(job)
         _job_tir(job)
         st.metric("Executing Department", db.dept_en(job["exec_dept"]))
         info = [f"**Maintenance Category:** {fmt_cat(job['category'] if job['cat_set'] else None)}",
