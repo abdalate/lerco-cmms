@@ -1810,7 +1810,7 @@ def _job_readonly(job):
         with st.expander("Full Details", expanded=False):
             _render_job_full_details(job)
 
-        t1, t2, t3 = st.tabs(["Inspection", "Hours", "Spare Parts"])
+        t1, t2, t3, t4 = st.tabs(["Status", "Hours", "Spare Parts", "Activity Timeline"])
         with t1:
             _job_tir(job)
         with t2:
@@ -1823,7 +1823,8 @@ def _job_readonly(job):
             show_df(db.query("SELECT * FROM spare_parts WHERE job_no=?", (job["doc_no"],)),
                     {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
                      "qty": "Quantity", "returned": "Returned"}, 220)
-        show_timeline_section(job["doc_no"])
+        with t4:
+            show_timeline_section(job["doc_no"])
         return
 
     # Keep the existing Job Card presentation unchanged during the Work Order pilot.
@@ -1874,13 +1875,13 @@ def _job_editable(job):
         st.markdown(f"**{no}** — "
                     f"{db.equipment_label(job['tag_no'], job['equipment_name'], job['location'])}")
         st.caption(job["description"])
-    tabs = ["Status & Inventory", "Work Hours"] + (["Spare Parts"] if job["doc_type"] == "WO" else []) + ["Related Requests"]
+    tabs = ["Status & Inventory", "Work Hours"] + (["Spare Parts"] if job["doc_type"] == "WO" else []) + ["Related Requests", "Activity Timeline"]
     tab_items = st.tabs(tabs)
     t1, t2 = tab_items[0], tab_items[1]
     if job["doc_type"] == "WO":
-        t3, t4 = tab_items[2], tab_items[3]
+        t3, t4, t5 = tab_items[2], tab_items[3], tab_items[4]
     else:
-        t4 = tab_items[2]
+        t4, t5 = tab_items[2], tab_items[3]
     with t1:
         _job_tir(job)
         if job["doc_type"] == "WO":
@@ -1940,6 +1941,8 @@ def _job_editable(job):
                       status=fmt_status(r["status"])) for r in sr_rows],
                 {"doc_no": "Service Request", "service_type": "Service", "description": "Description",
                  "status": "Status"}, 130)
+    with t5:
+        show_timeline_section(no)
 
 
 def page_tracking():
