@@ -65,6 +65,26 @@ def test_related_docs_resolves_legacy_linked_sr_pointer(today):
                for e in db.timeline(sr))
 
 
+def test_child_document_issuance_is_shown_once_in_related_timelines(today):
+    wr = db.create_wr(today, "REF", "M", "Issue related documents",
+                      tag_no="TL-ISSUE-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Issue related documents", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="TL-ISSUE-01")
+    sr = db.create_sr(today, "PAINT", "Painting support", "REF", wr_no=wr,
+                      actor="PLN", executor="Timeline Vendor", tag_no="TL-ISSUE-01")
+
+    for start_doc in (wr, wo, sr):
+        events = db.timeline(start_doc)
+        wo_issue = [e for e in events if e["doc_no"] in (wr, wo)
+                    and e["event"] in ("WR_CONVERTED", "WO_ISSUED")]
+        sr_issue = [e for e in events if e["doc_no"] in (wr, sr)
+                    and e["event"] in ("WR_TO_SR", "SR_ISSUED")]
+        assert len(wo_issue) == 1
+        assert (wo_issue[0]["doc_no"], wo_issue[0]["event"]) == (wo, "WO_ISSUED")
+        assert len(sr_issue) == 1
+        assert (sr_issue[0]["doc_no"], sr_issue[0]["event"]) == (sr, "SR_ISSUED")
+
+
 def test_wr_to_wo_to_acceptance(today):
     wr = db.create_wr(today, "REF", "M", "Repair pump", tag_no="P-101", actor="REF")
     wo = db.create_job("WO", today, "M", "Repair pump", wr_no=wr, actor="PLN", requesting_dept="REF",
