@@ -20,6 +20,9 @@ def test_stages_and_requirements(today):
     db.tir_link_req(t, "R1", sr, "PLN")
     db.tir_link_req(t, "R2", wo, "PLN")
     assert db.get_tir(t)["stage"] == "PREP"
+    related = db.related_docs(t)
+    assert {wr, sr, wo}.issubset(set(related))
+    assert t in db.related_docs(sr) and t in db.related_docs(wo)
     with pytest.raises(ValueError):                      # a linked requirement is locked
         db.tir_study(t, [{"id": "R1", "kind": "OTHER", "detail": "x"}], "INSP")
     db.set_sr_status(sr, "C", remarks="Service completed; no separate labor hours were required", actor="PLN")
