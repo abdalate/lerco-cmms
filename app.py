@@ -645,6 +645,7 @@ EVENT_AR = {
     "WR_TO_SR": "🚧 Converted to Service Request",
     "WO_ISSUED": "📋 Work Order issued", "JC_ISSUED": "⚡ Job Card issued",
     "JOB_CLASSIFIED": "🏷️ Planning set the maintenance category",
+    "JOB_REMARKS_UPDATED": "📝 Work Order remarks updated",
     "WO_INSPECTED": "✅ Theoretical stock check confirmed",
     "WO_STOCK_CHECK_REVOKED": "↩️ Theoretical stock check confirmation revoked",
     "JOB_STARTED": "🛠️ Work started", "JOB_PENDING": "⏸️ Work set to Pending",
@@ -654,6 +655,7 @@ EVENT_AR = {
     "JOB_AUTO_CLOSED": "⏱️ Work administratively closed — requester did not confirm acceptance",
     "SR_ISSUED": "🚧 Service Request issued",
     "SR_STATUS": "🚧 Service Request status updated",
+    "SR_PENDING": "⏸️ Service Request set to Pending",
     "SR_PROGRESS": "📈 Service Request progress updated",
     "SR_REMARKS_UPDATED": "📝 Service Request remarks updated",
     "SR_COMPLETED": "🏁 Service completed — awaiting requester acceptance",
@@ -679,7 +681,10 @@ EVENT_AR = {
     "LABOR_RECORDED": "🕒 Daily labor recorded",
     "LABOR_UPDATED": "🕒 Daily labor updated",
     "SPARE_ADDED": "🔩 Spare part recorded",
+    "SR_LABOR_RECORDED": "🕒 Service labor recorded",
     "SR_LABOR_UPDATED": "🕒 Service labor updated",
+    "SR_LABOR_REMOVED": "↩️ Service labor entry removed",
+    "TIR_EQUIPMENT_UPDATED": "🔧 Equipment data updated from inspection",
     "SR_MATERIAL_ADDED": "📦 Service material recorded"}
 
 
@@ -697,9 +702,12 @@ EVENT_CATEGORY = {
     "JC_ISSUED": "Workflow", "JOB_STARTED": "Workflow", "JOB_COMPLETED": "Workflow",
     "JOB_REOPENED": "Workflow", "JOB_ACCEPTED": "Workflow", "JOB_RETURNED": "Workflow",
     "JOB_AUTO_CLOSED": "Workflow", "JOB_STATUS": "Workflow", "JOB_PENDING": "Workflow",
-    "WO_STOCK_CHECK_REVOKED": "Workflow", "SR_ISSUED": "Workflow",
-    "SR_STATUS": "Workflow", "SR_PROGRESS": "Workflow", "SR_REMARKS_UPDATED": "Updates",
-    "SR_COMPLETED": "Workflow",
+    "JOB_CLASSIFIED": "Workflow", "WO_INSPECTED": "Workflow",
+    "WR_STATUS": "Workflow", "WO_STOCK_CHECK_REVOKED": "Workflow",
+    "JOB_PROGRESS": "Updates", "JOB_REMARKS_UPDATED": "Updates",
+    "SR_ISSUED": "Workflow", "SR_STATUS": "Workflow",
+    "SR_PENDING": "Workflow", "SR_PROGRESS": "Updates",
+    "SR_REMARKS_UPDATED": "Updates", "SR_COMPLETED": "Workflow",
     "SR_ACCEPTED": "Workflow", "SR_RETURNED": "Workflow", "WG_CREATED": "Workflow",
     "WG_LINKED": "Workflow", "WG_UNLINKED": "Workflow", "TIR_ISSUED": "Workflow",
     "TIR_SUBMITTED": "Workflow", "TIR_STUDIED": "Workflow", "TIR_SENT": "Workflow",
@@ -707,13 +715,15 @@ EVENT_CATEGORY = {
     "WR_FROM_TIR": "Workflow", "WR_FROM_JC": "Workflow",
     "JC_CLOSED_PLN": "Workflow", "JC_AUTO_CLOSED": "Workflow",
     "LABOR_RECORDED": "Resources", "LABOR_UPDATED": "Resources",
-    "SPARE_ADDED": "Resources", "SR_LABOR_UPDATED": "Resources",
-    "SR_MATERIAL_ADDED": "Resources",
+    "SPARE_ADDED": "Resources", "SR_LABOR_RECORDED": "Resources",
+    "SR_LABOR_UPDATED": "Resources", "SR_LABOR_REMOVED": "Resources",
+    "SR_MATERIAL_ADDED": "Resources", "TIR_EQUIPMENT_UPDATED": "Updates",
+    "PLAN_IMPORTED": "Workflow", "PLAN_KEPT": "Workflow",
 }
 
 
 def show_timeline(doc_no, height=400):
-    """Render a readable, newest-first activity feed inside the selected record."""
+    """Render a readable, oldest-first activity feed inside the selected record."""
     from html import escape as html_escape
 
     with st.container(height=height, border=True):
