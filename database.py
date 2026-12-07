@@ -2360,8 +2360,8 @@ def related_docs(doc_no):
                 "SELECT doc_no FROM inspection_reports WHERE job_no=?",
                 (current, current))]
             linked += [r["doc_no"] for r in query(
-                "SELECT doc_no FROM work_requests WHERE parent_job=? OR src_jc=?",
-                (current, current))]
+                "SELECT doc_no FROM work_requests WHERE parent_job=? OR src_jc=? OR linked_wo=?",
+                (current, current, current))]
             # Event links retain the earlier JC relationship after src_jc changes.
             linked += [r["doc_no"] for r in query(
                 "SELECT doc_no FROM events WHERE event='WR_FROM_JC' AND note=?",
@@ -2370,6 +2370,9 @@ def related_docs(doc_no):
             row = query("SELECT wr_no, job_no FROM service_requests WHERE doc_no=?", (current,))
             if row:
                 linked += [row[0][k] for k in ("wr_no", "job_no") if row[0][k]]
+            # Resolve legacy WR-to-SR pointers when the SR row has no wr_no.
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM work_requests WHERE linked_sr=?", (current,))]
         elif current.startswith(("TIR-", "INSP-")):
             row = query("SELECT wr_no, job_no FROM inspection_reports WHERE doc_no=?", (current,))
             if row:
