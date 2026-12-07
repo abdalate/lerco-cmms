@@ -2411,12 +2411,23 @@ def timeline(doc_no):
         "JOB_STATUS": {"JOB_STARTED", "JOB_PENDING", "JOB_COMPLETED", "JOB_REOPENED"},
         "SR_STATUS": {"SR_PENDING", "SR_COMPLETED"},
     }
+    # Issuing a child document is logged once on the WR and once on the
+    # issued document. Show the issued-document event when both are present.
+    cross_document_pairs = {
+        "WR_CONVERTED": "WO_ISSUED",
+        "WR_TO_SR": "SR_ISSUED",
+    }
+    existing_events = {(row["doc_no"], row["event"]) for row in rows}
     specific = {}
     for row in rows:
         specific.setdefault((row["doc_no"], row["event"]), []).append(row["id"])
     visible = []
     for row in rows:
         if row["event"] in mirrored and mirrored[row["event"]](row):
+            continue
+        paired_issue = cross_document_pairs.get(row["event"])
+        if (paired_issue and row.get("note")
+                and (row["note"], paired_issue) in existing_events):
             continue
         paired_events = mirrored_status.get(row["event"], set())
         max_gap = 2 if row["event"] == "JOB_STATUS" else 1
