@@ -65,6 +65,29 @@ def test_related_docs_resolves_legacy_linked_sr_pointer(today):
                for e in db.timeline(sr))
 
 
+def test_timeline_actor_records_display_name_and_department(today):
+    wr = db.create_wr(today, "REF", "M", "Timeline actor identity",
+                      tag_no="TL-ACTOR-01", actor="REF")
+
+    db.set_event_actor_identity("Test Operator", "PLN")
+    try:
+        with db.tx() as conn:
+            db.log_event(conn, wr, "WR_STUDY", "PLN")
+            db.log_event(conn, wr, "JOB_PROGRESS", "Test Operator", "50%")
+            db.log_event(conn, wr, "JOB_AUTO_CLOSED", "SYSTEM", "System closure")
+            db.log_event(conn, wr, "WR_STATUS", "OM", "External department reference")
+    finally:
+        db.set_event_actor_identity(None, None)
+
+    rows = db.query("SELECT event, actor FROM events WHERE doc_no=? ORDER BY id", (wr,))
+    actors = {row["event"]: row["actor"] for row in rows}
+    assert actors["WR_STUDY"] == "Test Operator — PLN"
+    assert actors["JOB_PROGRESS"] == "Test Operator — PLN"
+    assert actors["JOB_AUTO_CLOSED"] == "SYSTEM"
+    assert actors["WR_STATUS"] == "OM"
+    assert actors["WR_CREATED"] == "REF"
+
+
 def test_child_document_issuance_is_shown_once_in_related_timelines(today):
     wr = db.create_wr(today, "REF", "M", "Issue related documents",
                       tag_no="TL-ISSUE-01", actor="REF")
