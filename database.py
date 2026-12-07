@@ -2494,15 +2494,6 @@ def _link_wr(conn, wr_no, group_no, actor=None):
                      (wr_no,)).fetchone()
     if not w:
         raise ValueError("Work Request does not exist")
-    if group_no:
-        g = conn.execute("SELECT status FROM work_groups WHERE group_no=?",
-                         (group_no,)).fetchone()
-        if not g:
-            raise ValueError("Work Group does not exist")
-        if g["status"] == "C":
-            raise ValueError("Work Group is complete and closed; no further links can be added")
-        if w["status"] == "REJECTED":
-            raise ValueError("Rejected Work Requests cannot be linked to a Work Group")
     old_group = w["group_no"]
     new_group = group_no or None
     if old_group == new_group:
