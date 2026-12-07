@@ -2365,8 +2365,6 @@ def timeline(doc_no):
     # Older versions wrote the same cross-document action on both sides of a link.
     # Keep the event on the document that owns the action; never delete stored history.
     mirrored = {
-        "WR_CONVERTED": lambda row: row["doc_no"].startswith("WR-"),
-        "WR_TO_SR": lambda row: row["doc_no"].startswith("WR-"),
         "TIR_ISSUED": lambda row: row["doc_no"].startswith("WR-"),
         "TIR_SUBMITTED": lambda row: row["doc_no"].startswith("WR-"),
         "TIR_STUDIED": lambda row: row["doc_no"].startswith("WR-"),
