@@ -1385,24 +1385,43 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
             raise ValueError("Contractor hours cannot be recorded against a Job Card. Raise a Work Request for a Work Order and Service Request.")
         day = _iso(work_date)
         previous = conn.execute(
-            "SELECT workers,spv_hours,tech_hours,ot_hours,cont_hours FROM labor_log "
+            "SELECT workers,spv_hours,tech_hours,ot_hours,cont_hours,note FROM labor_log "
             "WHERE job_no=? AND work_date=?", (job_no, day)).fetchone()
+        old_values = ((int(previous["workers"] or 0), float(previous["spv_hours"] or 0),
+                       float(previous["tech_hours"] or 0), float(previous["ot_hours"] or 0),
+                       float(previous["cont_hours"] or 0), previous["note"])
+                      if previous else None)
+        has_new_entry = any(v > 0 for v in vals)
+        new_values = (int(workers), float(spv_hours or 0), float(tech_hours or 0),
+                      float(ot_hours or 0), float(cont_hours or 0),
+                      previous["note"] if previous else None)
+        if old_values == (new_values if has_new_entry else None):
+            return
+        if not previous and not has_new_entry:
+            return
+
         conn.execute("DELETE FROM labor_log WHERE job_no=? AND work_date=?", (job_no, day))
-        if any(v > 0 for v in vals):
+        if has_new_entry:
             conn.execute(
                 "INSERT INTO labor_log(job_no,work_date,workers,spv_hours,tech_hours,"
-                "ot_hours,cont_hours) VALUES(?,?,?,?,?,?,?)",
-                (job_no, day, int(workers), spv_hours, tech_hours, ot_hours, cont_hours))
-        old_summary = (f"workers={int(previous['workers'])}, supervisor={previous['spv_hours']}h, "
-                       f"technicians={previous['tech_hours']}h, overtime={previous['ot_hours']}h, "
-                       f"contractors={previous['cont_hours']}h" if previous else "No previous entry")
-        new_summary = (f"workers={int(workers)}, supervisor={spv_hours}h, "
-                       f"technicians={tech_hours}h, overtime={ot_hours}h, contractors={cont_hours}h"
-                       if any(v > 0 for v in vals) else "Entry removed")
-        if old_summary != new_summary:
-            log_event(conn, job_no, "LABOR_UPDATED", actor,
-                      f"Date {day}; {old_summary} → {new_summary}",
-                      field="Daily labor", old_value=old_summary, new_value=new_summary)
+                "ot_hours,cont_hours,note) VALUES(?,?,?,?,?,?,?,?)",
+                (job_no, day, *new_values))
+
+        def labor_summary(values):
+            if values is None:
+                return "No previous entry"
+            return (f"workers={values[0]}, supervisor={values[1]:g}h, "
+                    f"technicians={values[2]:g}h, overtime={values[3]:g}h, "
+                    f"contractors={values[4]:g}h"
+                    + (f"; note: {values[5]}" if values[5] else ""))
+
+        old_summary = labor_summary(old_values)
+        new_summary = labor_summary(new_values) if has_new_entry else "Entry removed"
+        event = ("LABOR_RECORDED" if old_values is None else
+                 "LABOR_UPDATED" if has_new_entry else "LABOR_REMOVED")
+        log_event(conn, job_no, event, actor,
+                  f"Date {day}; {old_summary} → {new_summary}",
+                  field="Daily labor", old_value=old_summary, new_value=new_summary)
 
 
 def add_spare(job_no, stock_no, description, unit, qty, returned=0, actor=None):
@@ -2484,10 +2503,30 @@ def _link_wr(conn, wr_no, group_no, actor=None):
             raise ValueError("Work Group is complete and closed; no further links can be added")
         if w["status"] == "REJECTED":
             raise ValueError("Rejected Work Requests cannot be linked to a Work Group")
-    conn.execute("UPDATE work_requests SET group_no=? WHERE doc_no=?", (group_no, wr_no))
-    conn.execute("UPDATE jobs SET group_no=? WHERE wr_no=?", (group_no, wr_no))
-    log_event(conn, group_no or w["group_no"] or wr_no,
-              "WG_LINKED" if group_no else "WG_UNLINKED", actor or "PLN", wr_no)
+    old_group = w["group_no"]
+    new_group = group_no or None
+    if old_group == new_group:
+        return
+    if new_group:
+        g = conn.execute("SELECT status FROM work_groups WHERE group_no=?",
+                         (new_group,)).fetchone()
+        if not g:
+            raise ValueError("Work Group does not exist")
+        if g["status"] == "C":
+            raise ValueError("Work Group is complete and closed; no further links can be added")
+        if w["status"] == "REJECTED":
+            raise ValueError("Rejected Work Requests cannot be linked to a Work Group")
+
+    conn.execute("UPDATE work_requests SET group_no=? WHERE doc_no=?", (new_group, wr_no))
+    conn.execute("UPDATE jobs SET group_no=? WHERE wr_no=?", (new_group, wr_no))
+    if old_group:
+        log_event(conn, old_group, "WG_UNLINKED", actor or "PLN", wr_no,
+                  field="Work Group", old_value=old_group,
+                  new_value=new_group or "Unassigned")
+    if new_group:
+        log_event(conn, new_group, "WG_LINKED", actor or "PLN", wr_no,
+                  field="Work Group", old_value=old_group or "Unassigned",
+                  new_value=new_group)
 
 
 def create_group(doc_date, title, requesting_dept=None, tag_no=None,
