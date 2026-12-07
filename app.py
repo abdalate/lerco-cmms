@@ -2645,140 +2645,280 @@ def page_my_requests(read_only=False):
         panel_height=1350 if is_maint else 1100,
         table_height=1250 if is_maint else 1000,
     )
-    if sel:
-        with detail:
-            with st.container(border=True):
+    if not sel:
+        return
+
+    # Load the selected source document and prepare references only.
+    selected_is_wr = sel["kind"] == "WR"
+    selected_record = None
+    parent_request = None
+    work_request_numbers = []
+    work_order_numbers = []
+    service_request_numbers = set()
+    inspection_numbers = set()
+
+    if selected_is_wr:
+        wr_rows = db.query(
+            "SELECT * FROM work_requests WHERE doc_no=?", (sel["doc_no"],)
+        )
+        selected_record = wr_rows[0] if wr_rows else None
+        if selected_record:
+            related_jobs = db.query(
+                "SELECT * FROM jobs WHERE wr_no=? AND doc_type='WO' ORDER BY doc_no",
+                (sel["doc_no"],)
+            )
+            related_srs = db.query(
+                "SELECT doc_no FROM service_requests WHERE wr_no=? ORDER BY doc_no",
+                (sel["doc_no"],)
+            )
+            work_order_numbers = [row["doc_no"] for row in related_jobs]
+            service_request_numbers.update(row["doc_no"] for row in related_srs)
+
+            # Include Service Requests and Inspections issued against child Work Orders.
+            for related_job in related_jobs:
+                job_srs = db.query(
+                    "SELECT doc_no FROM service_requests WHERE job_no=? ORDER BY doc_no",
+                    (related_job["doc_no"],)
+                )
+                service_request_numbers.update(row["doc_no"] for row in job_srs)
+                inspection_numbers.update(
+                    row["doc_no"] for row in db.tir_for_job(related_job)
+                )
+            inspection_numbers.update(
+                row["doc_no"] for row in db.tir_children(sel["doc_no"])
+            )
+    else:
+        selected_record = db.get_job(sel["doc_no"])
+        if selected_record and selected_record.get("wr_no"):
+            parent_rows = db.query(
+                "SELECT * FROM work_requests WHERE doc_no=?",
+                (selected_record["wr_no"],)
+            )
+            parent_request = parent_rows[0] if parent_rows else None
+            work_request_numbers.append(selected_record["wr_no"])
+
+        if selected_record:
+            raised_requests = db.query(
+                "SELECT * FROM work_requests WHERE src_jc=? ORDER BY doc_no",
+                (selected_record["doc_no"],)
+            )
+            for raised_wr in raised_requests:
+                work_request_numbers.append(raised_wr["doc_no"])
+                raised_jobs, raised_srs = db.wr_children(raised_wr["doc_no"])
+                work_order_numbers.extend(
+                    job["doc_no"] for job in raised_jobs
+                    if job.get("doc_type") == "WO"
+                )
+                service_request_numbers.update(
+                    row["doc_no"] for row in raised_srs
+                )
+                inspection_numbers.update(
+                    row["doc_no"] for row in db.tir_children(raised_wr["doc_no"])
+                )
+                for raised_job in raised_jobs:
+                    job_srs = db.query(
+                        "SELECT doc_no FROM service_requests WHERE job_no=? ORDER BY doc_no",
+                        (raised_job["doc_no"],)
+                    )
+                    service_request_numbers.update(row["doc_no"] for row in job_srs)
+                    inspection_numbers.update(
+                        row["doc_no"] for row in db.tir_for_job(raised_job)
+                    )
+
+            service_request_numbers.update(
+                row["doc_no"] for row in db.query(
+                    "SELECT doc_no FROM service_requests WHERE job_no=? ORDER BY doc_no",
+                    (selected_record["doc_no"],)
+                )
+            )
+            inspection_numbers.update(
+                row["doc_no"] for row in db.tir_for_job(selected_record)
+            )
+
+    work_request_numbers = list(dict.fromkeys(work_request_numbers))
+    work_order_numbers = list(dict.fromkeys(work_order_numbers))
+    service_request_numbers = sorted(service_request_numbers)
+    inspection_numbers = sorted(inspection_numbers)
+
+    with detail:
+        with st.container(border=True):
+            if not selected_record:
+                st.warning("The selected document could not be loaded.")
+                return
+
+            # Document Header
+            st.markdown("**Document Header**")
+            header_cols = st.columns(3)
+            header_values = (
+                ("Document Number", selected_record.get("doc_no") or "—"),
+                ("Issue Date", selected_record.get("doc_date") or "—"),
+                ("Document Type", "Work Request" if selected_is_wr else "Job Card"),
+            )
+            for col, (label, value) in zip(header_cols, header_values):
+                with col:
+                    st.caption(label)
+                    st.markdown(f"**{value}**")
+
+            # Basic Information
+            requesting_dept = (
+                selected_record.get("requesting_dept")
+                or (parent_request.get("requesting_dept") if parent_request else None)
+            )
+            requesting_entity = (
+                selected_record.get("requesting_entity")
+                or (parent_request.get("requesting_entity") if parent_request else None)
+            )
+            requester = (
+                requesting_entity or db.dept_label(requesting_dept)
+                if requesting_dept else requesting_entity or "—"
+            )
+            equipment = db.equipment_label(
+                selected_record.get("tag_no"),
+                selected_record.get("equipment_name"),
+                selected_record.get("location"),
+            ) or "—"
+            st.markdown("**Basic Information**")
+            basic_left, basic_right = st.columns(2)
+            with basic_left:
+                st.caption("Equipment")
+                st.write(equipment)
+                st.caption("Requesting Department / Entity")
+                st.write(requester)
+            with basic_right:
+                st.caption("Executing Department")
+                st.write(ex_label(selected_record.get("exec_dept"), True))
+                st.caption("Cost Center")
+                st.write(selected_record.get("cost_center") or "—")
+            st.caption("Description")
+            st.write(selected_record.get("description") or "—")
+
+            with st.expander("Full Details", expanded=False):
+                _render_my_request_record(
+                    "Work Request Details" if selected_is_wr else "Job Card Details",
+                    selected_record,
+                )
+
+            status_tab, documents_tab, timeline_tab = st.tabs(
+                ["Status", "Related Documents", "Activity Timeline"]
+            )
+
+            with status_tab:
+                st.markdown("**Current Status**")
                 stepper(sel["step"])
-                st.markdown(f"**Status:** {sel['stage']}")
-    
-                if sel["kind"] == "WR":
-                    wr_rows = db.query("SELECT * FROM work_requests WHERE doc_no=?", (sel["doc_no"],))
-                    wr = wr_rows[0] if wr_rows else None
-                    _render_my_request_summary(wr)
-                    with st.expander("Work Request — Full Details", expanded=False):
-                        _render_my_request_record("Work Request Details", wr)
-    
-                    related_jobs = db.query(
-                        "SELECT * FROM jobs WHERE wr_no=? AND doc_type='WO' ORDER BY doc_no",
-                        (sel["doc_no"],)
+                status_col, progress_col = st.columns(2)
+                with status_col:
+                    st.caption("Workflow Stage")
+                    st.markdown(f"**{sel['stage']}**")
+                progress = max(0, min(100, int(sel.get("progress") or 0)))
+                with progress_col:
+                    st.caption("Progress")
+                    st.markdown(f"**{progress}%**")
+                st.progress(progress / 100)
+
+                if not selected_is_wr and selected_record.get("close_reason"):
+                    st.warning(
+                        f"Closed: {db.JC_CLOSE_REASONS.get(selected_record['close_reason'], '')}"
+                        + (f" — {selected_record['close_note']}"
+                           if selected_record.get("close_note") else "")
                     )
-                    related_srs = db.query(
-                        "SELECT * FROM service_requests WHERE wr_no=? ORDER BY doc_no",
-                        (sel["doc_no"],)
+                    raised = db.query(
+                        "SELECT doc_no FROM work_requests WHERE src_jc=? ORDER BY doc_no",
+                        (selected_record["doc_no"],)
                     )
+                    if not raised and not read_only:
+                        if st.button(
+                            "➕ Raise Work Request from this Job Card",
+                            type="primary", key=f"fromjc_{selected_record['doc_no']}",
+                        ):
+                            dlg_wr(from_jc=selected_record)
 
-                    # Collect service requests linked directly to the Work Request
-                    # and those issued against its Work Orders, without repeating numbers.
-                    service_request_numbers = {row["doc_no"] for row in related_srs}
-                    for related_job in related_jobs:
-                        job_srs = db.query(
-                            "SELECT doc_no FROM service_requests WHERE job_no=? ORDER BY doc_no",
-                            (related_job["doc_no"],)
-                        )
-                        service_request_numbers.update(row["doc_no"] for row in job_srs)
-
-                    # Inspection requests can be linked to the Work Request or to
-                    # one of its Work Orders (including an inspection that initiated it).
-                    inspection_numbers = {
-                        row["doc_no"] for row in db.tir_children(sel["doc_no"])
-                    }
-                    for related_job in related_jobs:
-                        inspection_numbers.update(
-                            row["doc_no"] for row in db.tir_for_job(related_job)
-                        )
-
-                    if related_jobs:
-                        st.markdown("**Work Orders**")
-                        st.write(" · ".join(row["doc_no"] for row in related_jobs))
-                    if service_request_numbers:
-                        st.markdown("**Service Requests**")
-                        st.write(" · ".join(sorted(service_request_numbers)))
-                    if inspection_numbers:
-                        st.markdown("**Inspection Requests**")
-                        st.write(" · ".join(sorted(inspection_numbers)))
-    
-                elif sel["kind"] == "JC":
-                    jc = db.get_job(sel["doc_no"])
-                    with st.expander("Job Card — Full Details", expanded=True):
-                        _render_my_request_record("Job Card Details", jc)
-                    if jc and jc.get("wr_no"):
-                        wr_rows = db.query(
-                            "SELECT * FROM work_requests WHERE doc_no=?", (jc["wr_no"],)
-                        )
-                        if wr_rows:
-                            with st.expander(f"Related Work Request — {jc['wr_no']}"):
-                                _render_my_request_record("Work Request Details", wr_rows[0])
-                    if jc:
-                        related_srs = db.query(
-                            "SELECT * FROM service_requests WHERE job_no=? ORDER BY doc_no",
-                            (jc["doc_no"],)
-                        )
-                        for related_sr in related_srs:
-                            with st.expander(f"Related Service Request — {related_sr['doc_no']}"):
-                                _render_my_request_record("Service Request Details", related_sr)
-    
-                        if jc.get("close_reason"):
-                            st.warning(f"Closed: {db.JC_CLOSE_REASONS.get(jc['close_reason'], '')}"
-                                       + (f" — {jc['close_note']}" if jc.get("close_note") else ""))
-                            raised = db.query(
-                                "SELECT * FROM work_requests WHERE src_jc=? ORDER BY doc_no",
-                                (jc["doc_no"],)
-                            )
-                            if raised:
-                                st.markdown("**Work Requests Raised from this Job Card**")
-                                for raised_wr in raised:
-                                    with st.expander(f"Work Request — {raised_wr['doc_no']}"):
-                                        _render_my_request_record("Work Request Details", raised_wr)
-                            elif not read_only and st.button("➕ Raise Work Request from this Job Card", type="primary",
-                                                             key=f"fromjc_{jc['doc_no']}"):
-                                dlg_wr(from_jc=jc)
-    
+                # Requester acceptance remains available in the Status tab.
                 if sel.get("awaiting_sr"):
                     for sr_no in sel["awaiting_sr"]:
                         if read_only:
-                            st.info(f"Service {sr_no} completed — awaiting requester acceptance.")
+                            st.info(
+                                f"Service {sr_no} completed — awaiting requester acceptance."
+                            )
                         else:
-                            st.success(f"Service completed {sr_no} — Do you accept the completed service?")
-                            sr_note = st.text_input("Reason (required when returning the service)",
-                                                    key=f"sr_acc_{sr_no}")
+                            st.success(
+                                f"Service completed {sr_no} — Do you accept the completed service?"
+                            )
+                            sr_note = st.text_input(
+                                "Reason (required when returning the service)",
+                                key=f"sr_acc_{sr_no}",
+                            )
                             sr_cols = st.columns(2)
-                            if sr_cols[0].button("Accept Service", type="primary", key=f"sr_ok_{sr_no}"):
+                            if sr_cols[0].button(
+                                "Accept Service", type="primary", key=f"sr_ok_{sr_no}"
+                            ):
                                 try:
                                     db.accept_sr(sr_no, ROLE, True)
                                     rerun_current_page()
-                                except ValueError as e:
-                                    st.error(str(e))
-                            if sr_cols[1].button("Return Service", key=f"sr_back_{sr_no}"):
+                                except ValueError as exc:
+                                    st.error(str(exc))
+                            if sr_cols[1].button(
+                                "Return Service", key=f"sr_back_{sr_no}"
+                            ):
                                 try:
                                     db.accept_sr(sr_no, ROLE, False, sr_note)
                                     rerun_current_page()
-                                except ValueError as e:
-                                    st.error(str(e))
-                        show_timeline_section(sr_no)
-    
-                for jn in sel.get("awaiting", []):
+                                except ValueError as exc:
+                                    st.error(str(exc))
+
+                for job_no in sel.get("awaiting", []):
                     if read_only:
-                        st.info(f"Work {jn} completed — awaiting requester acceptance.")
+                        st.info(
+                            f"Work {job_no} completed — awaiting requester acceptance."
+                        )
                     else:
-                        st.success(f"Work completed {jn} — Do you accept the completed work?")
-                        note = st.text_input("Note (required when returning to Maintenance)", key=f"acc_{jn}")
-                        b1, b2 = st.columns(2)
-                        if b1.button("✅ Confirm Acceptance", type="primary", key=f"ok_{jn}"):
-                            db.accept_job(jn, ROLE, True, note or None)
+                        st.success(
+                            f"Work completed {job_no} — Do you accept the completed work?"
+                        )
+                        note = st.text_input(
+                            "Note (required when returning to Maintenance)",
+                            key=f"acc_{job_no}",
+                        )
+                        accept_col, return_col = st.columns(2)
+                        if accept_col.button(
+                            "✅ Confirm Acceptance", type="primary",
+                            key=f"ok_{job_no}",
+                        ):
+                            db.accept_job(job_no, ROLE, True, note or None)
                             rerun_current_page()
-                        if b2.button("↩️ Return to Maintenance", key=f"back_{jn}"):
+                        if return_col.button(
+                            "↩️ Return to Maintenance", key=f"back_{job_no}"
+                        ):
                             try:
-                                db.accept_job(jn, ROLE, False, note)
+                                db.accept_job(job_no, ROLE, False, note)
                                 rerun_current_page()
-                            except ValueError as e:
-                                st.error(str(e))
-    
-                if sel["kind"] == "WR":
+                            except ValueError as exc:
+                                st.error(str(exc))
+
+            with documents_tab:
+                if work_request_numbers:
+                    st.markdown("**Work Requests**")
+                    st.write(" · ".join(work_request_numbers))
+                if work_order_numbers:
+                    st.markdown("**Work Orders**")
+                    st.write(" · ".join(work_order_numbers))
+                if service_request_numbers:
+                    st.markdown("**Service Requests**")
+                    st.write(" · ".join(service_request_numbers))
+                if inspection_numbers:
+                    st.markdown("**Inspection Requests**")
+                    st.write(" · ".join(inspection_numbers))
+                if not any((
+                    work_request_numbers, work_order_numbers,
+                    service_request_numbers, inspection_numbers,
+                )):
+                    st.caption("No related documents have been issued.")
+                if selected_is_wr:
                     _sent_reports(sel["doc_no"])
-                show_timeline_section(sel["doc_no"])
-    
-    
-    
+
+            with timeline_tab:
+                show_timeline(sel["doc_no"])
+
+
 # ----------------------------------------------------------------------------
 # التخطيط: الرئيسية + مراجعة الطلبات
 # ----------------------------------------------------------------------------
