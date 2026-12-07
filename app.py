@@ -286,6 +286,7 @@ if not _dept_user:
     st.stop()
 
 ROLE = _dept_user["dept"]
+db.set_event_actor_identity(_dept_user.get("display_name"), ROLE)
 st.session_state["_role"] = ROLE
 _department_title = "Maintenance Planning" if ROLE == "PLN" else db.dept_en(ROLE)
 _signout_clicked = render_lerco_brand(
