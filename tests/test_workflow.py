@@ -352,10 +352,21 @@ def test_work_group_reassignment_logs_unlink_and_link_once(today):
     db.link_to_group(wr, new_group, actor="PLN")
     db.link_to_group(wr, new_group, actor="PLN")  # Repeating the same link is a no-op.
 
-    old_events = [e for e in db.timeline(old_group) if e["event"] == "WG_UNLINKED"]
-    new_events = [e for e in db.timeline(new_group) if e["event"] == "WG_LINKED"]
+    old_events = [
+        e for e in db.timeline(old_group)
+        if e["event"] == "WG_UNLINKED" and e["doc_no"] == old_group
+    ]
+    new_events = [
+        e for e in db.timeline(new_group)
+        if e["event"] == "WG_LINKED" and e["doc_no"] == new_group
+    ]
+    historical_links = [
+        e for e in db.timeline(new_group)
+        if e["event"] == "WG_LINKED" and e["doc_no"] == old_group
+    ]
     assert len(old_events) == 1
     assert len(new_events) == 1
+    assert len(historical_links) == 1  # The earlier group link remains in the connected history.
     assert old_events[0]["new_value"] == new_group
     assert wr in db.related_docs(old_group)
     assert wr in db.related_docs(new_group)
