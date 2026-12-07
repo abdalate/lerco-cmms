@@ -967,13 +967,20 @@ def set_job_category(doc_no, category, actor=None):
     if category not in CATEGORY:
         raise ValueError("Invalid maintenance category")
     with tx() as conn:
-        job = conn.execute("SELECT accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
+        job = conn.execute(
+            "SELECT category, cat_set, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?",
+            (doc_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("Work Order is finally closed; its classification cannot be changed")
+        old_category = job["category"] if job["cat_set"] else "Unclassified"
+        if job["cat_set"] and job["category"] == category:
+            return
         conn.execute("UPDATE jobs SET category=?, cat_set=1 WHERE doc_no=?", (category, doc_no))
-        log_event(conn, doc_no, "JOB_CLASSIFIED", actor or "PLN", CATEGORY[category])
+        log_event(conn, doc_no, "JOB_CLASSIFIED", actor or "PLN", CATEGORY[category],
+                  field="Maintenance category", old_value=old_category,
+                  new_value=CATEGORY[category])
 
 
 def unclassified_jobs():
@@ -1055,6 +1062,8 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
             " updated_at=datetime('now') WHERE doc_no=?",
             (new_status, start, end, completed_at, prog, remarks, reopen, reopen, doc_no))
         who = actor or job["exec_dept"]
+        old_remarks = job["remarks"] or ""
+        remarks_changed = remarks is not None and reason != old_remarks
         if new_status != old:
             log_event(conn, doc_no, "JOB_STATUS", who, reason or f"{old} → {new_status}",
                       field="Status", old_value=old, new_value=new_status)
@@ -1062,14 +1071,27 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
             log_event(conn, doc_no, "JOB_PROGRESS", who, f"{prog}%",
                       field="Progress %", old_value=job["progress"] or 0, new_value=prog)
         if new_status == "C" and old != "C":
-            log_event(conn, doc_no, "JOB_COMPLETED", who, reason or None)
+            log_event(conn, doc_no, "JOB_COMPLETED", who, reason or None,
+                      field="Status", old_value=old, new_value=new_status)
         elif new_status == "P" and (old != "P" or reason):
-            log_event(conn, doc_no, "JOB_PENDING", who, reason)
+            log_event(conn, doc_no, "JOB_PENDING", who, reason,
+                      field="Status" if old != new_status else "Pending reason",
+                      old_value=old if old != new_status else old_remarks,
+                      new_value=new_status if old != new_status else reason)
         elif new_status == "O" and old != "O":
             if old == "P":
-                log_event(conn, doc_no, "JOB_STARTED", who, f"{prog}%")
+                log_event(conn, doc_no, "JOB_STARTED", who, f"{prog}%",
+                          field="Status", old_value=old, new_value=new_status)
             else:
-                log_event(conn, doc_no, "JOB_REOPENED", who, reason or None)
+                log_event(conn, doc_no, "JOB_REOPENED", who, reason or None,
+                          field="Status", old_value=old, new_value=new_status)
+        # A reason entered as part of a status transition belongs to that transition.
+        # Otherwise, record an independent remarks edit (including clearing the field).
+        reason_recorded_with_transition = (new_status != old) or (new_status == "P" and bool(reason))
+        if remarks_changed and not reason_recorded_with_transition:
+            log_event(conn, doc_no, "JOB_REMARKS_UPDATED", who,
+                      reason or "Remarks cleared", field="Remarks",
+                      old_value=old_remarks, new_value=reason)
 
 
 def accept_job(doc_no, actor=None, accept=True, note=None):
@@ -1615,16 +1637,32 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
             raise ValueError("A pending Service Request cannot have a completion percentage above zero")
         conn.execute("UPDATE service_requests SET status=?, progress=?, remarks=COALESCE(?,remarks)"
                      " WHERE doc_no=?", (status, new_progress, remarks, doc_no))
-        if status != sr["status"]:
-            log_event(conn, doc_no, "SR_STATUS", actor or "PLN", STATUS[status],
-                      field="Status", old_value=sr["status"], new_value=status)
+        who = actor or "PLN"
+        old_status = sr["status"]
+        old_remarks = sr["remarks"] or ""
+        remarks_changed = remarks is not None and reason != old_remarks
+        status_changed = status != old_status
+        if status_changed:
+            log_event(conn, doc_no, "SR_STATUS", who, STATUS[status],
+                      field="Status", old_value=old_status, new_value=status)
+            if status == "C":
+                log_event(conn, doc_no, "SR_COMPLETED", who,
+                          reason or "Service completed — awaiting requester acceptance",
+                          field="Status", old_value=old_status, new_value=status)
+            elif status == "P":
+                log_event(conn, doc_no, "SR_PENDING", who, reason,
+                          field="Status", old_value=old_status, new_value=status)
+        elif status == "P" and reason:
+            log_event(conn, doc_no, "SR_PENDING", who, reason,
+                      field="Pending reason", old_value=old_remarks, new_value=reason)
         if new_progress != int(sr["progress"] or 0):
-            log_event(conn, doc_no, "SR_PROGRESS", actor or "PLN", f"{new_progress}%",
+            log_event(conn, doc_no, "SR_PROGRESS", who, f"{new_progress}%",
                       field="Progress %", old_value=sr["progress"] or 0, new_value=new_progress)
-        if remarks is not None and (remarks or "").strip() != (sr["remarks"] or ""):
-            log_event(conn, doc_no, "SR_REMARKS_UPDATED", actor or "PLN",
-                      (remarks or "").strip() or "Remarks cleared",
-                      field="Remarks", old_value=sr["remarks"] or "", new_value=(remarks or "").strip())
+        reason_recorded_with_transition = (status_changed and bool(reason)) or (status == "P" and bool(reason))
+        if remarks_changed and not reason_recorded_with_transition:
+            log_event(conn, doc_no, "SR_REMARKS_UPDATED", who,
+                      reason or "Remarks cleared",
+                      field="Remarks", old_value=old_remarks, new_value=reason)
 
 
 
@@ -1672,18 +1710,31 @@ def set_sr_daily_hours(sr_no, work_date, workers=0, hours=0, note=None, actor=No
         previous = conn.execute(
             "SELECT workers,hours,note FROM sr_labor_log WHERE sr_no=? AND work_date=?",
             (sr_no, day)).fetchone()
+        new_values = (int(workers), float(hours or 0), (note or "").strip() or None)
+        old_values = ((int(previous["workers"] or 0), float(previous["hours"] or 0),
+                       previous["note"])
+                      if previous else None)
+        has_new_entry = new_values[0] > 0 or new_values[1] > 0
+        if old_values == (new_values if has_new_entry else None):
+            return
+        if not previous and not has_new_entry:
+            return
         conn.execute("DELETE FROM sr_labor_log WHERE sr_no=? AND work_date=?", (sr_no, day))
-        if workers > 0 or hours > 0:
+        if has_new_entry:
             conn.execute("INSERT INTO sr_labor_log(sr_no,work_date,workers,hours,note)"
-                         " VALUES(?,?,?,?,?)", (sr_no, day, int(workers), hours, note))
-        old_summary = (f"workers={previous['workers']}, hours={previous['hours']}h"
-                       if previous else "No previous entry")
-        new_summary = (f"workers={int(workers)}, hours={hours}h" if workers > 0 or hours > 0
-                       else "Entry removed")
-        if old_summary != new_summary:
-            log_event(conn, sr_no, "SR_LABOR_UPDATED", actor,
-                      f"Date {day}; {old_summary} → {new_summary}",
-                      field="Daily service labor", old_value=old_summary, new_value=new_summary)
+                         " VALUES(?,?,?,?,?)", (sr_no, day, *new_values))
+        def _summary(values):
+            if values is None:
+                return "No previous entry"
+            return (f"workers={values[0]}, hours={values[1]:g}h"
+                    + (f"; note: {values[2]}" if values[2] else ""))
+        old_summary = _summary(old_values)
+        new_summary = _summary(new_values) if has_new_entry else "Entry removed"
+        event = ("SR_LABOR_RECORDED" if old_values is None else
+                 "SR_LABOR_UPDATED" if has_new_entry else "SR_LABOR_REMOVED")
+        log_event(conn, sr_no, event, actor,
+                  f"Date {day}; {old_summary} → {new_summary}",
+                  field="Daily service labor", old_value=old_summary, new_value=new_summary)
 
 
 def add_sr_material(sr_no, stock_no, description, unit, qty, returned=0, actor=None):
@@ -2298,6 +2349,8 @@ def timeline(doc_no):
     # Older versions wrote the same cross-document action on both sides of a link.
     # Keep the event on the document that owns the action; never delete stored history.
     mirrored = {
+        "WR_CONVERTED": lambda row: row["doc_no"].startswith("WR-"),
+        "WR_TO_SR": lambda row: row["doc_no"].startswith("WR-"),
         "TIR_ISSUED": lambda row: row["doc_no"].startswith("WR-"),
         "TIR_SUBMITTED": lambda row: row["doc_no"].startswith("WR-"),
         "TIR_STUDIED": lambda row: row["doc_no"].startswith("WR-"),
@@ -2305,8 +2358,22 @@ def timeline(doc_no):
         "WR_FROM_TIR": lambda row: row["doc_no"].startswith(("TIR-", "INSP-")),
         "WR_FROM_JC": lambda row: row["doc_no"].startswith("JC-"),
     }
-    return [row for row in rows
-            if not (row["event"] in mirrored and mirrored[row["event"]](row))]
+    mirrored_status = {
+        "JOB_STATUS": {"JOB_STARTED", "JOB_PENDING", "JOB_COMPLETED", "JOB_REOPENED"},
+        "SR_STATUS": {"SR_PENDING", "SR_COMPLETED"},
+    }
+    keys = {(row["doc_no"], row["ts"], row["event"]) for row in rows}
+    visible = []
+    for row in rows:
+        if row["event"] in mirrored and mirrored[row["event"]](row):
+            continue
+        paired_events = mirrored_status.get(row["event"], set())
+        if paired_events and any(
+            (row["doc_no"], row["ts"], event) in keys for event in paired_events
+        ):
+            continue
+        visible.append(row)
+    return visible
 
 
 def _parse(ts):
@@ -2717,13 +2784,25 @@ def submit_tir(doc_no, findings, recommendations=None, wps_spec=None,
              _clean(wps_spec) or None, _clean(coating_system) or None,
              _stamp(), json.dumps(form_data, ensure_ascii=False, default=str)
              if form_data else None, doc_no))
-        snippet = findings[:80] + ("…" if len(findings) > 80 else "")
-        log_event(conn, doc_no, "TIR_SUBMITTED", actor or "INSP", snippet)
+        def _excerpt(value, limit=110):
+            value = " ".join((value or "").split())
+            return value[:limit] + ("…" if len(value) > limit else "") if value else ""
+        summary = ["Findings: " + (_excerpt(findings) or "—")]
+        if recommendations:
+            summary.append("Recommendations: " + _excerpt(recommendations))
+        if wps_spec:
+            summary.append("WPS / Specification: " + _excerpt(wps_spec))
+        if coating_system:
+            summary.append("Coating system: " + _excerpt(coating_system))
+        if form_data and form_data.get("verdict"):
+            summary.append("Verdict: " + str(form_data["verdict"]))
+        log_event(conn, doc_no, "TIR_SUBMITTED", actor or "INSP", " | ".join(summary),
+                  field="Report status", old_value=t["status"], new_value="C")
         # نتيجة التفتيش تحدّث حالة المعدة وقراءة الاهتزاز (تُستخدم في اختيار معدات الخطة)
         eq_vals = {}
         if condition:
             eq_vals["condition"] = condition
-        if vibration:
+        if vibration is not None:
             eq_vals["vibration"] = vibration
         if eq_vals:
             if t["tag_no"]:
@@ -2736,7 +2815,8 @@ def submit_tir(doc_no, findings, recommendations=None, wps_spec=None,
         else:
             tir_equipment = None
     if tir_equipment:
-        update_equipment_data(tir_equipment, **eq_vals)
+        update_equipment_data(tir_equipment, event_doc_no=doc_no,
+                              actor=actor or "INSP", **eq_vals)
 
 
 def save_tir_form(doc_no, form_data, actor=None):
@@ -2748,17 +2828,31 @@ def save_tir_form(doc_no, form_data, actor=None):
             raise ValueError("Report does not exist")
         if t["status"] == "C":
             raise ValueError("Inspection report has already been submitted; it cannot be modified")
-        new_form = json.dumps(form_data or {}, ensure_ascii=False, default=str)
+        new_data = form_data or {}
+        new_form = json.dumps(new_data, ensure_ascii=False, default=str)
         if new_form == (t["form_json"] or "") and t["status"] == "O":
             return
+        try:
+            old_data = json.loads(t["form_json"] or "{}")
+        except (TypeError, ValueError):
+            old_data = {}
+        if not isinstance(old_data, dict):
+            old_data = {}
+        changed_fields = sorted(
+            key for key in set(old_data) | set(new_data)
+            if old_data.get(key) != new_data.get(key)
+        )
+        field_list = ", ".join(changed_fields) if changed_fields else "No field changes"
         conn.execute("UPDATE inspection_reports SET form_json=?, status='O' WHERE doc_no=?",
                      (new_form, doc_no))
         old_status = t["status"]
-        log_event(conn, doc_no, "TIR_FORM_SAVED", actor or "INSP",
-                  "Inspection form draft saved" if not t["form_json"] else "Inspection form draft updated",
-                  field="Status" if old_status != "O" else "Inspection form",
-                  old_value=old_status if old_status != "O" else "Previous draft",
-                  new_value="O" if old_status != "O" else "Updated draft")
+        status_changed = old_status != "O"
+        note = ("Inspection form draft saved" if not t["form_json"]
+                else "Inspection form draft updated") + f"; changed fields: {field_list}"
+        log_event(conn, doc_no, "TIR_FORM_SAVED", actor or "INSP", note,
+                  field="Status" if status_changed else "Inspection form fields",
+                  old_value=old_status if status_changed else "Previous saved fields",
+                  new_value="O" if status_changed else field_list)
 
 
 def set_tir_status(doc_no, status, actor=None):
@@ -2892,7 +2986,8 @@ def tir_study(doc_no, reqs, actor=None):
             raise ValueError("Request does not exist")
         if t["status"] == "C":
             raise ValueError("Inspection report is closed; requirements cannot be changed")
-        old = {r["id"]: r for r in _parse_reqs(dict(t))}
+        old_rows = _parse_reqs(dict(t))
+        old = {r["id"]: r for r in old_rows}
         n = max([int(i[1:]) for i in old if i[1:].isdigit()] + [0])
         new, keep = [], set()
         for r in reqs or []:
@@ -2909,14 +3004,49 @@ def tir_study(doc_no, reqs, actor=None):
                 new.append(dict(o, kind=kind, detail=detail))
             else:
                 n += 1
-                new.append({"id": f"R{n}", "kind": kind, "detail": detail, "doc_no": None})
+                rid = f"R{n}"
+                new.append({"id": rid, "kind": kind, "detail": detail, "doc_no": None})
         for rid, o in old.items():
             if rid not in keep and o.get("doc_no"):
                 raise ValueError(f"Requirement {rid} already has document {o['doc_no']}; it cannot be removed")
+
+        new_by_id = {r["id"]: r for r in new}
+        added = [rid for rid in new_by_id if rid not in old]
+        removed = [rid for rid in old if rid not in new_by_id]
+        changed = [rid for rid in new_by_id if rid in old and
+                   (old[rid].get("kind") != new_by_id[rid].get("kind") or
+                    (old[rid].get("detail") or "") != (new_by_id[rid].get("detail") or ""))]
+        if not (added or removed or changed) and t["studied_at"]:
+            return
+
         conn.execute("UPDATE inspection_reports SET reqs_json=?, studied_at=COALESCE(studied_at,?)"
                      " WHERE doc_no=?", (json.dumps(new, ensure_ascii=False), _stamp(), doc_no))
-        note = f"{len(new)} requirement(s)" if new else "No preparations required"
-        log_event(conn, doc_no, "TIR_STUDIED", actor or "INSP", note)
+
+        def _req_summary(items):
+            if not items:
+                return "No preparations"
+            parts = []
+            for item in items:
+                label = REQ_KINDS.get(item.get("kind"), item.get("kind") or "Requirement")
+                detail = f" — {item['detail']}" if item.get("detail") else ""
+                linked = f" [{item['doc_no']}]" if item.get("doc_no") else ""
+                parts.append(f"{item['id']}: {label}{detail}{linked}")
+            return "; ".join(parts)
+
+        changes = []
+        if added:
+            changes.append("Added " + ", ".join(added))
+        if changed:
+            changes.append("Updated " + ", ".join(changed))
+        if removed:
+            changes.append("Removed " + ", ".join(removed))
+        if not changes:
+            note = "Study completed — no preparations required" if not new else "Study completed"
+        else:
+            note = "Inspection requirements changed: " + "; ".join(changes)
+        log_event(conn, doc_no, "TIR_STUDIED", actor or "INSP", note,
+                  field="Inspection requirements",
+                  old_value=_req_summary(old_rows), new_value=_req_summary(new))
 
 
 def tir_open_reqs(wr_no):
@@ -3019,7 +3149,7 @@ _EQ_FIELDS = {"eq_class", "maint_dept", "run_hours", "overhaul_interval",
               "cost_center", "name", "location"}
 
 
-def update_equipment_data(equipment_id, **fields):
+def update_equipment_data(equipment_id, event_doc_no=None, actor=None, **fields):
     """تحديث تصنيف المعدة وقراءاتها (ساعات التشغيل، الاهتزاز، الحالة...)."""
     bad = set(fields) - _EQ_FIELDS
     if bad:
@@ -3050,9 +3180,19 @@ def update_equipment_data(equipment_id, **fields):
         vals["readings_date"] = _today().isoformat()
     sets = ",".join(f"{k}=?" for k in vals)
     with tx() as conn:
-        if not conn.execute("SELECT 1 FROM equipment WHERE id=?", (equipment_id,)).fetchone():
+        previous = conn.execute(
+            f"SELECT {','.join(vals)} FROM equipment WHERE id=?", (equipment_id,)).fetchone()
+        if not previous:
             raise ValueError("Equipment does not exist")
+        changed = [(key, previous[key], vals[key]) for key in fields
+                   if previous[key] != vals[key]]
         conn.execute(f"UPDATE equipment SET {sets} WHERE id=?", [*vals.values(), equipment_id])
+        if event_doc_no:
+            labels = {"condition": "Equipment condition", "vibration": "Vibration (mm/s)"}
+            for key, old_value, new_value in changed:
+                log_event(conn, event_doc_no, "TIR_EQUIPMENT_UPDATED", actor or "INSP",
+                          f"{labels.get(key, key)} updated from inspection report",
+                          field=labels.get(key, key), old_value=old_value, new_value=new_value)
 
 
 def pm_score(e):
