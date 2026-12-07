@@ -22,6 +22,19 @@ def test_wo_requires_work_request(today):
         db.create_job("WO", today, "M", "no request", actor="PLN")
 
 
+def test_follow_up_work_request_parent_job_is_visible_both_ways(today):
+    original_wr = db.create_wr(today, "REF", "M", "Original repair",
+                               tag_no="PARENT-WR-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Original repair", wr_no=original_wr,
+                       actor="PLN", requesting_dept="REF", tag_no="PARENT-WR-01")
+    follow_up_wr = db.create_wr(today, "REF", "M", "Additional work discovered",
+                                parent_job=wo, actor="REF")
+
+    assert wo in db.related_docs(follow_up_wr)
+    assert follow_up_wr in db.related_docs(wo)
+    assert original_wr in db.related_docs(follow_up_wr)
+
+
 def test_wr_to_wo_to_acceptance(today):
     wr = db.create_wr(today, "REF", "M", "Repair pump", tag_no="P-101", actor="REF")
     wo = db.create_job("WO", today, "M", "Repair pump", wr_no=wr, actor="PLN", requesting_dept="REF",
