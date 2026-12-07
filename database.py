@@ -2342,6 +2342,11 @@ def related_docs(doc_no):
                 linked += [row[0][k] for k in
                            ("parent_job", "linked_wo", "linked_sr", "group_no", "src_tir", "src_jc")
                            if row[0][k]]
+            # Preserve source-document links if a follow-up WR is later reassigned.
+            linked += [r["note"] for r in query(
+                "SELECT note FROM events WHERE doc_no=? "
+                "AND event IN ('WR_FROM_TIR','WR_FROM_JC')",
+                (current,)) if (r.get("note") or "").startswith(("TIR-", "INSP-", "JC-"))]
             linked += [r["doc_no"] for r in query(
                 "SELECT doc_no FROM events WHERE doc_no LIKE 'WG-%' "
                 "AND event IN ('WG_LINKED','WG_UNLINKED') AND note=?",
@@ -2357,6 +2362,10 @@ def related_docs(doc_no):
             linked += [r["doc_no"] for r in query(
                 "SELECT doc_no FROM work_requests WHERE parent_job=? OR src_jc=?",
                 (current, current))]
+            # Event links retain the earlier JC relationship after src_jc changes.
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM events WHERE event='WR_FROM_JC' AND note=?",
+                (current,))]
         elif current.startswith("SR-"):
             row = query("SELECT wr_no, job_no FROM service_requests WHERE doc_no=?", (current,))
             if row:
@@ -2367,6 +2376,10 @@ def related_docs(doc_no):
                 linked += [row[0][k] for k in ("wr_no", "job_no") if row[0][k]]
             linked += [r["doc_no"] for r in query(
                 "SELECT doc_no FROM work_requests WHERE src_tir=?", (current,))]
+            # Event links retain the earlier TIR relationship after src_tir changes.
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM events WHERE event='WR_FROM_TIR' AND note=?",
+                (current,))]
 
         pending.extend(x for x in linked if x and x not in seen)
 
@@ -3180,6 +3193,11 @@ def link_wr_to_tir(wr_no, tir_no, actor=None):
                          (tir_no,)).fetchone()
         if not t or not t["sent_at"] or not t["sent_with_recs"]:
             raise ValueError("The inspection report was not sent with recommendations")
+        w = conn.execute("SELECT src_tir FROM work_requests WHERE doc_no=?", (wr_no,)).fetchone()
+        if not w:
+            raise ValueError("Work Request does not exist")
+        if w["src_tir"] == tir_no:
+            return
         conn.execute("UPDATE work_requests SET src_tir=? WHERE doc_no=?", (tir_no, wr_no))
         log_event(conn, wr_no, "WR_FROM_TIR", actor, tir_no)
 
@@ -3976,5 +3994,10 @@ def link_wr_to_jc(wr_no, jc_no, actor=None):
         j = conn.execute("SELECT doc_type, close_reason FROM jobs WHERE doc_no=?", (jc_no,)).fetchone()
         if not j or j["doc_type"] != "JC" or not j["close_reason"]:
             raise ValueError("The Job Card was not closed before completion")
+        w = conn.execute("SELECT src_jc FROM work_requests WHERE doc_no=?", (wr_no,)).fetchone()
+        if not w:
+            raise ValueError("Work Request does not exist")
+        if w["src_jc"] == jc_no:
+            return
         conn.execute("UPDATE work_requests SET src_jc=? WHERE doc_no=?", (jc_no, wr_no))
         log_event(conn, wr_no, "WR_FROM_JC", actor, jc_no)
