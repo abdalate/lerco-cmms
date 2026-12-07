@@ -276,3 +276,65 @@ def test_service_request_completion_checks_hours_on_completion_date_only(today):
     with pytest.raises(ValueError, match="completion date"):
         db.set_sr_status(sr, "C", actor="PLN")
     db.set_sr_status(sr, "C", remarks="No service hours were recorded today", actor="PLN")
+
+
+
+def test_work_order_remarks_and_status_transitions_are_logged_without_duplicates(today):
+    wr = db.create_wr(today, "REF", "M", "Timeline transitions", tag_no="TL-WO-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Timeline transitions", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="TL-WO-01")
+    db.set_stock_checked(wo, True, "M")
+    db.set_job_status(wo, "O", 25, remarks="Permit released", actor="M")
+    events = db.timeline(wo)
+    started = [e for e in events if e["event"] == "JOB_STARTED"]
+    assert started and "Permit released" in started[-1]["note"]
+    assert not [e for e in events if e["event"] == "JOB_STATUS"]
+
+    db.set_job_status(wo, "O", 25, remarks="Updated field note", actor="M")
+    db.set_job_status(wo, "O", 25, remarks="", actor="M")
+    remark_events = [e for e in db.timeline(wo) if e["event"] == "JOB_REMARKS_UPDATED"]
+    assert len(remark_events) == 2
+    assert remark_events[-1]["old_value"] == "Updated field note"
+    assert remark_events[-1]["new_value"] == ""
+
+
+def test_service_labor_records_update_and_removal_are_distinct_events(today):
+    wr = db.create_wr(today, "REF", "M", "Service labor timeline", tag_no="TL-SR-01", actor="REF")
+    sr = db.create_sr(today, "PAINT", "Painting", "REF", wr_no=wr,
+                      actor="PLN", executor="Timeline Vendor", tag_no="TL-SR-01")
+    db.set_sr_daily_hours(sr, today, workers=2, hours=4, note="Initial entry", actor="PLN")
+    db.set_sr_daily_hours(sr, today, workers=3, hours=6, note="Corrected entry", actor="PLN")
+    db.set_sr_daily_hours(sr, today, workers=0, hours=0, actor="PLN")
+    events = [e for e in db.timeline(sr) if e["event"].startswith("SR_LABOR_")]
+    assert [e["event"] for e in events] == [
+        "SR_LABOR_RECORDED", "SR_LABOR_UPDATED", "SR_LABOR_REMOVED"
+    ]
+    assert "Corrected entry" in events[1]["new_value"]
+
+
+def test_work_group_timeline_keeps_historical_members_after_unlink(today):
+    wr = db.create_wr(today, "REF", "M", "Grouped repair", tag_no="TL-WG-01", actor="REF")
+    group = db.create_group(today, "Grouped repair", requesting_dept="REF",
+                            tag_no="TL-WG-01", actor="PLN", wr_nos=[wr])
+    wo = db.create_job("WO", today, "M", "Grouped repair", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="TL-WG-01")
+    assert db.get_job(wo)["group_no"] == group
+
+    db.link_to_group(wr, None, actor="PLN")
+    related = db.related_docs(group)
+    assert wr in related and wo in related
+    events = db.timeline(group)
+    assert any(e["event"] == "WR_CREATED" and e["doc_no"] == wr for e in events)
+    assert any(e["event"] == "WO_ISSUED" and e["doc_no"] == wo for e in events)
+
+
+def test_job_card_source_relationship_is_visible_from_both_sides(today):
+    jc = db.create_job("JC", today, "M", "Follow-up repair", requesting_dept="REF",
+                       actor="REF", tag_no="TL-JC-01")
+    db.close_job_planning(jc, "OTHER", "Requires planning", "M")
+    wr = db.create_wr(today, "REF", "M", "Follow-up repair", tag_no="TL-JC-01", actor="REF")
+    db.link_wr_to_jc(wr, jc, "REF")
+    assert jc in db.related_docs(wr)
+    assert wr in db.related_docs(jc)
+    assert any(e["event"] == "WR_FROM_JC" and e["doc_no"] == wr
+               for e in db.timeline(jc))
