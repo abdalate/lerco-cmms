@@ -974,7 +974,7 @@ def set_job_category(doc_no, category, actor=None):
             raise ValueError("Document does not exist")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("Work Order is finally closed; its classification cannot be changed")
-        old_category = job["category"] if job["cat_set"] else "Unclassified"
+        old_category = CATEGORY.get(job["category"], job["category"]) if job["cat_set"] else "Unclassified"
         if job["cat_set"] and job["category"] == category:
             return
         conn.execute("UPDATE jobs SET category=?, cat_set=1 WHERE doc_no=?", (category, doc_no))
@@ -1080,7 +1080,10 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
                       new_value=new_status if old != new_status else reason)
         elif new_status == "O" and old != "O":
             if old == "P":
-                log_event(conn, doc_no, "JOB_STARTED", who, f"{prog}%",
+                start_note = f"{prog}%"
+                if reason:
+                    start_note = f"{reason} — {start_note}"
+                log_event(conn, doc_no, "JOB_STARTED", who, start_note,
                           field="Status", old_value=old, new_value=new_status)
             else:
                 log_event(conn, doc_no, "JOB_REOPENED", who, reason or None,
@@ -1658,7 +1661,10 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
         if new_progress != int(sr["progress"] or 0):
             log_event(conn, doc_no, "SR_PROGRESS", who, f"{new_progress}%",
                       field="Progress %", old_value=sr["progress"] or 0, new_value=new_progress)
-        reason_recorded_with_transition = (status_changed and bool(reason)) or (status == "P" and bool(reason))
+        reason_recorded_with_transition = (
+            (status_changed and status in ("P", "C") and bool(reason))
+            or (status == "P" and bool(reason))
+        )
         if remarks_changed and not reason_recorded_with_transition:
             log_event(conn, doc_no, "SR_REMARKS_UPDATED", who,
                       reason or "Remarks cleared",
@@ -2298,6 +2304,9 @@ def related_docs(doc_no):
                 "SELECT doc_no FROM work_requests WHERE group_no=? UNION "
                 "SELECT doc_no FROM jobs WHERE group_no=?",
                 (current, current))]
+            linked += [r["note"] for r in query(
+                "SELECT note FROM events WHERE doc_no=? AND event IN ('WG_LINKED','WG_UNLINKED')",
+                (current,)) if (r.get("note") or "").startswith("WR-")]
         elif current.startswith("WR-"):
             linked += [r["doc_no"] for r in query(
                 "SELECT doc_no FROM jobs WHERE wr_no=? UNION "
@@ -2311,6 +2320,10 @@ def related_docs(doc_no):
                 linked += [row[0][k] for k in
                            ("parent_job", "linked_wo", "linked_sr", "group_no", "src_tir", "src_jc")
                            if row[0][k]]
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM events WHERE doc_no LIKE 'WG-%' "
+                "AND event IN ('WG_LINKED','WG_UNLINKED') AND note=?",
+                (current,))]
         elif current.startswith(("WO-", "JC-")):
             row = query("SELECT wr_no, group_no FROM jobs WHERE doc_no=?", (current,))
             if row:
@@ -2362,15 +2375,21 @@ def timeline(doc_no):
         "JOB_STATUS": {"JOB_STARTED", "JOB_PENDING", "JOB_COMPLETED", "JOB_REOPENED"},
         "SR_STATUS": {"SR_PENDING", "SR_COMPLETED"},
     }
-    keys = {(row["doc_no"], row["ts"], row["event"]) for row in rows}
+    specific = {}
+    for row in rows:
+        specific.setdefault((row["doc_no"], row["event"]), []).append(row["id"])
     visible = []
     for row in rows:
         if row["event"] in mirrored and mirrored[row["event"]](row):
             continue
         paired_events = mirrored_status.get(row["event"], set())
-        if paired_events and any(
-            (row["doc_no"], row["ts"], event) in keys for event in paired_events
-        ):
+        max_gap = 2 if row["event"] == "JOB_STATUS" else 1
+        is_paired = any(
+            0 < event_id - row["id"] <= max_gap
+            for event in paired_events
+            for event_id in specific.get((row["doc_no"], event), ())
+        )
+        if is_paired:
             continue
         visible.append(row)
     return visible
