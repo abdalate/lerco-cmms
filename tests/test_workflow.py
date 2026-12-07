@@ -35,6 +35,36 @@ def test_follow_up_work_request_parent_job_is_visible_both_ways(today):
     assert original_wr in db.related_docs(follow_up_wr)
 
 
+def test_related_docs_resolves_legacy_linked_wo_pointer(today):
+    wr = db.create_wr(today, "REF", "M", "Legacy WO pointer", tag_no="LEG-WO-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Legacy WO pointer", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="LEG-WO-01")
+
+    # Simulate a legacy database where the WR stores linked_wo but the job lacks wr_no.
+    with db.tx() as conn:
+        conn.execute("UPDATE jobs SET wr_no=NULL WHERE doc_no=?", (wo,))
+
+    assert wo in db.related_docs(wr)
+    assert wr in db.related_docs(wo)
+    assert any(e["event"] == "WR_CREATED" and e["doc_no"] == wr
+               for e in db.timeline(wo))
+
+
+def test_related_docs_resolves_legacy_linked_sr_pointer(today):
+    wr = db.create_wr(today, "REF", "M", "Legacy SR pointer", tag_no="LEG-SR-01", actor="REF")
+    sr = db.create_sr(today, "PAINT", "Painting", "REF", wr_no=wr,
+                      actor="PLN", executor="Timeline Vendor", tag_no="LEG-SR-01")
+
+    # Simulate a legacy database where the WR stores linked_sr but the SR lacks wr_no.
+    with db.tx() as conn:
+        conn.execute("UPDATE service_requests SET wr_no=NULL WHERE doc_no=?", (sr,))
+
+    assert sr in db.related_docs(wr)
+    assert wr in db.related_docs(sr)
+    assert any(e["event"] == "WR_CREATED" and e["doc_no"] == wr
+               for e in db.timeline(sr))
+
+
 def test_wr_to_wo_to_acceptance(today):
     wr = db.create_wr(today, "REF", "M", "Repair pump", tag_no="P-101", actor="REF")
     wo = db.create_job("WO", today, "M", "Repair pump", wr_no=wr, actor="PLN", requesting_dept="REF",
