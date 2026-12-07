@@ -73,6 +73,7 @@ def test_timeline_actor_records_display_name_and_department(today):
     try:
         with db.tx() as conn:
             db.log_event(conn, wr, "WR_STUDY", "PLN")
+            db.log_event(conn, wr, "TIR_STUDIED", None, "Study action")
             db.log_event(conn, wr, "JOB_PROGRESS", "Test Operator", "50%")
             db.log_event(conn, wr, "JOB_AUTO_CLOSED", "SYSTEM", "System closure")
             db.log_event(conn, wr, "WR_STATUS", "OM", "External department reference")
@@ -82,6 +83,7 @@ def test_timeline_actor_records_display_name_and_department(today):
     rows = db.query("SELECT event, actor FROM events WHERE doc_no=? ORDER BY id", (wr,))
     actors = {row["event"]: row["actor"] for row in rows}
     assert actors["WR_STUDY"] == "Test Operator — PLN"
+    assert actors["TIR_STUDIED"] == "Test Operator — PLN"
     assert actors["JOB_PROGRESS"] == "Test Operator — PLN"
     assert actors["JOB_AUTO_CLOSED"] == "SYSTEM"
     assert actors["WR_STATUS"] == "OM"
