@@ -1090,7 +1090,10 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
                           field="Status", old_value=old, new_value=new_status)
         # A reason entered as part of a status transition belongs to that transition.
         # Otherwise, record an independent remarks edit (including clearing the field).
-        reason_recorded_with_transition = (new_status != old) or (new_status == "P" and bool(reason))
+        reason_recorded_with_transition = (
+            (new_status != old and bool(reason))
+            or (new_status == "P" and bool(reason))
+        )
         if remarks_changed and not reason_recorded_with_transition:
             log_event(conn, doc_no, "JOB_REMARKS_UPDATED", who,
                       reason or "Remarks cleared", field="Remarks",
