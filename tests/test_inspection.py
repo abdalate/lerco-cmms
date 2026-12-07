@@ -141,17 +141,26 @@ def test_inspection_report_records_recommendations_and_equipment_changes(today):
 
 def test_inspection_source_request_links_full_chain_bidirectionally(today):
     original_wr, tir = _new_tir(today, types=("VISUAL",))
-    db.tir_study(tir, [], "INSP")
-    db.set_tir_status(tir, "O", "INSP")
-    db.submit_tir(tir, "Inspection findings", "Repair the damaged support",
-                  actor="INSP")
-    db.tir_send(tir, "PLN", "Report sent", True)
+    second_original_wr, second_tir = _new_tir(today, types=("VISUAL",))
+    for report in (tir, second_tir):
+        db.tir_study(report, [], "INSP")
+        db.set_tir_status(report, "O", "INSP")
+        db.submit_tir(report, "Inspection findings", "Repair the damaged support",
+                      actor="INSP")
+        db.tir_send(report, "PLN", "Report sent", True)
+
     follow_up_wr = db.create_wr(today, "REF", "M", "Repair damaged support",
                                  tag_no="V-1", actor="REF")
     db.link_wr_to_tir(follow_up_wr, tir, "REF")
+    db.link_wr_to_tir(follow_up_wr, tir, "REF")  # Repeating the same source link is a no-op.
+    db.link_wr_to_tir(follow_up_wr, second_tir, "REF")
 
-    assert tir in db.related_docs(follow_up_wr)
-    assert original_wr in db.related_docs(follow_up_wr)
+    related = db.related_docs(follow_up_wr)
+    assert tir in related and second_tir in related
+    assert original_wr in related and second_original_wr in related
     assert follow_up_wr in db.related_docs(tir)
+    assert follow_up_wr in db.related_docs(second_tir)
+    source_events = [e for e in db.timeline(follow_up_wr) if e["event"] == "WR_FROM_TIR"]
+    assert [e["note"] for e in source_events] == [tir, second_tir]
     assert any(e["event"] == "WR_FROM_TIR" and e["doc_no"] == follow_up_wr
                for e in db.timeline(tir))
