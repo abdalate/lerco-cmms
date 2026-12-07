@@ -3172,102 +3172,267 @@ def page_wr_review():
     with right:
         with st.container(border=True, height=RECORD_BROWSER_PANEL_HEIGHT):
             head, close = st.columns([5, 2])
-            head.markdown("### Request Details & Actions")
+            head.markdown("### Request Details")
             if close.button("↩ Hide Details", key="rev_hide_details", use_container_width=True):
                 st.session_state["_rev_force_list"] = True
                 rerun_current_page()
+
             w = selected
-            st.markdown(f"**Request No.:** {ltr(w['doc_no'])}　·　**Status:** {db.WR_STATUS.get(w['status'], w['status'])}")
+            requester = (
+                w.get("requesting_entity")
+                or db.dept_label(w.get("requesting_dept"))
+                or "—"
+            )
+            request_status = db.WR_STATUS.get(w.get("status"), w.get("status") or "—")
             info = db.my_items(w["requesting_dept"], only=w["doc_no"])
-            stepper(info[0]["step"] if info else db.wr_stage(w)[0])
-            st.markdown("#### Request Information")
-            st.markdown(f"**Requesting Department:** {w.get('requesting_entity') or db.dept_label(w['requesting_dept'])}  \n"
-                        f"**Requested Executing Department:** {ex_label(w['exec_dept'])}  \n"
-                        f"**Requested Item:** {NEED_LABELS.get(w['need'], w['need'] or '')}  \n"
-                        f"**Priority:** {priority_badge(w['priority'])}  \n"
-                        f"**Equipment:** {w['equip']}" +
-                        (f"  \n**Contact:** {w['contact']}" if w["contact"] else "") +
-                        (f"  \n**Cost Center:** {w['cost_center']}" if w.get("cost_center") else "") +
-                        (f"  \n**Materials:** {w['materials']}" if w.get("materials") else "") +
-                        (f"  \n**Special equipment:** {w['special_equip']}" if w.get("special_equip") else ""), unsafe_allow_html=True)
-            if w["parent_job"]:
-                st.warning(f"Request from Maintenance Department during execution of Work Order {w['parent_job']}")
-            if w.get("src_tir"):
-                st.info(f"Raised by the requesting department following Inspection Report {w['src_tir']}")
-            if w.get("src_jc"):
-                st.info(f"Raised from Job Card {w['src_jc']}, which was closed because it needed Planning")
-            st.markdown("#### Work Description")
-            st.info(w["description"] or "No description recorded.")
-            pinfo = db.plan_wr_info(w["doc_no"]) if w.get("plan_ref") else None
-            if pinfo:
-                with st.expander("Annual Plan Link Details", expanded=False):
-                    st.success(
-                        f"🗓️ Item Code **{pinfo['code'] or '—'}** · "
-                        f"{pinfo['eq_type'] or 'Equipment'} · "
-                        f"{db.PLAN_TYPES[pinfo['plan_type']].split(' (')[0]} · "
-                        f"{db.MONTHS_EN[pinfo['month'] - 1]} {pinfo['year']}  \n"
-                        f"**Equipment:** {', '.join(pinfo['tags'])}  \n"
-                        f"**Requested Executing Departments:** "
-                        f"{' + '.join(db.plan_dept_en(x) for x in pinfo['depts'])}"
-                        + (f"  \n**Plan Notes:** {pinfo['notes']}" if pinfo["notes"] else ""))
-            st.markdown("#### Planning Actions")
-            w_closed = db.is_wr_closed(w["doc_no"])
-            if w["status"] == "REJECTED":
-                st.error(f"⛔ Work Request rejected: {w.get('reject_reason') or ''} — closed and cannot be modified.")
-            elif w_closed:
-                st.success("🔒 Work Request is fully completed, accepted, and closed — it cannot be modified or receive additional documents.")
-            else:
-                done_st = w["status"] in ("CONVERTED", "SERVICE")
-                b = st.columns(3)
-                nd = w["need"] or ""
-                if b[0].button("📋 Additional Work Order" if done_st else "📋 Issue Work Order",
-                               type="primary" if nd in ("", "WO", "BOTH") else "secondary",
-                               key=f"mkwo_{w['doc_no']}", use_container_width=True):
-                    dlg_wo(w)
-                if b[1].button("🚧 Additional Service" if done_st else "🚧 Issue Service Request",
-                               type="primary" if nd in ("SR", "BOTH") else "secondary",
-                               key=f"mksr_{w['doc_no']}", use_container_width=True):
-                    dlg_sr(wr=w)
-                if b[2].button("🔬 Additional Inspection" if db.tir_children(w["doc_no"]) else "🔬 Inspection Request",
-                               type="secondary", key=f"mktir_{w['doc_no']}", use_container_width=True):
-                    dlg_tir(w)
-                if w["status"] in ("NEW", "STUDY"):
-                    b2 = st.columns(2)
-                    if w["status"] == "NEW" and b2[0].button("🔎 Start Review", key=f"study_{w['doc_no']}",
-                                                               use_container_width=True):
-                        db.wr_review(w["doc_no"], "STUDY", ROLE)
-                        rerun_current_page()
-                    if b2[1].button("⛔ Reject Request", key=f"rej_{w['doc_no']}",
-                                    use_container_width=True):
-                        dlg_reject(w["doc_no"])
+            stage_no, stage_label = (
+                (info[0]["step"], info[0]["stage"])
+                if info else db.wr_stage(w)
+            )
+
             jobs, srs = db.wr_children(w["doc_no"])
-            if jobs or srs:
-                with st.expander("Documents Issued for this Request", expanded=True):
-                    show_df([{"No.": j["doc_no"], "Department": db.dept_en(j["exec_dept"]),
-                              "Status": fmt_status(j["status"]), "Progress %": j["progress"] or 0}
-                             for j in jobs] +
-                            [{"No.": s_["doc_no"], "Department": db.SERVICE_TYPES.get(s_["service_type"], ""),
-                              "Status": fmt_status(s_["status"]), "Progress %": 100 if s_["status"] == "C" else 0}
-                             for s_ in srs], height=_h(len(jobs) + len(srs), 150))
             tirs = db.tir_children(w["doc_no"])
-            if tirs:
-                with st.expander("Related Technical Inspection Requests", expanded=False):
-                    show_df([{"No.": t["doc_no"], "Scope": db.TIR_SCOPE.get(t.get("scope", ""), "—"),
-                              "Status": t["status_ar"],
-                              "Recommendations": (t.get("recommendations") or "—")[:60]}
-                             for t in tirs], height=_h(len(tirs), 120))
-            show_timeline_section(w["doc_no"])
-            # سجل الأعمال السابقة يبقى في نهاية تفاصيل الطلب ومغلقاً افتراضياً.
-            if w["tag_no"]:
-                hist = [h for h in db.equipment_history(w["tag_no"])
-                        if h["doc_no"] != w["doc_no"]][:5]
-                if hist:
-                    with st.expander(f"Previous Work on Same Equipment ({len(hist)})", expanded=False):
-                        show_df([{"Document No.": x["doc_no"], "Status": x["status_ar"]}
-                                 for x in hist], height=180)
+            pinfo = db.plan_wr_info(w["doc_no"]) if w.get("plan_ref") else None
+            history = (
+                [item for item in db.equipment_history(w["tag_no"])
+                 if item["doc_no"] != w["doc_no"]][:5]
+                if w.get("tag_no") else []
+            )
+            group_rows = (
+                db.query(
+                    "SELECT group_no, title FROM work_groups WHERE group_no=?",
+                    (w.get("group_no"),)
+                )
+                if w.get("group_no") else []
+            )
 
+            # Document Header
+            st.markdown("**Document Header**")
+            header_cols = st.columns(3)
+            header_values = (
+                ("Document Number", w.get("doc_no") or "—"),
+                ("Issue Date", w.get("doc_date") or "—"),
+                ("Document Type", "Work Request"),
+            )
+            for col, (label, value) in zip(header_cols, header_values):
+                with col:
+                    st.caption(label)
+                    st.markdown(f"**{value}**")
 
-# ----------------------------------------------------------------------------
+            # Basic Information
+            st.markdown("**Basic Information**")
+            basic_left, basic_right = st.columns(2)
+            with basic_left:
+                st.caption("Requesting Department / Entity")
+                st.write(requester)
+                st.caption("Requested Executing Department")
+                st.write(ex_label(w.get("exec_dept")) or "—")
+                st.caption("Requested Item")
+                st.write(NEED_LABELS.get(w.get("need"), w.get("need") or "—"))
+            with basic_right:
+                st.caption("Equipment")
+                st.write(w.get("equip") or "—")
+                st.caption("Priority")
+                st.markdown(priority_badge(w.get("priority")), unsafe_allow_html=True)
+                st.caption("Cost Center")
+                st.write(w.get("cost_center") or "—")
+            st.caption("Work Description")
+            st.write(w.get("description") or "No description recorded.")
+
+            with st.expander("Full Details", expanded=False):
+                _render_my_request_record("Work Request Details", w)
+
+                if pinfo:
+                    st.markdown("**Annual Plan Link Details**")
+                    plan_details = [
+                        ("Plan Item Code", pinfo.get("code")),
+                        ("Equipment Type", pinfo.get("eq_type")),
+                        ("Plan Type", db.PLAN_TYPES.get(pinfo.get("plan_type"), pinfo.get("plan_type"))),
+                        ("Planned Month", (
+                            f"{db.MONTHS_EN[pinfo['month'] - 1]} {pinfo['year']}"
+                            if pinfo.get("month") and pinfo.get("year") else None
+                        )),
+                        ("Equipment Tags", ", ".join(pinfo.get("tags") or [])),
+                        ("Requested Executing Departments", " + ".join(
+                            db.plan_dept_en(x) for x in pinfo.get("depts", [])
+                        )),
+                        ("Plan Notes", pinfo.get("notes")),
+                    ]
+                    for start_index in range(0, len(plan_details), 2):
+                        cols = st.columns(2)
+                        for col, (label, value) in zip(cols, plan_details[start_index:start_index + 2]):
+                            with col:
+                                st.caption(label)
+                                st.write(value if value not in (None, "") else "—")
+
+                if w.get("parent_job"):
+                    st.caption("Parent Work Order")
+                    st.write(w["parent_job"])
+                if w.get("src_tir"):
+                    st.caption("Source Inspection Report")
+                    st.write(w["src_tir"])
+                if w.get("src_jc"):
+                    st.caption("Source Job Card")
+                    st.write(w["src_jc"])
+
+                if history:
+                    st.markdown(f"**Previous Work on Same Equipment ({len(history)})**")
+                    show_df(
+                        [{"Document No.": item["doc_no"],
+                          "Document Type": item.get("kind") or "—",
+                          "Date": item.get("doc_date") or "—",
+                          "Status": item.get("status_ar") or "—"}
+                         for item in history],
+                        height=_h(len(history), 180),
+                    )
+
+            status_tab, documents_tab, timeline_tab = st.tabs(
+                ["Status", "Related Documents", "Activity Timeline"]
+            )
+
+            with status_tab:
+                st.markdown("**Current Status**")
+                status_col, stage_col = st.columns(2)
+                with status_col:
+                    st.caption("Work Request Status")
+                    st.markdown(f"**{request_status}**")
+                with stage_col:
+                    st.caption("Workflow Stage")
+                    st.markdown(f"**{stage_label or '—'}**")
+                stepper(stage_no)
+
+                if w.get("status") == "REJECTED":
+                    st.error(
+                        "Work Request rejected: "
+                        + (w.get("reject_reason") or "No rejection reason recorded.")
+                    )
+                elif db.is_wr_closed(w["doc_no"]):
+                    st.success(
+                        "Work Request is fully completed, accepted, and closed. "
+                        "No further changes or documents can be issued."
+                    )
+
+                # Planning Actions — retain the existing role, status and closure rules.
+                st.markdown("**Planning Actions**")
+                w_closed = db.is_wr_closed(w["doc_no"])
+                if w.get("status") == "REJECTED":
+                    st.caption("This rejected Work Request is closed and cannot be modified.")
+                elif w_closed:
+                    st.caption("This Work Request is closed and cannot receive additional documents.")
+                else:
+                    done_st = w.get("status") in ("CONVERTED", "SERVICE")
+                    buttons = st.columns(3)
+                    need = w.get("need") or ""
+                    if buttons[0].button(
+                        "📋 Additional Work Order" if done_st else "📋 Issue Work Order",
+                        type="primary" if need in ("", "WO", "BOTH") else "secondary",
+                        key=f"mkwo_{w['doc_no']}", use_container_width=True,
+                    ):
+                        dlg_wo(w)
+                    if buttons[1].button(
+                        "🚧 Additional Service" if done_st else "🚧 Issue Service Request",
+                        type="primary" if need in ("SR", "BOTH") else "secondary",
+                        key=f"mksr_{w['doc_no']}", use_container_width=True,
+                    ):
+                        dlg_sr(wr=w)
+                    if buttons[2].button(
+                        "🔬 Additional Inspection" if tirs else "🔬 Inspection Request",
+                        type="secondary", key=f"mktir_{w['doc_no']}", use_container_width=True,
+                    ):
+                        dlg_tir(w)
+
+                    if w.get("status") in ("NEW", "STUDY"):
+                        review_cols = st.columns(2)
+                        if w.get("status") == "NEW" and review_cols[0].button(
+                            "🔎 Start Review", key=f"study_{w['doc_no']}",
+                            use_container_width=True,
+                        ):
+                            try:
+                                db.wr_review(w["doc_no"], "STUDY", ROLE)
+                                rerun_current_page()
+                            except ValueError as e:
+                                st.error(str(e))
+                        if review_cols[1].button(
+                            "⛔ Reject Request", key=f"rej_{w['doc_no']}",
+                            use_container_width=True,
+                        ):
+                            dlg_reject(w["doc_no"])
+
+            with documents_tab:
+                st.markdown("**Related Documents**")
+                displayed = False
+
+                if w.get("group_no"):
+                    st.markdown("**Work Groups**")
+                    st.write(
+                        f"{w['group_no']}"
+                        + (f" — {group_rows[0]['title']}" if group_rows else "")
+                    )
+                    displayed = True
+
+                if w.get("src_jc"):
+                    st.markdown("**Source Job Card**")
+                    st.write(w["src_jc"])
+                    displayed = True
+                if w.get("parent_job"):
+                    st.markdown("**Parent Work Order**")
+                    st.write(w["parent_job"])
+                    displayed = True
+                if w.get("src_tir"):
+                    st.markdown("**Source Inspection Report**")
+                    st.write(w["src_tir"])
+                    displayed = True
+
+                work_order_rows = [
+                    job for job in jobs if job.get("doc_type") == "WO"
+                ]
+                if work_order_rows:
+                    st.markdown("**Work Orders**")
+                    show_df(
+                        [{"No.": job["doc_no"],
+                          "Executing Department": db.dept_en(job.get("exec_dept")),
+                          "Status": fmt_status(job.get("status")),
+                          "Progress %": job.get("progress") or 0}
+                         for job in work_order_rows],
+                        height=_h(len(work_order_rows), 220),
+                    )
+                    displayed = True
+
+                if srs:
+                    st.markdown("**Service Requests**")
+                    show_df(
+                        [{"No.": sr["doc_no"],
+                          "Service Type": db.SERVICE_TYPES.get(
+                              sr.get("service_type"), sr.get("service_type") or "—"
+                          ),
+                          "Executing Party": sr.get("executor") or "—",
+                          "Status": fmt_status(sr.get("status")),
+                          "Progress %": 100 if sr.get("status") == "C"
+                          else (sr.get("progress") or 0)}
+                         for sr in srs],
+                        height=_h(len(srs), 220),
+                    )
+                    displayed = True
+
+                if tirs:
+                    st.markdown("**Inspection Requests**")
+                    show_df(
+                        [{"No.": tir["doc_no"],
+                          "Inspection Types": tir.get("types_ar") or "—",
+                          "Status": tir.get("status_ar") or "—",
+                          "Workflow Stage": tir.get("stage_ar") or "—",
+                          "Required By": tir.get("due_date") or "—"}
+                         for tir in tirs],
+                        height=_h(len(tirs), 220),
+                    )
+                    displayed = True
+
+                if not displayed:
+                    st.caption("No related documents have been issued for this Work Request.")
+
+            with timeline_tab:
+                show_timeline(w["doc_no"])
+
 # الصيانة (M / E / I): Work Orders + Today's Hours
 # ----------------------------------------------------------------------------
 def page_maint_home():
