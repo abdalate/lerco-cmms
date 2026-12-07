@@ -394,7 +394,16 @@ def test_job_card_source_relationship_is_visible_from_both_sides(today):
     db.close_job_planning(jc, "OTHER", "Requires planning", "M")
     wr = db.create_wr(today, "REF", "M", "Follow-up repair", tag_no="TL-JC-01", actor="REF")
     db.link_wr_to_jc(wr, jc, "REF")
-    assert jc in db.related_docs(wr)
-    assert wr in db.related_docs(jc)
+    db.link_wr_to_jc(wr, jc, "REF")  # Repeating the same source link is a no-op.
+
+    second_jc = db.create_job("JC", today, "M", "Further follow-up repair",
+                             requesting_dept="REF", actor="REF", tag_no="TL-JC-02")
+    db.close_job_planning(second_jc, "OTHER", "Requires planning", "M")
+    db.link_wr_to_jc(wr, second_jc, "REF")
+
+    assert jc in db.related_docs(wr) and second_jc in db.related_docs(wr)
+    assert wr in db.related_docs(jc) and wr in db.related_docs(second_jc)
+    source_events = [e for e in db.timeline(wr) if e["event"] == "WR_FROM_JC"]
+    assert [e["note"] for e in source_events] == [jc, second_jc]
     assert any(e["event"] == "WR_FROM_JC" and e["doc_no"] == wr
                for e in db.timeline(jc))
