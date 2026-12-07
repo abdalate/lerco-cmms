@@ -312,6 +312,55 @@ def test_service_labor_records_update_and_removal_are_distinct_events(today):
     assert "Corrected entry" in events[1]["new_value"]
 
 
+def test_daily_job_labor_timeline_distinguishes_record_update_and_removal(today):
+    wr = db.create_wr(today, "REF", "M", "Daily labor timeline", tag_no="TL-LAB-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Daily labor timeline", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="TL-LAB-01")
+
+    # An empty save with no previous row is not an activity.
+    db.set_daily_labor(wo, today, 0, 0, 0, 0, 0)
+    assert not [e for e in db.timeline(wo) if e["event"].startswith("LABOR_")]
+
+    db.set_daily_labor(wo, today, 2, 1, 4, 0, 0)
+    db.set_daily_labor(wo, today, 3, 2, 5, 0, 0)
+    db.set_daily_labor(wo, today, 0, 0, 0, 0, 0)
+
+    events = [e for e in db.timeline(wo) if e["event"].startswith("LABOR_")]
+    assert [e["event"] for e in events] == [
+        "LABOR_RECORDED", "LABOR_UPDATED", "LABOR_REMOVED"
+    ]
+
+
+def test_daily_labor_update_preserves_existing_labor_note(today):
+    wr = db.create_wr(today, "REF", "M", "Preserve labor note", tag_no="TL-LAB-02", actor="REF")
+    wo = db.create_job("WO", today, "M", "Preserve labor note", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="TL-LAB-02")
+    db.add_labor(wo, today, workers=2, spv_hours=1, note="Permit reference recorded")
+    db.set_daily_labor(wo, today, workers=3, spv_hours=2)
+
+    row = db.query("SELECT note FROM labor_log WHERE job_no=? AND work_date=?",
+                   (wo, today.isoformat()))[0]
+    assert row["note"] == "Permit reference recorded"
+
+
+def test_work_group_reassignment_logs_unlink_and_link_once(today):
+    wr = db.create_wr(today, "REF", "M", "Move between groups", tag_no="TL-WG-02", actor="REF")
+    old_group = db.create_group(today, "Original group", requesting_dept="REF",
+                                actor="PLN", wr_nos=[wr])
+    new_group = db.create_group(today, "New group", requesting_dept="REF", actor="PLN")
+
+    db.link_to_group(wr, new_group, actor="PLN")
+    db.link_to_group(wr, new_group, actor="PLN")  # Repeating the same link is a no-op.
+
+    old_events = [e for e in db.timeline(old_group) if e["event"] == "WG_UNLINKED"]
+    new_events = [e for e in db.timeline(new_group) if e["event"] == "WG_LINKED"]
+    assert len(old_events) == 1
+    assert len(new_events) == 1
+    assert old_events[0]["new_value"] == new_group
+    assert wr in db.related_docs(old_group)
+    assert wr in db.related_docs(new_group)
+
+
 def test_work_group_timeline_keeps_historical_members_after_unlink(today):
     wr = db.create_wr(today, "REF", "M", "Grouped repair", tag_no="TL-WG-01", actor="REF")
     group = db.create_group(today, "Grouped repair", requesting_dept="REF",
