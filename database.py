@@ -1073,7 +1073,7 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
         if new_status == "C" and old != "C":
             log_event(conn, doc_no, "JOB_COMPLETED", who, reason or None,
                       field="Status", old_value=old, new_value=new_status)
-        elif new_status == "P" and (old != "P" or reason):
+        elif new_status == "P" and (old != "P" or remarks_changed):
             log_event(conn, doc_no, "JOB_PENDING", who, reason,
                       field="Status" if old != new_status else "Pending reason",
                       old_value=old if old != new_status else old_remarks,
@@ -1655,7 +1655,7 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
             elif status == "P":
                 log_event(conn, doc_no, "SR_PENDING", who, reason,
                           field="Status", old_value=old_status, new_value=status)
-        elif status == "P" and reason:
+        elif status == "P" and remarks_changed:
             log_event(conn, doc_no, "SR_PENDING", who, reason,
                       field="Pending reason", old_value=old_remarks, new_value=reason)
         if new_progress != int(sr["progress"] or 0):
