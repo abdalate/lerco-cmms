@@ -3046,6 +3046,17 @@ def tir_study(doc_no, reqs, actor=None):
             if kind not in REQ_KINDS:
                 raise ValueError("Select the requirement type in every row")
             rid = r.get("id")
+            if not rid:
+                # Match an unchanged existing requirement when older callers submit
+                # rows without IDs. Consume each old row at most once so intentional
+                # duplicate requirements remain representable.
+                rid = next(
+                    (old_id for old_id, old_req in old.items()
+                     if old_id not in keep
+                     and old_req.get("kind") == kind
+                     and " ".join((old_req.get("detail") or "").split()) == detail),
+                    None,
+                )
             if rid in old:
                 o = old[rid]
                 if o.get("doc_no") and (o["kind"] != kind or (o.get("detail") or "") != detail):
