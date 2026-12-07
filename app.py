@@ -4405,16 +4405,120 @@ def _pm_items_tab(year, prod, dept, ptype):
                                  table_height=1100 if ROLE in MAINT else 800)
     if sel and sel["code"]:
         with detail:
-            with st.expander("Selected Record Details", expanded=(ROLE in MAINT)):
+            # Document-style header for the selected Annual Plan item.
+            st.markdown("**Document Header**")
+            header_cols = st.columns(3)
+            for col, label, value in (
+                (header_cols[0], "Plan Item Code", sel.get("code") or "—"),
+                (header_cols[1], "Planned Month", sel.get("month_ar") or "—"),
+                (header_cols[2], "Plan Year", sel.get("year") or "—"),
+            ):
+                with col:
+                    st.caption(label)
+                    st.markdown(f"**{value}**")
+
+            st.markdown("**Basic Information**")
+            left, right = st.columns(2)
+            with left:
+                st.caption("Equipment Type")
+                st.write(sel.get("eq_type") or "—")
+                st.caption("Equipment Tags")
+                st.write(sel.get("tags_s") or "—")
+                st.caption("Location")
+                st.write(sel.get("loc_s") or "—")
+            with right:
+                st.caption("Production Department")
+                st.write(db.dept_en(sel.get("prod_dept")) or "—")
+                st.caption("Executing Departments")
+                st.write(sel.get("depts_s") or "—")
+                st.caption("Plan Type")
+                st.write(sel.get("plan_ar") or "—")
+
+            with st.expander("Full Details", expanded=False):
+                full_details = [
+                    ("Plan Item Code", sel.get("code")),
+                    ("Production Department", db.dept_en(sel.get("prod_dept"))),
+                    ("Year", sel.get("year")),
+                    ("Month", sel.get("month_ar")),
+                    ("Equipment Type", sel.get("eq_type")),
+                    ("Equipment Tags", sel.get("tags_s")),
+                    ("Locations", sel.get("loc_s")),
+                    ("Plan Type", sel.get("plan_ar")),
+                    ("Executing Departments", sel.get("depts_s")),
+                    ("Work Request", sel.get("wr") if sel.get("wr") != "—" else None),
+                    ("Decision", sel.get("decision")),
+                    ("Retention Reason", sel.get("reason")),
+                    ("Notes", sel.get("notes")),
+                ]
+                for start in range(0, len(full_details), 2):
+                    cols = st.columns(2)
+                    for col, (label, value) in zip(cols, full_details[start:start + 2]):
+                        with col:
+                            st.caption(label)
+                            st.write(value if value not in (None, "") else "—")
+
+            status_tab, documents_tab, history_tab = st.tabs(
+                ["Status", "Related Documents", "Plan History"]
+            )
+            with status_tab:
+                st.markdown("**Current Status**")
+                status_label = db.PM_STATUS_AR.get(
+                    sel.get("status"), sel.get("status") or "—"
+                )
+                status_col, decision_col = st.columns(2)
+                with status_col:
+                    st.caption("Plan Item Status")
+                    st.markdown(f"**{status_label}**")
+                    st.caption("Schedule State")
+                    st.write(sel.get("state") or "—")
+                with decision_col:
+                    st.caption("Planning Decision")
+                    st.write(sel.get("decision") or "No retention decision")
+                    st.caption("Work Request")
+                    st.write(sel.get("wr") if sel.get("wr") != "—" else "Not submitted")
+                if sel.get("unexec"):
+                    if sel.get("decision") == "KEPT":
+                        st.info("This overdue item was retained in the approved plan.")
+                    else:
+                        st.warning("This item is overdue and is awaiting a Planning retention decision.")
+                    if sel.get("reason"):
+                        st.markdown("**Retention Reason**")
+                        st.write(sel["reason"])
+                elif sel.get("status") == "C":
+                    st.success("All linked work for this plan item is complete.")
+                if sel.get("notes"):
+                    st.markdown("**Plan Notes**")
+                    st.write(sel["notes"])
+
+            with documents_tab:
                 docs = db.plan_code_docs(sel["code"])
-                for ev in reversed(db.plan_events(sel["code"])):
-                    st.warning(f"📝 {ev['ts']} · {db.dept_en(ev['actor'])} · Retention decision: {ev['note']}")
-                st.markdown(f"**Documents for Plan Item {sel['code']}** — {sel['tags_s']}")
                 if docs:
-                    show_df(docs, {"kind": "Type", "doc_no": "No.", "doc_date": "Date",
-                                   "status_ar": "Status", "description": "Description"}, _h(len(docs), 220))
+                    docs = sorted(
+                        docs,
+                        key=lambda row: (row.get("doc_date") or "", row.get("doc_no") or ""),
+                    )
+                    show_df(
+                        docs,
+                        {"kind": "Type", "doc_no": "No.", "doc_date": "Date",
+                         "status_ar": "Status", "progress": "Progress %",
+                         "description": "Description"},
+                        _h(len(docs), 300),
+                    )
                 else:
-                    st.caption("No documents have been issued for this item yet.")
+                    st.caption("No related documents have been issued for this item.")
+
+            with history_tab:
+                history = db.plan_events(sel["code"])
+                if history:
+                    history_rows = [{
+                        "Date / Time": event.get("ts") or "—",
+                        "Recorded By": db.dept_en(event.get("actor")) or event.get("actor") or "—",
+                        "Decision": "Retained in Annual Plan",
+                        "Reason": event.get("note") or "—",
+                    } for event in history]
+                    show_df(history_rows, None, _h(len(history_rows), 300))
+                else:
+                    st.caption("No plan decisions have been recorded for this item.")
     
 def page_pm_plan():
     is_pln = ROLE == "PLN"
