@@ -95,3 +95,63 @@ def test_started_inspection_waits_while_linked_service_requests_are_pending(toda
     db.set_sr_status(sr2, "C", remarks="Insulation service completed; no separate labor entry", actor="PLN")
     assert db.get_tir(t)["stage"] == "INSP"
     assert db.tir_view(db.get_tir(t)["stage"], "INSP") == "ACT"
+
+
+
+def test_inspection_study_and_draft_updates_are_audited_once(today):
+    wr, tir = _new_tir(today, types=("VISUAL",))
+    requirements = [{"kind": "SCAFFOLD", "detail": "east side access"}]
+    db.tir_study(tir, requirements, "INSP")
+    first = [e for e in db.timeline(tir) if e["event"] == "TIR_STUDIED"]
+    assert len(first) == 1
+    assert "east side access" in first[0]["new_value"]
+
+    db.tir_study(tir, requirements, "INSP")
+    assert len([e for e in db.timeline(tir) if e["event"] == "TIR_STUDIED"]) == 1
+
+    draft = {"summary": "Initial visual inspection", "verdict": "SATISFACTORY"}
+    db.save_tir_form(tir, draft, "INSP")
+    db.save_tir_form(tir, draft, "INSP")
+    edited = dict(draft, summary="Visual inspection completed")
+    db.save_tir_form(tir, edited, "INSP")
+    events = [e for e in db.timeline(tir) if e["event"] == "TIR_FORM_SAVED"]
+    assert len(events) == 2
+    assert "summary" in events[-1]["note"].lower()
+
+
+def test_inspection_report_records_recommendations_and_equipment_changes(today):
+    wr, tir = _new_tir(today, types=("VISUAL",))
+    db.tir_study(tir, [], "INSP")
+    db.set_tir_status(tir, "O", "INSP")
+    db.submit_tir(tir, "No visible corrosion", "Monitor during next shutdown",
+                  actor="INSP", condition="FAIR", vibration=0,
+                  form_data={"verdict": "SATISFACTORY"})
+
+    events = db.timeline(tir)
+    submitted = [e for e in events if e["event"] == "TIR_SUBMITTED"]
+    assert submitted and "Monitor during next shutdown" in submitted[-1]["note"]
+    assert submitted[-1]["old_value"] == "O" and submitted[-1]["new_value"] == "C"
+
+    equipment_events = [e for e in events if e["event"] == "TIR_EQUIPMENT_UPDATED"]
+    assert any(e["field"] == "Equipment condition" and e["new_value"] == "FAIR"
+               for e in equipment_events)
+    assert any(e["field"] == "Vibration (mm/s)" and e["new_value"] == "0.0"
+               for e in equipment_events)
+
+
+def test_inspection_source_request_links_full_chain_bidirectionally(today):
+    original_wr, tir = _new_tir(today, types=("VISUAL",))
+    db.tir_study(tir, [], "INSP")
+    db.set_tir_status(tir, "O", "INSP")
+    db.submit_tir(tir, "Inspection findings", "Repair the damaged support",
+                  actor="INSP")
+    db.tir_send(tir, "PLN", "Report sent", True)
+    follow_up_wr = db.create_wr(today, "REF", "M", "Repair damaged support",
+                                 tag_no="V-1", actor="REF")
+    db.link_wr_to_tir(follow_up_wr, tir, "REF")
+
+    assert tir in db.related_docs(follow_up_wr)
+    assert original_wr in db.related_docs(follow_up_wr)
+    assert follow_up_wr in db.related_docs(tir)
+    assert any(e["event"] == "WR_FROM_TIR" and e["doc_no"] == follow_up_wr
+               for e in db.timeline(tir))
