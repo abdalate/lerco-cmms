@@ -4083,84 +4083,254 @@ def page_planning_daily():
 # التخطيط: يُصدر طلبات التفتيش / التفتيش: يرفع النتائج وRecommendations
 # ----------------------------------------------------------------------------
 def _tir_detail(tir, read_only=False):
-    """Request, requirements, report and role actions for one TIR."""
-    equip_lbl = tir["equip"]
+    """Render the selected Technical Inspection Request using the shared details layout."""
+    if not tir:
+        st.warning("The selected Inspection Request could not be loaded.")
+        return
+
     no = tir["doc_no"]
-    st.markdown(f"**{no}**" + (f" — {equip_lbl}" if equip_lbl else ""))
-    st.markdown(
-        f"**Stage:** {tir['stage_ar']}  \n"
-        f"**Inspection types:** {tir['types_ar']}  \n"
-        f"**Reason:** {db.TIR_REASONS.get(tir.get('reason'), '—')} · "
-        f"**Priority:** {priority_badge(tir['priority']) if tir.get('priority') else '—'} · "
-        f"**Required by:** {tir.get('due_date') or '—'} · "
-        f"**Equipment:** {db.EQUIP_STATES.get(tir.get('equip_state'), '—')}  \n"
-        + (f"**Work Request:** {tir['wr_no']}" if tir.get("wr_no") else ""), unsafe_allow_html=True)
-    if tir.get("requesting_note"):
-        st.info(f"**Planning Note:** {tir['requesting_note']}")
-    if tir.get("notes"):
-        st.info(f"**Notes:** {tir['notes']}")
-
-    # --- requirements studied by Inspection / issued by Planning
-    if tir.get("studied_at"):
-        st.markdown("**Preparations required before inspection**")
-        if tir["reqs"]:
-            show_df([{"Ref": r["id"], "Requirement": r["kind_ar"], "Details": r["detail"],
-                      "Planning document": r["state_ar"]} for r in tir["reqs"]], height=_h(len(tir["reqs"]), 200))
-        else:
-            st.caption("None — Inspection confirmed that no preparation is required.")
-    elif tir["status"] == "P":
-        st.caption("Inspection has not studied the request yet.")
-
-    # --- report (visible to Planning as soon as Inspection submits it)
+    equip_lbl = tir.get("equip") or "—"
+    status = tir.get("status")
     data = tir_form.load(tir)
-    if data:
-        with st.expander("Inspection Report", expanded=tir["status"] == "C"):
-            tir_form.view_ui(data)
-    if tir.get("submitted_at"):
-        st.caption(f"📅 Report submitted to Planning: {tir['submitted_at']}")
-    if tir.get("sent_at"):
-        st.caption(f"📤 Sent to the requesting department: {tir['sent_at']}")
-    st.markdown("---")
 
-    # --- actions by role
-    if not read_only and ROLE == "INSP" and tir["status"] != "C":
-        b = st.columns(3)
-        if b[0].button("🔎 Study request / Requirements", key=f"tir_study_{no}", use_container_width=True):
-            dlg_tir_study(tir)
-        if tir["status"] == "P" and b[1].button("▶️ Start Inspection", key=f"tir_start_{no}",
-                                                use_container_width=True):
-            db.set_tir_status(no, "O", actor=ROLE)
-            rerun_current_page()
-        if b[2].button("📋 Fill / Submit Report", type="primary", key=f"tir_sub_{no}",
-                       use_container_width=True):
-            dlg_tir_submit(tir)
-        if tir["stage"] in ("STUDY", "ISSUE", "PREP"):
-            st.warning("Preparations are not complete yet — you can still start, but check the requirements above.")
-    elif not read_only and ROLE == "PLN":
-        open_reqs = [r for r in tir["reqs"] if not r.get("doc_no")]
-        if open_reqs and tir["status"] != "C":
-            st.warning(f"{len(open_reqs)} requirement(s) need a Planning document. Issue them on the main Work Request "
-                       "and select the requirement in the dialog.")
-            w = db.query("SELECT * FROM work_requests WHERE doc_no=?", (tir["wr_no"],))
-            if w:
-                c = st.columns(2)
-                if c[0].button("📋 Issue Work Order", key=f"tirwo_{no}", use_container_width=True):
-                    dlg_wo(w[0])
-                if c[1].button("🚧 Issue Service Request", key=f"tirsr_{no}", use_container_width=True):
-                    dlg_sr(wr=w[0])
-        if tir["status"] == "C" and not tir.get("sent_at"):
+    wr_rows = db.query(
+        "SELECT requesting_dept, requesting_entity FROM work_requests WHERE doc_no=?",
+        (tir.get("wr_no"),)
+    ) if tir.get("wr_no") else []
+    requester = "—"
+    if wr_rows:
+        requester = (
+            wr_rows[0].get("requesting_entity")
+            or db.dept_en(wr_rows[0].get("requesting_dept"))
+            or "—"
+        )
+
+    # Document Header
+    st.markdown("**Document Header**")
+    header_cols = st.columns(3)
+    header_values = (
+        ("Document Number", no),
+        ("Issue Date", tir.get("doc_date") or "—"),
+        ("Document Type", "Technical Inspection Request"),
+    )
+    for col, (label, value) in zip(header_cols, header_values):
+        with col:
+            st.caption(label)
+            st.markdown(f"**{value}**")
+
+    # Basic Information
+    st.markdown("**Basic Information**")
+    basic_left, basic_right = st.columns(2)
+    with basic_left:
+        st.caption("Equipment")
+        st.write(equip_lbl)
+        st.caption("Inspection Types")
+        st.write(tir.get("types_ar") or "—")
+        st.caption("Requesting Department / Entity")
+        st.write(requester)
+    with basic_right:
+        st.caption("Work Request")
+        st.write(tir.get("wr_no") or "—")
+        st.caption("Reason for Inspection")
+        st.write(db.TIR_REASONS.get(tir.get("reason"), tir.get("reason") or "—"))
+        st.caption("Priority")
+        st.markdown(
+            priority_badge(tir.get("priority")) if tir.get("priority") else "—",
+            unsafe_allow_html=True,
+        )
+        st.caption("Required By")
+        st.write(tir.get("due_date") or "—")
+    if tir.get("requesting_note"):
+        st.caption("Inspection Scope / Planning Note")
+        st.write(tir["requesting_note"])
+
+    with st.expander("Full Details", expanded=False):
+        full_details = [
+            ("Document Number", no),
+            ("Issue Date", tir.get("doc_date")),
+            ("Work Request", tir.get("wr_no")),
+            ("Equipment Tag", tir.get("tag_no")),
+            ("Equipment Name", tir.get("equipment_name")),
+            ("Location", tir.get("location")),
+            ("Inspection Types", tir.get("types_ar")),
+            ("Inspection Scope", tir.get("scope_ar")),
+            ("Reason", db.TIR_REASONS.get(tir.get("reason"), tir.get("reason"))),
+            ("Priority", fmt_prio(tir.get("priority")) if tir.get("priority") else None),
+            ("Required By", tir.get("due_date")),
+            ("Equipment Status", db.EQUIP_STATES.get(
+                tir.get("equip_state"), tir.get("equip_state")
+            )),
+            ("Planning Note", tir.get("requesting_note")),
+            ("Notes", tir.get("notes")),
+            ("Study Completed At", tir.get("studied_at")),
+            ("Report Submitted At", tir.get("submitted_at")),
+            ("Sent to Requester At", tir.get("sent_at")),
+            ("Sent By", tir.get("sent_by")),
+        ]
+        for start_index in range(0, len(full_details), 2):
+            cols = st.columns(2)
+            for col, (label, value) in zip(cols, full_details[start_index:start_index + 2]):
+                with col:
+                    st.caption(label)
+                    st.write(value if value not in (None, "") else "—")
+
+    status_tab, preparations_tab, report_tab, documents_tab, timeline_tab = st.tabs(
+        ["Status", "Preparations", "Inspection Report", "Related Documents", "Activity Timeline"]
+    )
+
+    with status_tab:
+        st.markdown("**Current Status**")
+        status_label = db.TIR_STATUS.get(status, status or "—")
+        status_col, stage_col = st.columns(2)
+        with status_col:
+            st.caption("Inspection Request Status")
+            st.markdown(f"**{status_label}**")
+        with stage_col:
+            st.caption("Workflow Stage")
+            st.markdown(f"**{tir.get('stage_ar') or '—'}**")
+
+        if tir.get("sent_at"):
+            st.success("Inspection report has been sent to the requesting department.")
+        elif status == "C":
+            st.info("Inspection report submitted to Planning and awaiting Planning review and dispatch.")
+        elif status == "O":
+            st.info("Inspection is in progress.")
+        else:
+            st.info("Inspection Request is awaiting Inspection action.")
+
+        if not read_only and ROLE == "INSP" and status == "P":
+            if st.button("▶️ Start Inspection", key=f"tir_start_{no}", type="primary"):
+                try:
+                    db.set_tir_status(no, "O", actor=ROLE)
+                    rerun_current_page()
+                except ValueError as e:
+                    st.error(str(e))
+
+    with preparations_tab:
+        st.markdown("**Preparations Required Before Inspection**")
+        if tir.get("studied_at"):
+            if tir.get("reqs"):
+                show_df(
+                    [{"Ref": r["id"], "Requirement": r["kind_ar"],
+                      "Details": r["detail"], "Planning Document": r["state_ar"]}
+                     for r in tir["reqs"]],
+                    height=_h(len(tir["reqs"]), 220),
+                )
+            else:
+                st.caption("None — Inspection confirmed that no preparation is required.")
+        elif status == "P":
+            st.caption("Inspection has not studied the request yet.")
+        else:
+            st.caption("No preparation requirements have been recorded.")
+
+        if not read_only and ROLE == "INSP" and status != "C":
+            if st.button(
+                "🔎 Study Request / Requirements",
+                key=f"tir_study_{no}", type="primary",
+            ):
+                dlg_tir_study(tir)
+            if tir.get("stage") in ("STUDY", "ISSUE", "PREP"):
+                st.warning(
+                    "Preparations are not complete yet — you can still start, "
+                    "but check the requirements above."
+                )
+
+        if not read_only and ROLE == "PLN":
+            open_reqs = [r for r in tir.get("reqs", []) if not r.get("doc_no")]
+            if open_reqs and status != "C":
+                st.warning(
+                    f"{len(open_reqs)} requirement(s) need a Planning document. "
+                    "Issue them on the main Work Request and select the requirement in the dialog."
+                )
+                w = db.query(
+                    "SELECT * FROM work_requests WHERE doc_no=?",
+                    (tir.get("wr_no"),)
+                ) if tir.get("wr_no") else []
+                if w:
+                    c = st.columns(2)
+                    if c[0].button(
+                        "📋 Issue Work Order", key=f"tirwo_{no}", use_container_width=True
+                    ):
+                        dlg_wo(w[0])
+                    if c[1].button(
+                        "🚧 Issue Service Request", key=f"tirsr_{no}", use_container_width=True
+                    ):
+                        dlg_sr(wr=w[0])
+
+    with report_tab:
+        st.markdown("**Inspection Report**")
+        if data:
+            tir_form.view_ui(data)
+        else:
+            st.caption("No inspection report has been saved yet.")
+
+        if tir.get("submitted_at"):
+            st.caption(f"Report submitted to Planning: {tir['submitted_at']}")
+        if tir.get("sent_at"):
+            st.caption(f"Sent to the requesting department: {tir['sent_at']}")
+
+        if not read_only and ROLE == "INSP" and status != "C":
+            if st.button(
+                "📋 Fill / Submit Report", type="primary", key=f"tir_sub_{no}",
+            ):
+                dlg_tir_submit(tir)
+
+        if not read_only and ROLE == "PLN" and status == "C" and not tir.get("sent_at"):
             has_rec = tir_form.has_recommendations(data)
-            st.info("Review the report above, then send it to the requesting department."
-                    + (" It contains recommendations: the requester will be able to raise a Work Request."
-                       if has_rec else ""))
+            st.info(
+                "Review the report above, then send it to the requesting department."
+                + (" It contains recommendations: the requester will be able to raise a Work Request."
+                   if has_rec else "")
+            )
             note = st.text_input("Note to the requester (optional)", key=f"tirsend_note_{no}")
-            if st.button("📤 Send to Requesting Department", type="primary", key=f"tirsend_{no}"):
+            if st.button(
+                "📤 Send to Requesting Department",
+                type="primary", key=f"tirsend_{no}",
+            ):
                 try:
                     db.tir_send(no, ROLE, note, has_rec)
                     done(f"Report {no} sent to the requesting department")
                 except ValueError as e:
                     st.error(str(e))
-    show_timeline_section(no)
+
+    with documents_tab:
+        st.markdown("**Related Documents**")
+        if tir.get("wr_no"):
+            st.markdown("**Work Requests**")
+            st.write(tir["wr_no"])
+
+        linked_nos = list(dict.fromkeys(
+            r.get("doc_no") for r in tir.get("reqs", []) if r.get("doc_no")
+        ))
+        work_orders, service_requests = [], []
+        if linked_nos:
+            marks = ",".join("?" for _ in linked_nos)
+            job_rows = db.query(
+                f"SELECT doc_no, doc_type FROM jobs WHERE doc_no IN ({marks})",
+                linked_nos,
+            )
+            sr_rows = db.query(
+                f"SELECT doc_no FROM service_requests WHERE doc_no IN ({marks})",
+                linked_nos,
+            )
+            work_orders = [
+                r["doc_no"] for r in job_rows if r.get("doc_type") == "WO"
+            ]
+            service_requests = [r["doc_no"] for r in sr_rows]
+
+        if work_orders:
+            st.markdown("**Work Orders**")
+            st.write(" · ".join(sorted(work_orders)))
+        if service_requests:
+            st.markdown("**Service Requests**")
+            st.write(" · ".join(sorted(service_requests)))
+        if not tir.get("wr_no") and not work_orders and not service_requests:
+            st.caption("No related documents have been recorded for this Inspection Request.")
+        elif tir.get("wr_no") and not work_orders and not service_requests:
+            st.caption("No Work Orders or Service Requests have been issued against its preparation requirements.")
+
+    with timeline_tab:
+        show_timeline(no)
 
 
 def page_tir(read_only=False):
@@ -4184,13 +4354,15 @@ def page_tir(read_only=False):
          "equip": "Equipment", "types_ar": "Inspection Types", "stage_ar": "Stage",
          "notes": "Notes", "priority": "Priority"},
         f"tir_{flt}", title="Technical Inspection Request List", height=_h(len(shown), 500),
-        details_expanded=read_only, panel_height=1100, table_height=1000)
+        panel_height=1100, table_height=1000)
     if sel:
         with detail:
-            with st.expander("Selected Record Details", expanded=read_only):
-                _tir_detail(db.get_tir(sel["doc_no"]), read_only=read_only)
-    
-    
+            selected_tir = db.get_tir(sel["doc_no"])
+            if selected_tir:
+                _tir_detail(selected_tir, read_only=read_only)
+            else:
+                st.warning("The selected Inspection Request could not be loaded.")
+
     # ----------------------------------------------------------------------------
     # Annual Overhaul & Preventive Maintenance Plan
     # تُعتمد في اجتماع نهاية Year خارج المنظومة , ثم يُنزَّل قالب Excel فارغ لكل قسم إنتاج،
