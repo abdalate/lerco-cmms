@@ -4139,16 +4139,106 @@ def page_master():
                                            "dept_ar": "Maintenance Department"},
                                      "eq_tbl", title="Equipment List", height=340,
                                      panel_height=900, table_height=800)
-        if sel and sel["tag_no"]:
+        if sel:
             with detail:
-                with st.expander("Selected Record Details", expanded=False):
-                    hist = db.equipment_history(sel["tag_no"])
-                    st.markdown(f"**Work History {sel['tag_no']}** — Includes plan items that grouped it with other equipment")
-                    if hist:
-                        show_df([dict(h, via="From Plan Item" if h["via_plan"] else "") for h in hist],
-                                {"kind": "Type", "doc_no": "No.", "doc_date": "Date",
-                                 "status_ar": "Status", "plan_code": "Plan Code", "via": "Note"},
-                                _h(len(hist), 240))
+                tag_no = sel.get("tag_no")
+                equipment_name = sel.get("name") or "—"
+                location = sel.get("location") or "—"
+                history = db.equipment_history(tag_no) if tag_no else []
+
+                # Equipment Identification
+                st.markdown("**Equipment Identification**")
+                identity_cols = st.columns(3)
+                for col, label, value in (
+                    (identity_cols[0], "Tag Number", tag_no or "—"),
+                    (identity_cols[1], "Equipment Name", equipment_name),
+                    (identity_cols[2], "Location", location),
+                ):
+                    col.caption(label)
+                    col.markdown(f"**{value}**")
+
+                # Basic Information
+                st.markdown("**Basic Information**")
+                basic_left, basic_right = st.columns(2)
+                with basic_left:
+                    st.caption("Equipment Type")
+                    st.write(sel.get("cls_ar") or "—")
+                    st.caption("Maintenance Department")
+                    st.write(sel.get("dept_ar") or "—")
+                    st.caption("Operating Department")
+                    st.write(db.dept_en(sel.get("op_dept")) if sel.get("op_dept") else "—")
+                with basic_right:
+                    st.caption("Cost Center")
+                    st.write(sel.get("cost_center") or "—")
+                    st.caption("Description")
+                    st.write(sel.get("description") or "—")
+
+                with st.expander("Full Details", expanded=False):
+                    full_details = [
+                        ("Equipment ID", sel.get("id")),
+                        ("Tag Number", tag_no),
+                        ("Equipment Name", sel.get("name")),
+                        ("Location", sel.get("location")),
+                        ("Cost Center", sel.get("cost_center")),
+                        ("Description", sel.get("description")),
+                        ("Equipment Type", sel.get("eq_class")),
+                        ("Maintenance Department", sel.get("maint_dept")),
+                        ("Operating Department", sel.get("op_dept")),
+                        ("Operating Hours", sel.get("run_hours")),
+                        ("Overhaul Interval", sel.get("overhaul_interval")),
+                        ("Last Overhaul Hours", sel.get("last_overhaul_hours")),
+                        ("Last Overhaul Date", sel.get("last_overhaul_date")),
+                        ("Vibration (mm/s)", sel.get("vibration")),
+                        ("Condition", db.CONDITION.get(sel.get("condition"), sel.get("condition"))),
+                        ("Readings Date", sel.get("readings_date")),
+                    ]
+                    for start_index in range(0, len(full_details), 2):
+                        cols = st.columns(2)
+                        for col, (label, value) in zip(cols, full_details[start_index:start_index + 2]):
+                            with col:
+                                st.caption(label)
+                                st.write(value if value not in (None, "") else "—")
+
+                readings_tab, history_tab = st.tabs(["Technical Readings", "Work History"])
+
+                with readings_tab:
+                    st.markdown("**Latest Technical Readings**")
+                    reading_cols = st.columns(3)
+                    readings = (
+                        ("Operating Hours", sel.get("run_hours")),
+                        ("Overhaul Interval", sel.get("overhaul_interval")),
+                        ("Last Overhaul Hours", sel.get("last_overhaul_hours")),
+                        ("Last Overhaul Date", sel.get("last_overhaul_date")),
+                        ("Vibration (mm/s)", sel.get("vibration")),
+                        ("Equipment Condition", db.CONDITION.get(
+                            sel.get("condition"), sel.get("condition")
+                        )),
+                        ("Readings Date", sel.get("readings_date")),
+                    )
+                    for index, (label, value) in enumerate(readings):
+                        col = reading_cols[index % 3]
+                        with col:
+                            st.caption(label)
+                            st.write(value if value not in (None, "") else "—")
+
+                with history_tab:
+                    st.markdown(
+                        f"**Work History — {tag_no or equipment_name}**"
+                        " — Includes plan items that grouped this equipment with others."
+                    )
+                    if history:
+                        show_df(
+                            [dict(item, via="From Plan Item" if item["via_plan"] else "")
+                             for item in history],
+                            {"kind": "Type", "doc_no": "No.", "doc_date": "Date",
+                             "status_ar": "Status", "plan_code": "Plan Code", "via": "Note"},
+                            _h(len(history), 300),
+                        )
+                    elif not tag_no:
+                        st.caption(
+                            "Work history lookup requires a Tag Number. "
+                            "No Tag Number is registered for this equipment."
+                        )
                     else:
                         st.caption("No documents recorded for this equipment yet.")
     with t2:
