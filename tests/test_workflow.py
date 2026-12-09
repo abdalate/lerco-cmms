@@ -285,6 +285,50 @@ def test_job_card_status_cannot_be_updated_after_issue_date(today):
 
 
 
+def test_workflow_status_updates_require_authorized_department(today):
+    wr = db.create_wr(today, "REF", "M", "Role protection", tag_no="AUTH-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Role protection", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="AUTH-01")
+
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.set_job_status(wo, "P", remarks="Awaiting permit", actor="E")
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.set_job_status(wo, "P", remarks="Awaiting permit")
+    db.set_job_status(wo, "P", remarks="Awaiting permit", actor="M")
+
+    jc = db.create_job("JC", today, "M", "Daily job card", requesting_dept="REF",
+                       actor="REF", tag_no="AUTH-JC-01")
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.set_job_status(jc, "P", remarks="Awaiting access", actor="REF")
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.set_job_status(jc, "P", remarks="Awaiting access")
+    db.set_job_status(jc, "P", remarks="Awaiting access", actor="M")
+
+
+def test_work_request_review_requires_planning(today):
+    wr = db.create_wr(today, "REF", "M", "Review role protection",
+                      tag_no="AUTH-WR-01", actor="REF")
+    with pytest.raises(ValueError, match="Only Planning"):
+        db.wr_review(wr, "STUDY", actor="REF")
+    with pytest.raises(ValueError, match="Only Planning"):
+        db.wr_review(wr, "STUDY")
+    db.wr_review(wr, "STUDY", actor="PLN")
+    assert db.query("SELECT status FROM work_requests WHERE doc_no=?", (wr,))[0]["status"] == "STUDY"
+
+
+def test_service_request_status_requires_planning(today):
+    wr = db.create_wr(today, "REF", "M", "Service status role protection",
+                      tag_no="AUTH-SR-01", actor="REF")
+    sr = db.create_sr(today, "SCAFFOLD", "Scaffolding", "REF", wr_no=wr,
+                      actor="PLN", executor="Vendor Auth", tag_no="AUTH-SR-01")
+    with pytest.raises(ValueError, match="Only Planning"):
+        db.set_sr_status(sr, "P", remarks="Awaiting site access", actor="REF")
+    with pytest.raises(ValueError, match="Only Planning"):
+        db.set_sr_status(sr, "P", remarks="Awaiting site access")
+    db.set_sr_status(sr, "P", remarks="Awaiting site access", actor="PLN")
+    assert db.query("SELECT status FROM service_requests WHERE doc_no=?", (sr,))[0]["status"] == "P"
+
+
 def test_work_order_progress_change_is_recorded_in_timeline(today):
     wr = db.create_wr(today, "REF", "M", "Progress test", tag_no="P-900", actor="REF")
     wo = db.create_job("WO", today, "M", "Progress test", wr_no=wr,
