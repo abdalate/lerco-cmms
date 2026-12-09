@@ -1465,10 +1465,10 @@ def add_spare(job_no, stock_no, description, unit, qty, returned=0, actor=None, 
         job = conn.execute("SELECT doc_type, exec_dept, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
-        if not actor_dept or actor_dept != job["exec_dept"]:
-            raise ValueError("Only the assigned maintenance department can record spare parts")
         if job["doc_type"] == "JC":
             raise ValueError("Spare parts cannot be recorded against a Job Card. Close it and raise a Work Request for a Work Order.")
+        if not actor_dept or actor_dept != job["exec_dept"]:
+            raise ValueError("Only the assigned maintenance department can record spare parts")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("Work Order is finally closed; spare parts cannot be added")
         conn.execute(
