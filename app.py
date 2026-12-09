@@ -4037,7 +4037,7 @@ def page_sr():
                         if st.form_submit_button("Save Daily Hours", type="primary"):
                             try:
                                 db.set_sr_daily_hours(no, wd, wk, hr_, note or None,
-                                                       actor=_dept_user["display_name"])
+                                                       actor=_dept_user["display_name"], actor_dept=ROLE)
                                 st.session_state["_flash"] = "Service hours recorded"
                                 rerun_current_page()
                             except ValueError as e:
