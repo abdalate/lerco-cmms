@@ -124,6 +124,10 @@ def test_wr_to_wo_to_acceptance(today):
     db.save_manpower(today, "M", technicians=4, other=5)
     db.add_labor(wo, today, 3, 8, 16, 2, 0)
     db.set_job_status(wo, "C", 100, actor="M")
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.accept_job(wo, "OM", True)
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.accept_job(wo, None, True)
     db.accept_job(wo, "REF", True)
     with pytest.raises(ValueError):                      # closed after acceptance
         db.set_job_status(wo, "O", 10, actor="M")
@@ -213,8 +217,10 @@ def test_service_request_progress_acceptance_and_return(today):
     requester_item = next(x for x in db.my_items("REF") if x["doc_no"] == wr)
     assert sr in requester_item["awaiting_sr"]
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Only the requesting department"):
         db.accept_sr(sr, "OM", True)
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.accept_sr(sr, None, True)
     with pytest.raises(ValueError):
         db.accept_sr(sr, "REF", False, "")
 
