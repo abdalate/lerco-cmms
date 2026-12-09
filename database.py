@@ -2827,7 +2827,7 @@ def create_tir(doc_date, wr_no, scope, tag_no=None, equipment_name=None,
     """يصدر التخطيط (PLN) طلب تفتيش فني مرتبطاً بطلب عمل WR
     ويُوجَّه إلى قسم التفتيش (INSP) لإكماله بالنتائج والتوصيات."""
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
-    if actor not in (None, "PLN"):
+    if actor != "PLN":
         raise ValueError("Inspection Requests are issued by Planning only")
     if not wr_no:
         raise ValueError("Cannot issue an Inspection Request without a Work Request")
@@ -2870,6 +2870,8 @@ def submit_tir(doc_no, findings, recommendations=None, wps_spec=None,
                coating_system=None, actor=None, condition=None, vibration=None,
                form_data=None):
     """قسم التفتيش (INSP) يُكمل التقرير بالملاحظات والتوصيات."""
+    if actor != "INSP":
+        raise ValueError("Only Inspection can submit the technical inspection report")
     if not (findings or "").strip():
         raise ValueError("Findings are required")
     with tx() as conn:
@@ -2924,6 +2926,8 @@ def submit_tir(doc_no, findings, recommendations=None, wps_spec=None,
 
 def save_tir_form(doc_no, form_data, actor=None):
     """Saves the INSP form as a draft (no closing). A pending request moves to 'in progress'."""
+    if actor != "INSP":
+        raise ValueError("Only Inspection can save the technical inspection report")
     with tx() as conn:
         t = conn.execute("SELECT status, form_json FROM inspection_reports WHERE doc_no=?",
                          (doc_no,)).fetchone()
@@ -2960,6 +2964,8 @@ def save_tir_form(doc_no, form_data, actor=None):
 
 def set_tir_status(doc_no, status, actor=None):
     """تحديث حالة طلب التفتيش (P معلق / O قيد التفتيش / C مكتمل)."""
+    if actor != "INSP":
+        raise ValueError("Only Inspection can update the technical inspection status")
     if status not in STATUS:
         raise ValueError("Invalid status")
     with tx() as conn:
@@ -3081,7 +3087,7 @@ def tir_for_job(job):
 def tir_study(doc_no, reqs, actor=None):
     """التفتيش يدرس الطلب ويرسل متطلباته للتخطيط (قد تكون فارغة = لا تحضيرات).
     reqs: [{id?, kind, detail}]. المتطلب الذي صدر له مستند لا يُعدَّل ولا يُحذف."""
-    if actor not in (None, "INSP"):
+    if actor != "INSP":
         raise ValueError("Only Inspection records inspection requirements")
     with tx() as conn:
         t = conn.execute("SELECT * FROM inspection_reports WHERE doc_no=?", (doc_no,)).fetchone()
@@ -3178,7 +3184,7 @@ def tir_open_reqs(wr_no):
 
 def tir_link_req(tir_no, req_id, doc_no, actor=None):
     """التخطيط يربط المستند الصادر (WO / SR على نفس طلب العمل) بمتطلب التفتيش."""
-    if actor not in (None, "PLN"):
+    if actor != "PLN":
         raise ValueError("Only Planning links documents to inspection requirements")
     with tx() as conn:
         t = conn.execute("SELECT * FROM inspection_reports WHERE doc_no=?", (tir_no,)).fetchone()
@@ -3229,13 +3235,18 @@ def tir_sent_for_wr(wr_no):
 def link_wr_to_tir(wr_no, tir_no, actor=None):
     """طلب عمل جديد من الجهة الطالبة لتنفيذ توصيات تقرير تفتيش أُرسل إليها."""
     with tx() as conn:
-        t = conn.execute("SELECT sent_at, sent_with_recs FROM inspection_reports WHERE doc_no=?",
+        t = conn.execute("SELECT sent_at, sent_with_recs, wr_no FROM inspection_reports WHERE doc_no=?",
                          (tir_no,)).fetchone()
         if not t or not t["sent_at"] or not t["sent_with_recs"]:
             raise ValueError("The inspection report was not sent with recommendations")
-        w = conn.execute("SELECT src_tir FROM work_requests WHERE doc_no=?", (wr_no,)).fetchone()
+        source = conn.execute("SELECT requesting_dept FROM work_requests WHERE doc_no=?",
+                              (t["wr_no"],)).fetchone()
+        w = conn.execute("SELECT requesting_dept, src_tir FROM work_requests WHERE doc_no=?",
+                         (wr_no,)).fetchone()
         if not w:
             raise ValueError("Work Request does not exist")
+        if not source or not actor or actor != source["requesting_dept"] or w["requesting_dept"] != source["requesting_dept"]:
+            raise ValueError("Only the requesting department can link its Work Request to this inspection report")
         if w["src_tir"] == tir_no:
             return
         conn.execute("UPDATE work_requests SET src_tir=? WHERE doc_no=?", (tir_no, wr_no))
