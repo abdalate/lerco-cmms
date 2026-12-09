@@ -1460,11 +1460,13 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
                   field="Daily labor", old_value=old_summary, new_value=new_summary)
 
 
-def add_spare(job_no, stock_no, description, unit, qty, returned=0, actor=None):
+def add_spare(job_no, stock_no, description, unit, qty, returned=0, actor=None, actor_dept=None):
     with tx() as conn:
-        job = conn.execute("SELECT doc_type, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
+        job = conn.execute("SELECT doc_type, exec_dept, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
+        if not actor_dept or actor_dept != job["exec_dept"]:
+            raise ValueError("Only the assigned maintenance department can record spare parts")
         if job["doc_type"] == "JC":
             raise ValueError("Spare parts cannot be recorded against a Job Card. Close it and raise a Work Request for a Work Order.")
         if job["accepted_date"] or job["auto_closed_at"]:
@@ -1804,6 +1806,8 @@ def set_sr_daily_hours(sr_no, work_date, workers=0, hours=0, note=None, actor=No
 
 
 def add_sr_material(sr_no, stock_no, description, unit, qty, returned=0, actor=None):
+    if actor != "PLN":
+        raise ValueError("Only Planning can record materials against a Service Request")
     if not _clean(description):
         raise ValueError("Material description is required")
     if (qty or 0) < 0 or (returned or 0) < 0:
