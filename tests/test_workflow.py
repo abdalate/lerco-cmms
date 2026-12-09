@@ -505,7 +505,7 @@ def test_work_group_actions_require_planning_actor(today):
     db.link_to_group(wr, group, actor="PLN")
     assert db.query("SELECT group_no FROM work_requests WHERE doc_no=?", (wr,))[0]["group_no"] == group
     db.link_to_group(wr, None, actor="PLN")
-    assert db.get_work_request(wr)["group_no"] is None
+    assert db.query("SELECT group_no FROM work_requests WHERE doc_no=?", (wr,))[0]["group_no"] is None
 
 
 def test_work_group_reassignment_logs_unlink_and_link_once(today):
