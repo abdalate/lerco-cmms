@@ -3008,7 +3008,7 @@ def page_my_requests(read_only=False):
 # التخطيط: الرئيسية + مراجعة الطلبات
 # ----------------------------------------------------------------------------
 def _render_planning_queue_details(item):
-    """Render the selected Work Queue record using its document-specific read-only details."""
+    """Render the selected Work Queue record with consistent, read-only details."""
     doc_no = item.get("reference")
     doc_type = item.get("type")
 
@@ -3028,49 +3028,81 @@ def _render_planning_queue_details(item):
             return
         w = with_equip(rows)[0]
         requester = w.get("requesting_entity") or db.dept_label(w.get("requesting_dept"))
-        st.markdown(f"**Request No.:** {ltr(w['doc_no'])} · **Status:** {db.WR_STATUS.get(w['status'], w['status'])}")
-        st.markdown("#### Request Information")
-        fields = [
-            ("Requesting Department / Entity", requester),
-            ("Requested Executing Department", ex_label(w.get("exec_dept"))),
-            ("Requested Item", NEED_LABELS.get(w.get("need"), w.get("need") or "—")),
-            ("Priority", priority_badge(w.get("priority"))),
-            ("Date", ltr(w.get("doc_date") or "—")),
-            ("Equipment", w.get("equip") or "—"),
-            ("Contact", w.get("contact") or "—"),
-            ("Cost Center", w.get("cost_center") or "—"),
-            ("Materials", w.get("materials") or "—"),
-            ("Special Equipment", w.get("special_equip") or "—"),
-        ]
-        for label, value in fields:
-            if label == "Priority":
-                st.markdown(f"**{label}:** {value or '—'}", unsafe_allow_html=True)
-            else:
-                st.markdown(f"**{label}:** {value or '—'}")
-        if w.get("parent_job"):
-            st.info(f"Raised during execution of Work Order {w['parent_job']}")
-        if w.get("src_tir"):
-            st.info(f"Raised following Inspection Report {w['src_tir']}")
-        if w.get("src_jc"):
-            st.info(f"Raised from Job Card {w['src_jc']}")
-        st.markdown("#### Work Description")
+        status_name = db.WR_STATUS.get(w.get("status"), w.get("status") or "—")
+
+        st.markdown(f"**Work Request:** {ltr(w['doc_no'])}")
+        left, right = st.columns(2)
+        with left:
+            st.caption("Issue Date")
+            st.write(ltr(w.get("doc_date") or "—"))
+            st.caption("Requesting Department / Entity")
+            st.write(requester or "—")
+            st.caption("Equipment")
+            st.write(w.get("equip") or "—")
+        with right:
+            st.caption("Current Status")
+            st.write(status_name)
+            st.caption("Executing Department")
+            st.write(ex_label(w.get("exec_dept"), True) or "—")
+            st.caption("Priority")
+            st.markdown(priority_badge(w.get("priority")), unsafe_allow_html=True)
+        st.caption("Work Description")
         st.write(w.get("description") or "—")
-        pinfo = db.plan_wr_info(w["doc_no"]) if w.get("plan_ref") else None
-        if pinfo:
-            st.markdown("#### Annual Plan Link Details")
-            st.write({
-                "Item Code": pinfo.get("code") or "—",
-                "Equipment Type": pinfo.get("eq_type") or "Equipment",
-                "Plan Type": db.PLAN_TYPES.get(pinfo.get("plan_type"), pinfo.get("plan_type")),
-                "Month": db.MONTHS_EN[pinfo["month"] - 1] if pinfo.get("month") else "—",
-                "Year": pinfo.get("year") or "—",
-                "Equipment Tags": ", ".join(pinfo.get("tags") or []),
-                "Executing Departments": " + ".join(db.plan_dept_en(x) for x in pinfo.get("depts") or []),
-                "Plan Notes": pinfo.get("notes") or "—",
-            })
-        jobs, srs = db.wr_children(w["doc_no"])
-        if jobs or srs:
-            st.markdown("#### Documents Issued for this Request")
+
+        with st.expander("Full Details", expanded=False):
+            detail_rows = [
+                ("Requested Item", NEED_LABELS.get(w.get("need"), w.get("need") or "—")),
+                ("Contact", w.get("contact") or "—"),
+                ("Cost Center", w.get("cost_center") or "—"),
+                ("Materials", w.get("materials") or "—"),
+                ("Special Equipment", w.get("special_equip") or "—"),
+                ("Notes", w.get("notes") or "—"),
+                ("Required By", w.get("required_by") or "—"),
+            ]
+            for offset in range(0, len(detail_rows), 2):
+                cols = st.columns(2)
+                for col, (label, value) in zip(cols, detail_rows[offset:offset + 2]):
+                    with col:
+                        st.caption(label)
+                        st.write(value)
+            if w.get("parent_job"):
+                st.caption("Parent Work Order")
+                st.write(w["parent_job"])
+            if w.get("src_tir"):
+                st.caption("Source Inspection Report")
+                st.write(w["src_tir"])
+            if w.get("src_jc"):
+                st.caption("Source Job Card")
+                st.write(w["src_jc"])
+            pinfo = db.plan_wr_info(w["doc_no"]) if w.get("plan_ref") else None
+            if pinfo:
+                st.markdown("**Annual Plan Link Details**")
+                st.write({
+                    "Item Code": pinfo.get("code") or "—",
+                    "Equipment Type": pinfo.get("eq_type") or "Equipment",
+                    "Plan Type": db.PLAN_TYPES.get(pinfo.get("plan_type"), pinfo.get("plan_type")),
+                    "Month": db.MONTHS_EN[pinfo["month"] - 1] if pinfo.get("month") else "—",
+                    "Year": pinfo.get("year") or "—",
+                    "Equipment Tags": ", ".join(pinfo.get("tags") or []),
+                    "Executing Departments": " + ".join(
+                        db.plan_dept_en(x) for x in pinfo.get("depts") or []
+                    ),
+                    "Plan Notes": pinfo.get("notes") or "—",
+                })
+
+        status_tab, related_tab, timeline_tab = st.tabs(
+            ["Status", "Related Documents", "Activity Timeline"]
+        )
+        with status_tab:
+            st.markdown("**Current Status**")
+            st.write(status_name)
+            if w.get("reject_reason"):
+                st.warning(f"Rejection / Return Reason: {w['reject_reason']}")
+            if w.get("review_note"):
+                st.caption("Planning Review Notes")
+                st.write(w["review_note"])
+        with related_tab:
+            jobs, srs = db.wr_children(w["doc_no"])
             related = [
                 {"Document No.": x["doc_no"], "Type": "Work Order",
                  "Department / Company": db.dept_en(x.get("exec_dept")) or "—",
@@ -3082,8 +3114,13 @@ def _render_planning_queue_details(item):
                  "Status": fmt_status(x.get("status"))}
                 for x in srs
             ]
-            show_df(related, height=160)
-        show_timeline_section(w["doc_no"])
+            if related:
+                show_df(related, height=_h(len(related), 220))
+            else:
+                st.caption("No related documents have been issued.")
+            _sent_reports(w["doc_no"])
+        with timeline_tab:
+            show_timeline(w["doc_no"])
         return
 
     if doc_type == "Service Request":
@@ -3092,53 +3129,99 @@ def _render_planning_queue_details(item):
             st.warning("The selected Service Request could not be found.")
             return
         sr = rows[0]
-        service_name = db.SERVICE_TYPES.get(sr.get("service_type"), sr.get("service_type") or "—")
-        status_name = ("Awaiting Requester Acceptance"
-                       if sr.get("status") == "C" and not sr.get("accepted_date")
-                       else fmt_status(sr.get("status")))
-        st.markdown(f"**{sr['doc_no']}** — {service_name}")
-        st.markdown(f"**Executing Party:** {sr.get('executor') or '—'} · "
-                    f"**Requester:** {db.dept_en(sr.get('requesting_dept')) or '—'} · "
-                    f"**Equipment:** {sr.get('equip') or '—'}")
-        st.markdown("#### Service Request Information")
-        info = [
-            ("Status", status_name),
-            ("Progress", f"{int(sr.get('progress') or 0)}%"),
-            ("Issue Date", ltr(sr.get("doc_date") or "—")),
-            ("From Date", ltr(sr.get("from_date") or "—")),
-            ("To Date", ltr(sr.get("to_date") or "—")),
-            ("Work Request", sr.get("wr_no") or "—"),
-            ("Work Order", sr.get("job_no") or "—"),
-        ]
-        for label, value in info:
-            st.markdown(f"**{label}:** {value}")
-        st.markdown("#### Description")
+        service_name = db.SERVICE_TYPES.get(
+            sr.get("service_type"), sr.get("service_type") or "—"
+        )
+        status_name = (
+            "Awaiting Requester Acceptance"
+            if sr.get("status") == "C" and not sr.get("accepted_date")
+            else fmt_status(sr.get("status"))
+        )
+        st.markdown(f"**Service Request:** {ltr(sr['doc_no'])} · {service_name}")
+        left, right = st.columns(2)
+        with left:
+            st.caption("Issue Date")
+            st.write(ltr(sr.get("doc_date") or "—"))
+            st.caption("Requesting Department")
+            st.write(db.dept_en(sr.get("requesting_dept")) or "—")
+            st.caption("Equipment")
+            st.write(sr.get("equip") or "—")
+        with right:
+            st.caption("Current Status")
+            st.write(status_name or "—")
+            st.caption("Executing Party")
+            st.write(sr.get("executor") or "—")
+            st.caption("Progress")
+            progress = max(0, min(100, int(sr.get("progress") or 0)))
+            st.write(f"{progress}%")
+        st.caption("Description")
         st.write(sr.get("description") or "—")
-        if sr.get("remarks"):
-            st.markdown("#### Notes")
-            st.write(sr["remarks"])
-        if sr.get("accepted_date"):
-            st.success(f"Accepted by {db.dept_en(sr.get('accepted_by')) or sr.get('accepted_by') or '—'} "
-                       f"on {sr['accepted_date']}.")
-        elif sr.get("status") == "C":
-            st.warning("Service completed — awaiting acceptance by the requesting department.")
-        tabs = st.tabs(["Work Hours", "Inventory & Materials"])
-        with tabs[0]:
-            hrs = db.query("SELECT work_date, workers, hours, note FROM sr_labor_log "
-                           "WHERE sr_no=? ORDER BY work_date DESC", (doc_no,))
+
+        with st.expander("Full Details", expanded=False):
+            details = [
+                ("From Date", sr.get("from_date") or "—"),
+                ("To Date", sr.get("to_date") or "—"),
+                ("Work Request", sr.get("wr_no") or "—"),
+                ("Work Order", sr.get("job_no") or "—"),
+                ("Remarks", sr.get("remarks") or "—"),
+                ("Cost Center", sr.get("cost_center") or "—"),
+            ]
+            for offset in range(0, len(details), 2):
+                cols = st.columns(2)
+                for col, (label, value) in zip(cols, details[offset:offset + 2]):
+                    with col:
+                        st.caption(label)
+                        st.write(value)
+            if sr.get("accepted_date"):
+                st.caption("Acceptance")
+                st.write(
+                    f"Accepted by {db.dept_en(sr.get('accepted_by')) or sr.get('accepted_by') or '—'} "
+                    f"on {sr['accepted_date']}."
+                )
+
+        status_tab, hours_tab, materials_tab, related_tab, timeline_tab = st.tabs(
+            ["Status", "Work Hours", "Inventory & Materials",
+             "Related Documents", "Activity Timeline"]
+        )
+        with status_tab:
+            st.markdown("**Current Status**")
+            st.write(status_name or "—")
+            st.progress(progress / 100)
+            if sr.get("accepted_date"):
+                st.success(
+                    f"Accepted by {db.dept_en(sr.get('accepted_by')) or sr.get('accepted_by') or '—'} "
+                    f"on {sr['accepted_date']}."
+                )
+            elif sr.get("status") == "C":
+                st.warning("Service completed — awaiting acceptance by the requesting department.")
+        with hours_tab:
+            hrs = db.query(
+                "SELECT work_date, workers, hours, note FROM sr_labor_log "
+                "WHERE sr_no=? ORDER BY work_date DESC", (doc_no,)
+            )
             if hrs:
                 st.metric("Total Hours", f"{sum(float(x.get('hours') or 0) for x in hrs):g}")
             show_df(hrs, {"work_date": "Date", "workers": "Workers",
                           "hours": "Hours", "note": "Note"}, 190)
-        with tabs[1]:
+        with materials_tab:
             materials = db.query("SELECT * FROM sr_materials WHERE sr_no=?", (doc_no,))
             show_df(materials, {"stock_no": "Stock No.", "description": "Description",
                                 "unit": "Unit", "qty": "Quantity", "returned": "Returned"}, 190)
-        show_timeline_section(doc_no)
+        with related_tab:
+            related = []
+            if sr.get("wr_no"):
+                related.append({"Type": "Work Request", "Document No.": sr["wr_no"]})
+            if sr.get("job_no"):
+                related.append({"Type": "Work Order", "Document No.": sr["job_no"]})
+            if related:
+                show_df(related, height=_h(len(related), 180))
+            else:
+                st.caption("No related documents are linked.")
+        with timeline_tab:
+            show_timeline(sr["doc_no"])
         return
 
     st.info("Select a Work Request, Work Order, or Service Request to view its details.")
-
 
 def page_planning_home():
     """Prepare live Planning data, then delegate presentation to the UI package."""
