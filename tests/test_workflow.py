@@ -353,13 +353,13 @@ def test_job_card_issue_requires_requester_or_support_department(today):
     with pytest.raises(ValueError, match="Only the requesting department"):
         db.create_job("JC", today, "M", "Missing actor", requesting_dept="REF")
     jc = db.create_job("JC", today, "M", "Authorized support issue",
-                       requesting_dept="REF", actor="PLN")
+                       requesting_dept="REF", actor="PLN", tag_no="AUTH-JC-ISSUE-01")
     assert db.get_job(jc)["doc_type"] == "JC"
 
 
 def test_job_card_close_and_stock_check_require_assigned_department(today):
     jc = db.create_job("JC", today, "M", "Close authorization",
-                       requesting_dept="REF", actor="REF")
+                       requesting_dept="REF", actor="REF", tag_no="AUTH-JC-CLOSE-01")
     with pytest.raises(ValueError, match="assigned maintenance department"):
         db.close_job_planning(jc, "OTHER", "Needs planning", "E")
     with pytest.raises(ValueError, match="assigned maintenance department"):
