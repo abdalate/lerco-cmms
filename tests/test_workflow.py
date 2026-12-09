@@ -264,6 +264,38 @@ def test_job_card_rejects_spare_parts(today):
         db.add_spare(jc, "SP-1", "Bearing", "EA", 1)
 
 
+def test_work_order_spare_parts_require_assigned_maintenance_department(today):
+    wr = db.create_wr(today, "REF", "M", "Spare part authorization",
+                      tag_no="AUTH-SPARE-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Spare part authorization", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="AUTH-SPARE-01")
+
+    for actor_dept in (None, "E", "PLN"):
+        with pytest.raises(ValueError, match="assigned maintenance department"):
+            db.add_spare(wo, "SP-AUTH-01", "Bearing", "EA", 1,
+                         actor="Unauthorized User", actor_dept=actor_dept)
+
+    assert not db.query("SELECT 1 FROM spare_parts WHERE job_no=?", (wo,))
+    db.add_spare(wo, "SP-AUTH-01", "Bearing", "EA", 1,
+                 actor="Mechanical User", actor_dept="M")
+    assert db.query("SELECT 1 FROM spare_parts WHERE job_no=?", (wo,))
+
+
+def test_service_request_materials_require_planning_actor(today):
+    wr = db.create_wr(today, "REF", "M", "SR material authorization",
+                      tag_no="AUTH-SRMAT-01", actor="REF")
+    sr = db.create_sr(today, "PAINT", "Painting", "REF", wr_no=wr,
+                      actor="PLN", executor="Material Vendor", tag_no="AUTH-SRMAT-01")
+
+    for actor in (None, "OM", "M"):
+        with pytest.raises(ValueError, match="Only Planning can record materials"):
+            db.add_sr_material(sr, "MAT-AUTH-01", "Paint", "L", 5, actor=actor)
+
+    assert not db.query("SELECT 1 FROM sr_materials WHERE sr_no=?", (sr,))
+    db.add_sr_material(sr, "MAT-AUTH-01", "Paint", "L", 5, actor="PLN")
+    assert db.query("SELECT 1 FROM sr_materials WHERE sr_no=?", (sr,))
+
+
 def test_job_card_rejects_service_request_link(today):
     jc = db.create_job("JC", today, "M", "Minor repair", tag_no="JC-TEST-01", requesting_dept="REF", actor="REF")
     wr = db.create_wr(today, "REF", "M", "Additional service", tag_no="JC-TEST-01", actor="REF")
