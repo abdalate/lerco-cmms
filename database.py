@@ -918,6 +918,12 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
         raise ValueError("A Job Card cannot be linked directly to a Work Request; close it and raise a new Work Request if more work is needed")
     if exec_dept not in dept_codes("MAINTENANCE"):
         raise ValueError("Executing department must be M, E, or I")
+    if doc_type == "JC":
+        requesting_dept = data.get("requesting_dept")
+        if (not actor or actor not in dept_codes()
+                or actor in dept_codes("MAINTENANCE")
+                or requesting_dept not in dept_codes("PRODUCTION")):
+            raise ValueError("Only an authorized requesting or support department can issue a Job Card")
     if not (description or "").strip():
         raise ValueError("Description is required")
     vals = {k: data.get(k) for k in JOB_FIELDS}
@@ -1342,14 +1348,16 @@ def get_daily_labor_capacity(report_date, dept):
 
 
 def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
-              ot_hours=0, cont_hours=0, note=None, actor=None):
+              ot_hours=0, cont_hours=0, note=None, actor=None, actor_dept=None):
     for v in (workers, spv_hours, tech_hours, ot_hours, cont_hours):
         if v is None or v < 0:
             raise ValueError("Values cannot be negative")
     with tx() as conn:
-        job = conn.execute("SELECT doc_type, doc_date, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
+        job = conn.execute("SELECT doc_type, doc_date, exec_dept, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
+        if job["doc_type"] == "JC" and (not actor_dept or actor_dept != job["exec_dept"]):
+            raise ValueError("Only the assigned maintenance department can record Job Card hours")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("Work Order is finally closed; hours cannot be recorded")
         if job["doc_type"] == "JC" and _iso(work_date) != job["doc_date"]:
@@ -1391,16 +1399,18 @@ def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
 
 
 def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
-                    ot_hours=0, cont_hours=0, actor=None):
+                    ot_hours=0, cont_hours=0, actor=None, actor_dept=None):
     """يحفظ ساعات يوم واحد لعمل واحد: يستبدل ما سُجّل لنفس العمل والتاريخ
     (وإذا كانت كل القيم صفراً يحذف السجل)."""
     vals = (workers, spv_hours, tech_hours, ot_hours, cont_hours)
     if any(v is None or v < 0 for v in vals):
         raise ValueError("Values cannot be negative")
     with tx() as conn:
-        job = conn.execute("SELECT doc_type, doc_date, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
+        job = conn.execute("SELECT doc_type, doc_date, exec_dept, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
+        if job["doc_type"] == "JC" and (not actor_dept or actor_dept != job["exec_dept"]):
+            raise ValueError("Only the assigned maintenance department can modify Job Card hours")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("Work Order is finally closed; its hours cannot be modified")
         if job["doc_type"] == "JC" and _iso(work_date) != job["doc_date"]:
@@ -4007,12 +4017,14 @@ def close_job_planning(doc_no, reason, note, actor=None):
             raise ValueError("Only a Job Card can be closed this way — a Work Order is completed or reopened")
         if j["status"] == "C":
             raise ValueError("The Job Card is already closed")
+        if not actor or actor != j["exec_dept"]:
+            raise ValueError("Only the assigned maintenance department can close a Job Card for Planning")
         today = NOW_FN().date().isoformat()
         conn.execute("UPDATE jobs SET status='C', end_date=?, start_date=COALESCE(start_date,?),"
                      " close_reason=?, close_note=?, accepted_date=?, accepted_by=?,"
                      " updated_at=datetime('now') WHERE doc_no=?",
-                     (today, j["doc_date"], reason, note, today, actor or j["exec_dept"], doc_no))
-        log_event(conn, doc_no, "JC_CLOSED_PLN", actor or j["exec_dept"],
+                     (today, j["doc_date"], reason, note, today, actor, doc_no))
+        log_event(conn, doc_no, "JC_CLOSED_PLN", actor,
                   f"{JC_CLOSE_REASONS[reason]} — {note}")
 
 
