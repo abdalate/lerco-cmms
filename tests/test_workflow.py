@@ -296,6 +296,27 @@ def test_service_request_materials_require_planning_actor(today):
     assert db.query("SELECT 1 FROM sr_materials WHERE sr_no=?", (sr,))
 
 
+
+def test_service_request_daily_hours_require_planning_actor(today):
+    wr = db.create_wr(today, "REF", "M", "SR labor authorization",
+                      tag_no="AUTH-SR-HOURS-01", actor="REF")
+    sr = db.create_sr(today, "PAINT", "Painting", "REF", wr_no=wr,
+                      actor="PLN", executor="Labor Vendor", tag_no="AUTH-SR-HOURS-01")
+
+    for actor_dept in (None, "OM", "M"):
+        with pytest.raises(ValueError, match="Only Planning can record or modify Service Request hours"):
+            db.set_sr_daily_hours(sr, today, workers=2, hours=6,
+                                  actor="Unauthorized User", actor_dept=actor_dept)
+
+    assert not db.query("SELECT 1 FROM sr_labor_log WHERE sr_no=?", (sr,))
+    db.set_sr_daily_hours(sr, today, workers=2, hours=6, note="Painting crew",
+                          actor="Planning User", actor_dept="PLN")
+    row = db.query("SELECT workers, hours, note FROM sr_labor_log WHERE sr_no=?",
+                   (sr,))[0]
+    assert row["workers"] == 2 and row["hours"] == 6
+    assert row["note"] == "Painting crew"
+    assert "SR_LABOR_RECORDED" in [e["event"] for e in db.timeline(sr)]
+
 def test_job_card_rejects_service_request_link(today):
     jc = db.create_job("JC", today, "M", "Minor repair", tag_no="JC-TEST-01", requesting_dept="REF", actor="REF")
     wr = db.create_wr(today, "REF", "M", "Additional service", tag_no="JC-TEST-01", actor="REF")
