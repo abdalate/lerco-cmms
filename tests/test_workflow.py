@@ -545,3 +545,48 @@ def test_job_card_source_relationship_is_visible_from_both_sides(today):
     assert [e["note"] for e in source_events] == [jc, second_jc]
     assert any(e["event"] == "WR_FROM_JC" and e["doc_no"] == wr
                for e in db.timeline(jc))
+
+def test_tir_actions_require_their_authorized_roles(today):
+    wr = db.create_wr(today, "REF", "M", "TIR authorization", tag_no="TIR-AUTH-01", actor="REF")
+    tir = db.create_tir(today, wr, "Visual inspection", actor="PLN")
+
+    with pytest.raises(ValueError, match="issued by Planning"):
+        db.create_tir(today, wr, "Visual inspection", actor=None)
+    with pytest.raises(ValueError, match="issued by Planning"):
+        db.create_tir(today, wr, "Visual inspection", actor="INSP")
+
+    for actor in (None, "PLN", "REF"):
+        with pytest.raises(ValueError, match="Only Inspection"):
+            db.tir_study(tir, [], actor=actor)
+        with pytest.raises(ValueError, match="Only Inspection"):
+            db.save_tir_form(tir, {"notes": "Draft"}, actor=actor)
+        with pytest.raises(ValueError, match="Only Inspection"):
+            db.submit_tir(tir, "Findings", actor=actor)
+        with pytest.raises(ValueError, match="Only Inspection"):
+            db.set_tir_status(tir, "O", actor=actor)
+
+    with pytest.raises(ValueError, match="Only Planning"):
+        db.tir_link_req(tir, "R1", "WO-UNKNOWN", actor=None)
+    with pytest.raises(ValueError, match="Only Planning"):
+        db.tir_link_req(tir, "R1", "WO-UNKNOWN", actor="INSP")
+
+
+def test_link_work_request_to_tir_requires_original_requesting_department(today):
+    source_wr = db.create_wr(today, "REF", "M", "TIR recommendation source",
+                             tag_no="TIR-LINK-01", actor="REF")
+    tir = db.create_tir(today, source_wr, "Visual inspection", actor="PLN")
+    db.submit_tir(tir, "Inspection findings", recommendations="Repair required", actor="INSP")
+    db.tir_send(tir, "PLN", has_recs=True)
+
+    other_wr = db.create_wr(today, "OM", "M", "Unrelated follow-up",
+                            tag_no="TIR-LINK-02", actor="OM")
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.link_wr_to_tir(other_wr, tir, actor="OM")
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.link_wr_to_tir(other_wr, tir, actor="REF")
+
+    follow_up_wr = db.create_wr(today, "REF", "M", "Authorized follow-up",
+                                tag_no="TIR-LINK-03", actor="REF")
+    db.link_wr_to_tir(follow_up_wr, tir, actor="REF")
+    row = db.query("SELECT src_tir FROM work_requests WHERE doc_no=?", (follow_up_wr,))[0]
+    assert row["src_tir"] == tir
