@@ -481,6 +481,33 @@ def test_daily_labor_update_preserves_existing_labor_note(today):
     assert row["note"] == "Permit reference recorded"
 
 
+def test_work_group_actions_require_planning_actor(today):
+    wr = db.create_wr(today, "REF", "M", "Work Group authorization",
+                      tag_no="WG-AUTH-01", actor="REF")
+
+    with pytest.raises(ValueError, match="Only Planning can create Work Groups"):
+        db.create_group(today, "Unauthorized group", requesting_dept="REF")
+    with pytest.raises(ValueError, match="Only Planning can create Work Groups"):
+        db.create_group(today, "Unauthorized group", requesting_dept="REF", actor="OM")
+
+    group = db.create_group(today, "Authorized group", requesting_dept="REF", actor="PLN")
+    assert db.get_work_group(group)["group_no"] == group
+
+    for actor in (None, "OM"):
+        with pytest.raises(ValueError, match="Only Planning can link or unlink"):
+            db.link_to_group(wr, group, actor=actor)
+        with pytest.raises(ValueError, match="Only Planning can link or unlink"):
+            db.link_to_group(wr, None, actor=actor)
+
+    # Denied actions must not change the Work Request's membership.
+    assert db.get_work_request(wr)["group_no"] is None
+
+    db.link_to_group(wr, group, actor="PLN")
+    assert db.get_work_request(wr)["group_no"] == group
+    db.link_to_group(wr, None, actor="PLN")
+    assert db.get_work_request(wr)["group_no"] is None
+
+
 def test_work_group_reassignment_logs_unlink_and_link_once(today):
     wr = db.create_wr(today, "REF", "M", "Move between groups", tag_no="TL-WG-02", actor="REF")
     old_group = db.create_group(today, "Original group", requesting_dept="REF",
