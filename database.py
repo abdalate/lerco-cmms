@@ -921,9 +921,9 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
     if doc_type == "JC":
         requesting_dept = data.get("requesting_dept")
         if (not actor or actor not in dept_codes()
-                or actor in dept_codes("MAINTENANCE")
-                or requesting_dept not in dept_codes("PRODUCTION")):
-            raise ValueError("Only an authorized requesting or support department can issue a Job Card")
+                or requesting_dept not in dept_codes("PRODUCTION")
+                or (actor not in dept_codes("SUPPORT") and actor != requesting_dept)):
+            raise ValueError("Only the requesting department or an authorized support department can issue a Job Card")
     if not (description or "").strip():
         raise ValueError("Description is required")
     vals = {k: data.get(k) for k in JOB_FIELDS}
