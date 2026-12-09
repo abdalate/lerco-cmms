@@ -491,7 +491,7 @@ def test_work_group_actions_require_planning_actor(today):
         db.create_group(today, "Unauthorized group", requesting_dept="REF", actor="OM")
 
     group = db.create_group(today, "Authorized group", requesting_dept="REF", actor="PLN")
-    assert db.get_work_group(group)["group_no"] == group
+    assert db.query("SELECT group_no FROM work_groups WHERE group_no=?", (group,))[0]["group_no"] == group
 
     for actor in (None, "OM"):
         with pytest.raises(ValueError, match="Only Planning can link or unlink"):
@@ -500,10 +500,10 @@ def test_work_group_actions_require_planning_actor(today):
             db.link_to_group(wr, None, actor=actor)
 
     # Denied actions must not change the Work Request's membership.
-    assert db.get_work_request(wr)["group_no"] is None
+    assert db.query("SELECT group_no FROM work_requests WHERE doc_no=?", (wr,))[0]["group_no"] is None
 
     db.link_to_group(wr, group, actor="PLN")
-    assert db.get_work_request(wr)["group_no"] == group
+    assert db.query("SELECT group_no FROM work_requests WHERE doc_no=?", (wr,))[0]["group_no"] == group
     db.link_to_group(wr, None, actor="PLN")
     assert db.get_work_request(wr)["group_no"] is None
 
