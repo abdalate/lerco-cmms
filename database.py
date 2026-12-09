@@ -1358,8 +1358,8 @@ def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
         job = conn.execute("SELECT doc_type, doc_date, exec_dept, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
-        if job["doc_type"] == "JC" and (not actor_dept or actor_dept != job["exec_dept"]):
-            raise ValueError("Only the assigned maintenance department can record Job Card hours")
+        if not actor_dept or actor_dept != job["exec_dept"]:
+            raise ValueError("Only the assigned maintenance department can record work hours")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("Work Order is finally closed; hours cannot be recorded")
         if job["doc_type"] == "JC" and _iso(work_date) != job["doc_date"]:
@@ -1411,8 +1411,8 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
         job = conn.execute("SELECT doc_type, doc_date, exec_dept, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
-        if job["doc_type"] == "JC" and (not actor_dept or actor_dept != job["exec_dept"]):
-            raise ValueError("Only the assigned maintenance department can modify Job Card hours")
+        if not actor_dept or actor_dept != job["exec_dept"]:
+            raise ValueError("Only the assigned maintenance department can modify work hours")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("Work Order is finally closed; its hours cannot be modified")
         if job["doc_type"] == "JC" and _iso(work_date) != job["doc_date"]:
