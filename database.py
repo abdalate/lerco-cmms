@@ -1043,6 +1043,8 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
+        if not actor or actor != job["exec_dept"]:
+            raise ValueError("Only the assigned maintenance department can update this Work Order or Job Card")
         if job["status"] == "C" and (job["accepted_date"] or job["auto_closed_at"]):
             raise ValueError("Work Order is finally closed; its status cannot be changed or reopened")
         if job["doc_type"] == "JC" and on_date != job["doc_date"]:
@@ -1195,6 +1197,8 @@ def wr_review(doc_no, action, actor=None, reason=None):
         w = conn.execute("SELECT * FROM work_requests WHERE doc_no=?", (doc_no,)).fetchone()
         if not w:
             raise ValueError("Request does not exist")
+        if actor != "PLN":
+            raise ValueError("Only Planning can review or reject a Work Request")
         if w["status"] not in ("NEW", "STUDY"):
             raise ValueError("This request has already been processed")
         if action == "STUDY":
@@ -1657,6 +1661,8 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
                           (doc_no,)).fetchone()
         if not sr:
             raise ValueError("Service Request does not exist")
+        if actor != "PLN":
+            raise ValueError("Only Planning can update a Service Request status")
         if sr["accepted_date"]:
             raise ValueError("Service Request has been accepted and finally closed")
         if sr["status"] == "C":
