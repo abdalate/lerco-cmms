@@ -2541,6 +2541,8 @@ def maint_overview(dept, today=None):
 def _link_wr(conn, wr_no, group_no, actor=None):
     """يربط طلب عمل بعمل رئيسي (group_no=None لفك الربط). الربط يكون بطلب العمل فقط؛
     أوامر العمل وطلبات الخدمة والتفتيش تتبع العمل الرئيسي من خلال طلبها."""
+    if actor != "PLN":
+        raise ValueError("Only Planning can link or unlink Work Requests to Work Groups")
     if not (wr_no or "").startswith("WR-"):
         raise ValueError("Only the Work Request (WR) can be linked to a Work Group")
     w = conn.execute("SELECT status, group_no FROM work_requests WHERE doc_no=?",
@@ -2577,6 +2579,8 @@ def create_group(doc_date, title, requesting_dept=None, tag_no=None,
                  equipment_name=None, location=None, remarks=None, actor=None,
                  wr_nos=(), notes=None):
     """عمل رئيسي جديد؛ يُربط عند الإنشاء بطلبات عمل (WR) فقط."""
+    if actor != "PLN":
+        raise ValueError("Only Planning can create Work Groups")
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
     if not _clean(title):
         raise ValueError("Work title is required")
