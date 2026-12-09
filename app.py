@@ -1307,7 +1307,8 @@ def dlg_spare(job_no):
         q = d_.number_input("Quantity", min_value=0.0, step=1.0)
         rt = e.number_input("Returned", min_value=0.0, step=1.0)
         if st.form_submit_button("Add", type="primary"):
-            db.add_spare(job_no, stock, sd, un, q, rt, actor=_dept_user["display_name"])
+            db.add_spare(job_no, stock, sd, un, q, rt,
+                           actor=_dept_user["display_name"], actor_dept=ROLE)
             done("Added successfully")
 
 
@@ -4063,7 +4064,7 @@ def page_sr():
                         if st.form_submit_button("Add Material", type="primary"):
                             try:
                                 db.add_sr_material(no, stock, desc, unit, q, rt,
-                                                   actor=_dept_user["display_name"])
+                                                   actor=ROLE)
                                 st.session_state["_flash"] = "Material added"
                                 rerun_current_page()
                             except ValueError as e:
