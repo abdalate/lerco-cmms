@@ -36,10 +36,10 @@ def test_contractor_hours_cannot_exceed_daily_headcount(today):
     first = make_work_order(day, "CT-101")
     second = make_work_order(day, "CT-102")
 
-    db.add_labor(first, day, cont_hours=10)
+    db.add_labor(first, day, cont_hours=10, actor_dept="M")
 
     with pytest.raises(ValueError, match="Contractor hours exceed daily capacity"):
-        db.add_labor(second, day, cont_hours=1)
+        db.add_labor(second, day, cont_hours=1, actor_dept="M")
 
 
 def test_manpower_cannot_be_reduced_below_recorded_contractor_hours(today):
@@ -47,7 +47,7 @@ def test_manpower_cannot_be_reduced_below_recorded_contractor_hours(today):
     set_approved_headcount("M", 3)
     db.save_manpower(day, "M", technicians=1, other=2, contract=2)
     job = make_work_order(day, "CT-103")
-    db.add_labor(job, day, cont_hours=8)
+    db.add_labor(job, day, cont_hours=8, actor_dept="M")
 
     with pytest.raises(ValueError, match="contractor hours are already recorded"):
         db.save_manpower(day, "M", technicians=1, other=2, contract=1)
