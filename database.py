@@ -1024,6 +1024,8 @@ def set_stock_checked(doc_no, flag, actor=None):
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
+        if not actor or actor != job["exec_dept"]:
+            raise ValueError("Only the assigned maintenance department can update the stock check")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("Work Order is finally closed; it cannot be modified")
         new_flag = 1 if flag else 0
