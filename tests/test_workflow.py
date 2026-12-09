@@ -347,6 +347,37 @@ def test_job_card_rejects_contractor_hours(today):
         db.add_labor(jc, today, cont_hours=1, actor_dept="M")
 
     
+def test_job_card_issue_requires_requester_or_support_department(today):
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.create_job("JC", today, "M", "Unauthorized issue", requesting_dept="REF", actor="OM")
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.create_job("JC", today, "M", "Missing actor", requesting_dept="REF")
+    jc = db.create_job("JC", today, "M", "Authorized support issue",
+                       requesting_dept="REF", actor="PLN")
+    assert db.get_job(jc)["doc_type"] == "JC"
+
+
+def test_job_card_close_and_stock_check_require_assigned_department(today):
+    jc = db.create_job("JC", today, "M", "Close authorization",
+                       requesting_dept="REF", actor="REF")
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.close_job_planning(jc, "OTHER", "Needs planning", "E")
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.close_job_planning(jc, "OTHER", "Needs planning")
+    db.close_job_planning(jc, "OTHER", "Needs planning", "M")
+
+    wr = db.create_wr(today, "REF", "M", "Stock authorization", tag_no="AUTH-STK-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Stock authorization", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="AUTH-STK-01")
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.set_stock_checked(wo, True, "E")
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.set_stock_checked(wo, True)
+    assert db.get_job(wo)["stock_checked"] == 0
+    db.set_stock_checked(wo, True, "M")
+    assert db.get_job(wo)["stock_checked"] == 1
+
+
 def test_labor_changes_require_assigned_maintenance_department(today):
     wr = db.create_wr(today, "REF", "M", "Labor authorization", tag_no="AUTH-LAB-01", actor="REF")
     wo = db.create_job("WO", today, "M", "Labor authorization", wr_no=wr,
