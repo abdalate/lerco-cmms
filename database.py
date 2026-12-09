@@ -1128,7 +1128,9 @@ def accept_job(doc_no, actor=None, accept=True, note=None):
             raise ValueError("This job is already finally closed; it cannot be modified")
         if job["status"] != "C":
             raise ValueError("The job is not yet complete")
-        who = actor or job["requesting_dept"]
+        if not actor or actor != job["requesting_dept"]:
+            raise ValueError("Only the requesting department can accept or return this Work Order")
+        who = actor
         if accept:
             conn.execute("UPDATE jobs SET accepted_date=?, accepted_by=?,"
                          " updated_at=datetime('now') WHERE doc_no=?",
@@ -1724,9 +1726,9 @@ def accept_sr(doc_no, actor=None, accept=True, note=None):
             raise ValueError("Service Request is already accepted and finally closed")
         if sr["status"] != "C":
             raise ValueError("Service Request is not yet complete")
-        who = actor or sr["requesting_dept"]
-        if who != sr["requesting_dept"]:
+        if not actor or actor != sr["requesting_dept"]:
             raise ValueError("Only the requesting department can accept or return this Service Request")
+        who = actor
         if accept:
             conn.execute("UPDATE service_requests SET accepted_date=?, accepted_by=? WHERE doc_no=?",
                          (_today(), who, doc_no))
