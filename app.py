@@ -1289,7 +1289,7 @@ def dlg_labor(job_no):
         if st.form_submit_button("Record", type="primary"):
             try:
                 db.add_labor(job_no, wd, 0, spv, tech, ot, cont, note or None,
-                              actor=_dept_user["display_name"])
+                              actor=_dept_user["display_name"], actor_dept=ROLE)
                 done("Hours recorded")
             except ValueError as e:
                 st.error(str(e))
@@ -3837,7 +3837,7 @@ def page_hours(embedded=False):
                     hours = [_num(new[c]) for c in hcols]
                     if hours != [_num(old[c]) for c in hcols]:
                         db.set_daily_labor(job, d, int(hours[0]), *hours[1:],
-                                            actor=_dept_user["display_name"])
+                                            actor=_dept_user["display_name"], actor_dept=ROLE)
                         saved += 1
                     if is_wo:
                         if sum(hours[1:]) > 0 and new["Status"] == db.STATUS["P"]:
