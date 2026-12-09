@@ -122,7 +122,7 @@ def test_wr_to_wo_to_acceptance(today):
     # Four technicians are available; the remaining approved technicians are classified as Other.
     set_approved_headcount("M", 9)
     db.save_manpower(today, "M", technicians=4, other=5)
-    db.add_labor(wo, today, 3, 8, 16, 2, 0)
+    db.add_labor(wo, today, 3, 8, 16, 2, 0, actor_dept="M")
     db.set_job_status(wo, "C", 100, actor="M")
     with pytest.raises(ValueError, match="Only the requesting department"):
         db.accept_job(wo, "OM", True)
@@ -141,8 +141,8 @@ def test_labor_entry_updates_existing_job_date_instead_of_duplicate(today):
     wo = db.create_job("WO", work_day, "M", "Repair pump", wr_no=wr, actor="PLN",
                        requesting_dept="REF", est_hours=8.0)
     db.save_manpower(work_day, "M", technicians=4, other=5)
-    db.add_labor(wo, work_day, 0, 0, 10, 0, 0, "First entry")
-    db.add_labor(wo, work_day, 0, 2, 12, 1, 0, "Corrected entry")
+    db.add_labor(wo, work_day, 0, 0, 10, 0, 0, "First entry", actor_dept="M")
+    db.add_labor(wo, work_day, 0, 2, 12, 1, 0, "Corrected entry", actor_dept="M")
     rows = db.query("SELECT * FROM labor_log WHERE job_no=? AND work_date=?",
                     (wo, work_day.isoformat()))
     assert len(rows) == 1
@@ -275,7 +275,7 @@ def test_job_card_rejects_service_request_link(today):
 def test_job_card_labor_must_be_on_issue_date(today):
     jc = db.create_job("JC", today, "M", "Minor repair", tag_no="JC-TEST-01", requesting_dept="REF", actor="REF")
     with pytest.raises(ValueError, match="Job Card is valid for its issue date only"):
-        db.add_labor(jc, today + timedelta(days=1), tech_hours=1)
+        db.add_labor(jc, today + timedelta(days=1), tech_hours=1, actor_dept="M")
 
 
 def test_job_card_status_cannot_be_updated_after_issue_date(today):
@@ -344,7 +344,32 @@ def test_work_order_progress_change_is_recorded_in_timeline(today):
 def test_job_card_rejects_contractor_hours(today):
     jc = db.create_job("JC", today, "M", "Minor repair", tag_no="JC-TEST-01", requesting_dept="REF", actor="REF")
     with pytest.raises(ValueError, match="Contractor hours cannot be recorded against a Job Card"):
-        db.add_labor(jc, today, cont_hours=1)
+        db.add_labor(jc, today, cont_hours=1, actor_dept="M")
+
+    
+def test_labor_changes_require_assigned_maintenance_department(today):
+    wr = db.create_wr(today, "REF", "M", "Labor authorization", tag_no="AUTH-LAB-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Labor authorization", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="AUTH-LAB-01")
+    jc = db.create_job("JC", today, "M", "Labor authorization", requesting_dept="REF",
+                       actor="REF", tag_no="AUTH-LAB-02")
+
+    for job in (wo, jc):
+        with pytest.raises(ValueError, match="assigned maintenance department"):
+            db.add_labor(job, today, tech_hours=1)
+        with pytest.raises(ValueError, match="assigned maintenance department"):
+            db.add_labor(job, today, tech_hours=1, actor_dept="E")
+        with pytest.raises(ValueError, match="assigned maintenance department"):
+            db.set_daily_labor(job, today, 1, 0, 1, 0, 0)
+        with pytest.raises(ValueError, match="assigned maintenance department"):
+            db.set_daily_labor(job, today, 1, 0, 1, 0, 0, actor_dept="E")
+
+        assert not db.query("SELECT 1 FROM labor_log WHERE job_no=?", (job,))
+
+    db.add_labor(wo, today, tech_hours=1, actor="Maintenance User", actor_dept="M")
+    db.set_daily_labor(jc, today, 1, 0, 1, 0, 0, actor="Maintenance User", actor_dept="M")
+    assert db.query("SELECT 1 FROM labor_log WHERE job_no=?", (wo,))
+    assert db.query("SELECT 1 FROM labor_log WHERE job_no=?", (jc,))
 
 
 def test_work_order_progress_must_be_between_zero_and_one_hundred(today):
@@ -399,7 +424,7 @@ def test_work_order_completion_checks_hours_on_completion_date_only(today):
     wo = db.create_job("WO", today, "M", "Completion day hours", wr_no=wr,
                        actor="PLN", requesting_dept="REF", tag_no="WO-DAY-01")
     db.set_stock_checked(wo, True, "M")
-    db.add_labor(wo, previous_day, spv_hours=2)
+    db.add_labor(wo, previous_day, spv_hours=2, actor_dept="M")
     with pytest.raises(ValueError, match="completion date"):
         db.set_job_status(wo, "C", 100, on_date=today, actor="M")
     db.set_job_status(wo, "C", 100, remarks="No work was performed today", on_date=today, actor="M")
@@ -456,12 +481,12 @@ def test_daily_job_labor_timeline_distinguishes_record_update_and_removal(today)
                        actor="PLN", requesting_dept="REF", tag_no="TL-LAB-01")
 
     # An empty save with no previous row is not an activity.
-    db.set_daily_labor(wo, today, 0, 0, 0, 0, 0)
+    db.set_daily_labor(wo, today, 0, 0, 0, 0, 0, actor_dept="M")
     assert not [e for e in db.timeline(wo) if e["event"].startswith("LABOR_")]
 
-    db.set_daily_labor(wo, today, 2, 1, 4, 0, 0)
-    db.set_daily_labor(wo, today, 3, 2, 5, 0, 0)
-    db.set_daily_labor(wo, today, 0, 0, 0, 0, 0)
+    db.set_daily_labor(wo, today, 2, 1, 4, 0, 0, actor_dept="M")
+    db.set_daily_labor(wo, today, 3, 2, 5, 0, 0, actor_dept="M")
+    db.set_daily_labor(wo, today, 0, 0, 0, 0, 0, actor_dept="M")
 
     events = [e for e in db.timeline(wo) if e["event"].startswith("LABOR_")]
     assert [e["event"] for e in events] == [
@@ -473,8 +498,8 @@ def test_daily_labor_update_preserves_existing_labor_note(today):
     wr = db.create_wr(today, "REF", "M", "Preserve labor note", tag_no="TL-LAB-02", actor="REF")
     wo = db.create_job("WO", today, "M", "Preserve labor note", wr_no=wr,
                        actor="PLN", requesting_dept="REF", tag_no="TL-LAB-02")
-    db.add_labor(wo, today, workers=2, spv_hours=1, note="Permit reference recorded")
-    db.set_daily_labor(wo, today, workers=3, spv_hours=2)
+    db.add_labor(wo, today, workers=2, spv_hours=1, note="Permit reference recorded", actor_dept="M")
+    db.set_daily_labor(wo, today, workers=3, spv_hours=2, actor_dept="M")
 
     row = db.query("SELECT note FROM labor_log WHERE job_no=? AND work_date=?",
                    (wo, today.isoformat()))[0]
