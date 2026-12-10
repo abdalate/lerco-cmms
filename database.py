@@ -3528,7 +3528,7 @@ def plan_import(year, prod_dept, preview, links=None, approved_on=None, minutes_
     عدة معدات بند واحد (طلب عمل واحد). كل بند (صف × شهر) له كود ثابت AP-REF-27-001 لا يُعاد
     استخدامه، ويبقى كما هو عند إعادة الاستيراد إذا لم تتغير معداته ونوعه وشهره.
     يستبدل الاستيراد بنود أنواع المعدات الموجودة في الملف فقط (التي لم يصدر لها طلب عمل)."""
-    if actor not in (None, "PLN"):
+    if actor != "PLN":
         raise ValueError("Annual Plan can only be uploaded by Planning & Programming")
     if prod_dept not in dept_codes("PRODUCTION"):
         raise ValueError("The Production department in the template is invalid")
@@ -3557,7 +3557,7 @@ def plan_import(year, prod_dept, preview, links=None, approved_on=None, minutes_
             " minutes_no=COALESCE(excluded.minutes_no, plan_headers.minutes_no),"
             " imported_at=excluded.imported_at, imported_by=excluded.imported_by",
             (year, prod_dept, _iso(approved_on) if approved_on else None,
-             _clean(minutes_no) or None, _stamp(), actor or "PLN"))
+             _clean(minutes_no) or None, _stamp(), actor))
         conn.execute("DELETE FROM plan_items WHERE year=? AND prod_dept=? AND wr_no IS NULL"
                      f" AND eq_type IN ({marks})", [year, prod_dept] + types)
         # 1) تحديد معدات كل صف (وإنشاء المعدات الجديدة)
@@ -3610,7 +3610,7 @@ def plan_import(year, prod_dept, preview, links=None, approved_on=None, minutes_
                          p["notes"] or None, p["eq_type"], p["item_key"],
                          codes[(p["item_key"], int(m))]))
                     added += cur.rowcount
-        log_event(conn, f"PLAN-{prod_dept}-{year}", "PLAN_IMPORTED", actor or "PLN",
+        log_event(conn, f"PLAN-{prod_dept}-{year}", "PLAN_IMPORTED", actor,
                   f"{added} item(s) — {', '.join(types)}")
     return {"items": added, "new_equipment": created, "types": types}
 
