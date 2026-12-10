@@ -31,7 +31,7 @@ def test_department_daily_entry_cannot_change_approved():
     assert token
     db.set_department_approved("M", 9, token)
     # All nine approved technicians must be classified; only four are available.
-    db.save_manpower(__import__("datetime").date.today(), "M",
+    db.save_manpower(__import__("datetime").date.today(), "M", actor_dept="M",
                      approved=999, technicians=4, absent=5)
     saved = db.get_manpower(__import__("datetime").date.today(), "M")
     assert saved["approved"] == 9
