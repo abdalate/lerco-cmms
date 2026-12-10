@@ -1003,7 +1003,7 @@ def test_annual_plan_import_requires_planning_actor(today):
 
 def test_supervisor_daily_limit_is_four_hours_per_supervisor(today):
     set_approved_headcount("M", 3)
-    db.save_manpower(today, "M", actor_dept="M", technicians=1, supervisors=2)
+    db.save_manpower(today, "M", actor_dept="M", technicians=3, supervisors=2)
     wr = db.create_wr(today, "REF", "M", "Supervisor daily limit",
                       tag_no="SPV-LIMIT-01", actor="REF")
     first = db.create_job("WO", today, "M", "Supervisor daily limit",
@@ -1029,7 +1029,7 @@ def test_supervisor_daily_limit_is_four_hours_per_supervisor(today):
 
 def test_supervisor_limit_validates_replacement_and_manpower_reduction(today):
     set_approved_headcount("M", 3)
-    db.save_manpower(today, "M", actor_dept="M", technicians=1, supervisors=2)
+    db.save_manpower(today, "M", actor_dept="M", technicians=3, supervisors=2)
     wr = db.create_wr(today, "REF", "M", "Supervisor replacement limit",
                       tag_no="SPV-LIMIT-02", actor="REF")
     first = db.create_job("WO", today, "M", "Supervisor replacement limit",
@@ -1044,8 +1044,8 @@ def test_supervisor_limit_validates_replacement_and_manpower_reduction(today):
     with pytest.raises(ValueError, match="Supervisor hours exceed the daily limit"):
         db.add_labor(first, today, spv_hours=5, actor_dept="M")
     with pytest.raises(ValueError, match="supervisor hours are already recorded"):
-        db.save_manpower(today, "M", actor_dept="M", technicians=1,
-                         supervisors=1, shift_rest=1)
+        db.save_manpower(today, "M", actor_dept="M", technicians=3,
+                         supervisors=1)
 
     # Replacing an entry with a lower value excludes the old entry from the daily sum.
     db.add_labor(first, today, spv_hours=3, actor_dept="M")
