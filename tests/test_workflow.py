@@ -999,3 +999,56 @@ def test_annual_plan_import_requires_planning_actor(today):
         (f"PLAN-{prod_dept}-{today.year}",),
     )
     assert events and events[-1]["actor"] == "PLN"
+
+
+def test_supervisor_daily_limit_is_four_hours_per_supervisor(today):
+    set_approved_headcount("M", 3)
+    db.save_manpower(today, "M", actor_dept="M", technicians=1, supervisors=2)
+    wr = db.create_wr(today, "REF", "M", "Supervisor daily limit",
+                      tag_no="SPV-LIMIT-01", actor="REF")
+    first = db.create_job("WO", today, "M", "Supervisor daily limit",
+                          wr_no=wr, actor="PLN", requesting_dept="REF",
+                          tag_no="SPV-LIMIT-01")
+    second = db.create_job("WO", today, "M", "Supervisor daily limit follow-up",
+                           wr_no=wr, actor="PLN", requesting_dept="REF",
+                           tag_no="SPV-LIMIT-01")
+
+    assert db.get_setting("supervisor_hours_per_day") == 4
+    capacity = db.get_daily_labor_capacity(today, "M")
+    assert capacity["supervisor_capacity"] == 8
+
+    db.add_labor(first, today, spv_hours=4, actor="Maintenance User", actor_dept="M")
+    db.add_labor(second, today, spv_hours=4, actor="Maintenance User", actor_dept="M")
+    with pytest.raises(ValueError, match="Supervisor hours exceed the daily limit"):
+        db.add_labor(second, today, spv_hours=5, actor="Maintenance User", actor_dept="M")
+
+    capacity = db.get_daily_labor_capacity(today, "M")
+    assert capacity["supervisor_used"] == 8
+    assert capacity["supervisor_remaining"] == 0
+
+
+def test_supervisor_limit_validates_replacement_and_manpower_reduction(today):
+    set_approved_headcount("M", 3)
+    db.save_manpower(today, "M", actor_dept="M", technicians=1, supervisors=2)
+    wr = db.create_wr(today, "REF", "M", "Supervisor replacement limit",
+                      tag_no="SPV-LIMIT-02", actor="REF")
+    first = db.create_job("WO", today, "M", "Supervisor replacement limit",
+                          wr_no=wr, actor="PLN", requesting_dept="REF",
+                          tag_no="SPV-LIMIT-02")
+    second = db.create_job("WO", today, "M", "Supervisor replacement limit",
+                           wr_no=wr, actor="PLN", requesting_dept="REF",
+                           tag_no="SPV-LIMIT-02")
+    db.add_labor(first, today, spv_hours=4, actor_dept="M")
+    db.add_labor(second, today, spv_hours=4, actor_dept="M")
+
+    with pytest.raises(ValueError, match="Supervisor hours exceed the daily limit"):
+        db.add_labor(first, today, spv_hours=5, actor_dept="M")
+    with pytest.raises(ValueError, match="supervisor hours are already recorded"):
+        db.save_manpower(today, "M", actor_dept="M", technicians=1,
+                         supervisors=1, shift_rest=1)
+
+    # Replacing an entry with a lower value excludes the old entry from the daily sum.
+    db.add_labor(first, today, spv_hours=3, actor_dept="M")
+    capacity = db.get_daily_labor_capacity(today, "M")
+    assert capacity["supervisor_used"] == 7
+    assert capacity["supervisor_remaining"] == 1
