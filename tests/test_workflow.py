@@ -182,12 +182,33 @@ def test_labor_entry_updates_existing_job_date_instead_of_duplicate(today):
     assert rows[0]["note"] == "Corrected entry"
 
 
-def test_service_request_only_from_planning(today):
+def test_service_request_only_from_planning_and_preserves_original_requester(today):
     wr = db.create_wr(today, "REF", "M", "Need scaffolding", tag_no="P-102", actor="REF")
-    with pytest.raises(ValueError):
-        db.create_sr(today, "SCAFFOLD", "x", "REF", wr_no=wr, actor="REF", executor="A")
-    assert db.create_sr(today, "SCAFFOLD", "x", "REF", wr_no=wr, actor="PLN", executor="A",
-                        tag_no="P-102").startswith("SR-PLN-")
+    before = db.query("SELECT COUNT(*) AS n FROM service_requests")[0]["n"]
+
+    for actor in (None, "REF", "M", "OM"):
+        with pytest.raises(ValueError, match="Service Requests are issued by Planning only"):
+            db.create_sr(today, "SCAFFOLD", "Unauthorized issue", "OM",
+                         wr_no=wr, actor=actor, executor="A", tag_no="P-102")
+    assert db.query("SELECT COUNT(*) AS n FROM service_requests")[0]["n"] == before
+
+    with pytest.raises(ValueError, match="Work Request does not exist"):
+        db.create_sr(today, "SCAFFOLD", "Missing request", "REF",
+                     wr_no="WR-NOT-FOUND", actor="PLN", executor="A",
+                     tag_no="P-102")
+
+    first = db.create_sr(today, "SCAFFOLD", "First service", "OM",
+                         wr_no=wr, actor="PLN", executor="A", tag_no="P-102")
+    second = db.create_sr(today, "SCAFFOLD", "Additional service", "OM",
+                          wr_no=wr, actor="PLN", executor="B", tag_no="P-102")
+    assert first.startswith("SR-PLN-")
+    assert second.startswith("SR-PLN-")
+    rows = db.query("SELECT doc_no, requesting_dept FROM service_requests"
+                    " WHERE doc_no IN (?,?) ORDER BY doc_no", (first, second))
+    assert len(rows) == 2
+    assert all(row["requesting_dept"] == "REF" for row in rows)
+    assert db.query("SELECT requesting_dept FROM work_requests WHERE doc_no=?",
+                    (wr,))[0]["requesting_dept"] == "REF"
 
 
 def test_job_card_closed_for_planning_then_wr(today):
