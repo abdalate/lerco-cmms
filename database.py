@@ -3513,6 +3513,8 @@ def _pm_item(conn, item_id):
 
 
 def pm_move(item_id, month, actor=None):
+    if actor != "PLN":
+        raise ValueError("Only Planning can move annual plan items")
     if not 1 <= int(month) <= 12:
         raise ValueError("Invalid month")
     with tx() as conn:
@@ -3523,6 +3525,8 @@ def pm_move(item_id, month, actor=None):
 
 
 def pm_remove(item_id, actor=None):
+    if actor != "PLN":
+        raise ValueError("Only Planning can remove annual plan items")
     with tx() as conn:
         it = _pm_item(conn, item_id)
         if it["wr_no"]:
