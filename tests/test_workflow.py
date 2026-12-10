@@ -369,6 +369,28 @@ def test_work_request_review_requires_planning(today):
     assert db.query("SELECT status FROM work_requests WHERE doc_no=?", (wr,))[0]["status"] == "STUDY"
 
 
+def test_work_request_status_updates_require_planning_and_review_states(today):
+    wr = db.create_wr(today, "REF", "M", "WR status authorization",
+                      tag_no="AUTH-WR-STATUS-01", actor="REF")
+
+    for actor in (None, "REF", "OM", "M"):
+        with pytest.raises(ValueError, match="Only Planning"):
+            db.set_wr_status(wr, "STUDY", actor=actor)
+    assert db.query("SELECT status FROM work_requests WHERE doc_no=?", (wr,))[0]["status"] == "NEW"
+
+    for status in ("REJECTED", "CONVERTED", "SERVICE", "INVALID"):
+        with pytest.raises(ValueError, match="must be NEW or STUDY"):
+            db.set_wr_status(wr, status, actor="PLN")
+    assert db.query("SELECT status FROM work_requests WHERE doc_no=?", (wr,))[0]["status"] == "NEW"
+
+    db.set_wr_status(wr, "STUDY", actor="PLN", note="Planning review started")
+    row = db.query("SELECT status FROM work_requests WHERE doc_no=?", (wr,))[0]
+    assert row["status"] == "STUDY"
+    event = [e for e in db.timeline(wr) if e["event"] == "WR_STATUS"][-1]
+    assert event["actor"] == "PLN"
+    assert event["note"] == "Planning review started"
+
+
 def test_service_request_status_requires_planning(today):
     wr = db.create_wr(today, "REF", "M", "Service status role protection",
                       tag_no="AUTH-SR-01", actor="REF")
