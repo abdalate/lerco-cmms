@@ -505,6 +505,8 @@ def test_job_card_close_and_stock_check_require_assigned_department(today):
 
 
 def test_labor_changes_require_assigned_maintenance_department(today):
+    # Use an isolated labor date because this test database is shared across the test session.
+    labor_date = today + timedelta(days=1)
     wr = db.create_wr(today, "REF", "M", "Labor authorization", tag_no="AUTH-LAB-01", actor="REF")
     wo = db.create_job("WO", today, "M", "Labor authorization", wr_no=wr,
                        actor="PLN", requesting_dept="REF", tag_no="AUTH-LAB-01")
@@ -513,20 +515,20 @@ def test_labor_changes_require_assigned_maintenance_department(today):
 
     for job in (wo, jc):
         with pytest.raises(ValueError, match="assigned maintenance department"):
-            db.add_labor(job, today, tech_hours=1)
+            db.add_labor(job, labor_date, tech_hours=1)
         with pytest.raises(ValueError, match="assigned maintenance department"):
-            db.add_labor(job, today, tech_hours=1, actor_dept="E")
+            db.add_labor(job, labor_date, tech_hours=1, actor_dept="E")
         with pytest.raises(ValueError, match="assigned maintenance department"):
-            db.set_daily_labor(job, today, 1, 0, 1, 0, 0)
+            db.set_daily_labor(job, labor_date, 1, 0, 1, 0, 0)
         with pytest.raises(ValueError, match="assigned maintenance department"):
-            db.set_daily_labor(job, today, 1, 0, 1, 0, 0, actor_dept="E")
+            db.set_daily_labor(job, labor_date, 1, 0, 1, 0, 0, actor_dept="E")
 
         assert not db.query("SELECT 1 FROM labor_log WHERE job_no=?", (job,))
 
     set_approved_headcount("M", 1)
-    db.save_manpower(today, "M", actor_dept="M", technicians=1)
-    db.add_labor(wo, today, tech_hours=1, actor="Maintenance User", actor_dept="M")
-    db.set_daily_labor(jc, today, 1, 0, 1, 0, 0, actor="Maintenance User", actor_dept="M")
+    db.save_manpower(labor_date, "M", actor_dept="M", technicians=1)
+    db.add_labor(wo, labor_date, tech_hours=1, actor="Maintenance User", actor_dept="M")
+    db.set_daily_labor(jc, labor_date, 1, 0, 1, 0, 0, actor="Maintenance User", actor_dept="M")
     assert db.query("SELECT 1 FROM labor_log WHERE job_no=?", (wo,))
     assert db.query("SELECT 1 FROM labor_log WHERE job_no=?", (jc,))
 
