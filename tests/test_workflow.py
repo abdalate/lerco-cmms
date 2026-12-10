@@ -22,6 +22,35 @@ def test_wo_requires_work_request(today):
         db.create_job("WO", today, "M", "no request", actor="PLN")
 
 
+def test_work_order_issuance_requires_planning_and_preserves_original_requester(today):
+    wr = db.create_wr(today, "REF", "M", "Work Order authorization",
+                      tag_no="AUTH-WO-01", actor="REF")
+    before = db.query("SELECT COUNT(*) AS n FROM jobs")[0]["n"]
+
+    for actor in (None, "REF", "M", "OM"):
+        with pytest.raises(ValueError, match="Only Planning can issue Work Orders"):
+            db.create_job("WO", today, "M", "Unauthorized issue", wr_no=wr,
+                          actor=actor, requesting_dept="OM", tag_no="AUTH-WO-01")
+    assert db.query("SELECT COUNT(*) AS n FROM jobs")[0]["n"] == before
+
+    with pytest.raises(ValueError, match="Work Request does not exist"):
+        db.create_job("WO", today, "M", "Missing request",
+                      wr_no="WR-NOT-FOUND", actor="PLN", requesting_dept="REF")
+
+    first = db.create_job("WO", today, "M", "First assigned department",
+                          wr_no=wr, actor="PLN", requesting_dept="OM",
+                          tag_no="AUTH-WO-01")
+    second = db.create_job("WO", today, "E", "Additional assigned department",
+                           wr_no=wr, actor="PLN", requesting_dept="OM",
+                           tag_no="AUTH-WO-01")
+
+    assert db.get_job(first)["requesting_dept"] == "REF"
+    assert db.get_job(second)["requesting_dept"] == "REF"
+    assert db.get_job(first)["exec_dept"] == "M"
+    assert db.get_job(second)["exec_dept"] == "E"
+    assert db.query("SELECT requesting_dept FROM work_requests WHERE doc_no=?", (wr,))[0]["requesting_dept"] == "REF"
+
+
 def test_follow_up_work_request_parent_job_is_visible_both_ways(today):
     original_wr = db.create_wr(today, "REF", "M", "Original repair",
                                tag_no="PARENT-WR-01", actor="REF")
