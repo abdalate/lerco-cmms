@@ -2118,7 +2118,9 @@ def validate_manpower_distribution(approved, vals):
         )
 
 
-def save_manpower(report_date, dept, **vals):
+def save_manpower(report_date, dept, actor_dept=None, **vals):
+    if actor_dept != dept:
+        raise ValueError("Only the assigned department can save its daily manpower")
     row = [int(vals.get(k, 0) or 0) for k in MANPOWER_FIELDS]
     if any(v < 0 for v in row):
         raise ValueError("Manpower values cannot be negative")
