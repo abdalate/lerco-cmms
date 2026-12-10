@@ -2902,8 +2902,6 @@ def submit_tir(doc_no, findings, recommendations=None, wps_spec=None,
     """قسم التفتيش (INSP) يُكمل التقرير بالملاحظات والتوصيات."""
     if actor != "INSP":
         raise ValueError("Only Inspection can submit the technical inspection report")
-    if vibration is not None:
-        raise ValueError("Vibration readings are not implemented")
     if not (findings or "").strip():
         raise ValueError("Findings are required")
     with tx() as conn:
