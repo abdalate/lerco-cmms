@@ -35,7 +35,8 @@ def test_work_order_issuance_requires_planning_and_preserves_original_requester(
 
     with pytest.raises(ValueError, match="Work Request does not exist"):
         db.create_job("WO", today, "M", "Missing request",
-                      wr_no="WR-NOT-FOUND", actor="PLN", requesting_dept="REF")
+                      wr_no="WR-NOT-FOUND", actor="PLN", requesting_dept="REF",
+                      tag_no="AUTH-WO-01")
 
     first = db.create_job("WO", today, "M", "First assigned department",
                           wr_no=wr, actor="PLN", requesting_dept="OM",
