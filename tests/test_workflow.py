@@ -704,6 +704,41 @@ def test_job_card_source_relationship_is_visible_from_both_sides(today):
     assert any(e["event"] == "WR_FROM_JC" and e["doc_no"] == wr
                for e in db.timeline(jc))
 
+def test_equipment_data_updates_require_assigned_roles(today):
+    equipment_id = db.save_equipment("AUTH-EQ-01", "Authorization Test Pump", "Unit 1")
+
+    for actor in (None, "INSP", "M", "OM"):
+        with pytest.raises(ValueError, match="Only Planning"):
+            db.update_equipment_data(
+                equipment_id, actor=actor, eq_class="Pumps"
+            )
+    row = db.query("SELECT eq_class FROM equipment WHERE id=?", (equipment_id,))[0]
+    assert row["eq_class"] is None
+
+    db.update_equipment_data(
+        equipment_id, actor="PLN", eq_class="Pumps",
+        maint_dept="M", overhaul_interval=12000
+    )
+    row = db.query(
+        "SELECT eq_class, maint_dept, overhaul_interval FROM equipment WHERE id=?",
+        (equipment_id,)
+    )[0]
+    assert row == {"eq_class": "Pumps", "maint_dept": "M", "overhaul_interval": 12000.0}
+
+    with pytest.raises(ValueError, match="Only Inspection"):
+        db.update_equipment_data(equipment_id, actor="PLN", condition="GOOD")
+    with pytest.raises(ValueError, match="Only Inspection"):
+        db.update_equipment_data(equipment_id, actor=None, condition="GOOD")
+    db.update_equipment_data(equipment_id, actor="INSP", condition="GOOD")
+    row = db.query("SELECT condition FROM equipment WHERE id=?", (equipment_id,))[0]
+    assert row["condition"] == "GOOD"
+
+    with pytest.raises(ValueError, match="Vibration readings are not implemented"):
+        db.update_equipment_data(equipment_id, actor="INSP", vibration=2.5)
+    with pytest.raises(ValueError, match="not currently editable"):
+        db.update_equipment_data(equipment_id, actor="PLN", run_hours=500)
+
+
 def test_tir_actions_require_their_authorized_roles(today):
     wr = db.create_wr(today, "REF", "M", "TIR authorization", tag_no="TIR-AUTH-01", actor="REF")
     tir = db.create_tir(today, wr, "Visual inspection", actor="PLN")
