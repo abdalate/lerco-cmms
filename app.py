@@ -3740,7 +3740,7 @@ def page_hours(embedded=False):
                     for i, k in enumerate(daily_fields)}
             if st.form_submit_button("Save Manpower"):
                 try:
-                    db.save_manpower(d, dept, **vals)
+                    db.save_manpower(d, dept, actor_dept=ROLE, **vals)
                     st.success("Saved")
                     rerun_current_page()
                 except ValueError as e:
