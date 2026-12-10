@@ -60,6 +60,7 @@ SETTINGS_DEFAULT = {
     "backlog_age_days": ("14", "Open Work Order age considered overdue (days)"),
     "response_target_h": ("24", "Planning response target to a Work Request (hours)"),
     "shift_hours": ("5", "Productive hours per worker per day (utilization)"),
+    "supervisor_hours_per_day": ("4", "Maximum regular hours per supervisor per day"),
     "util_target": ("80", "Manpower utilization target (%)"),
     "planned_target": ("40", "Planned work (PM+PD) target (% of hours)"),
     "accept_target_days": ("3", "Requester acceptance target after completion (days)"),
@@ -1347,7 +1348,8 @@ def get_daily_labor_capacity(report_date, dept):
     shift = _shift_hours_per_day()
     tech_capacity = technicians * shift
     contractor_capacity = contractors * shift
-    supervisor_capacity = supervisors * shift
+    supervisor_hours_per_day = float(get_setting("supervisor_hours_per_day"))
+    supervisor_capacity = supervisors * supervisor_hours_per_day
     tech_used = float(totals.get("tech_used") or 0)
     contractor_used = float(totals.get("contractor_used") or 0)
     supervisor_used = float(totals.get("supervisor_used") or 0)
@@ -1358,7 +1360,8 @@ def get_daily_labor_capacity(report_date, dept):
         "contractors": contractors, "contractor_capacity": contractor_capacity,
         "contractor_used": contractor_used,
         "contractor_remaining": contractor_capacity - contractor_used,
-        "supervisors": supervisors, "supervisor_capacity": supervisor_capacity,
+        "supervisors": supervisors, "supervisor_hours_per_day": supervisor_hours_per_day,
+        "supervisor_capacity": supervisor_capacity,
         "supervisor_used": supervisor_used,
         "supervisor_remaining": supervisor_capacity - supervisor_used
     }
@@ -1383,6 +1386,29 @@ def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
             raise ValueError("Contractor hours cannot be recorded against a Job Card. Raise a Work Request for a Work Order and Service Request.")
         _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
         _validate_daily_contract_hours(conn, job_no, work_date, cont_hours, replacing=True)
+        day = _iso(work_date)
+        supervisor_totals = conn.execute(
+            """SELECT COALESCE(SUM(l.spv_hours), 0) AS used,
+                      COALESCE(SUM(CASE WHEN l.job_no=? THEN l.spv_hours ELSE 0 END), 0) AS current_job
+               FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+               WHERE j.exec_dept=? AND l.work_date=?""",
+            (job_no, job["exec_dept"], day)).fetchone()
+        supervisor_used = float(supervisor_totals["used"] or 0)
+        supervisor_used -= float(supervisor_totals["current_job"] or 0)
+        manpower = conn.execute(
+            "SELECT supervisors FROM manpower_daily WHERE report_date=? AND dept=?",
+            (day, job["exec_dept"])).fetchone()
+        supervisors = int(manpower["supervisors"] or 0) if manpower else 0
+        supervisor_daily_limit = float(get_setting("supervisor_hours_per_day"))
+        supervisor_limit = supervisors * supervisor_daily_limit
+        proposed_supervisor_hours = supervisor_used + float(spv_hours or 0)
+        if proposed_supervisor_hours > supervisor_limit:
+            raise ValueError(
+                f"Supervisor hours exceed the daily limit for {job['exec_dept']} on {day}: "
+                f"{proposed_supervisor_hours:g} h recorded / {supervisor_limit:g} h available "
+                f"({supervisors} supervisors × {supervisor_daily_limit:g} h). "
+                "Save the supervisor attendance before recording supervisor hours."
+            )
         # One daily labor row exists per job/date. Treat a changed resubmission as
         # an update, and do not create another event when the saved values are identical.
         day = _iso(work_date)
@@ -2142,6 +2168,20 @@ def save_manpower(report_date, dept, actor_dept=None, **vals):
                 f"Cannot save manpower: {recorded:g} regular technician hours are already "
                 f"recorded, but {technicians} technicians provide only {capacity:g} hours "
                 f"of daily capacity."
+            )
+        supervisor_used = conn.execute(
+            """SELECT COALESCE(SUM(l.spv_hours), 0) AS used
+               FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+               WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)).fetchone()
+        supervisor_hours = float(supervisor_used["used"] or 0)
+        supervisor_count = row[MANPOWER_FIELDS.index("supervisors")]
+        supervisor_daily_limit = float(get_setting("supervisor_hours_per_day"))
+        supervisor_limit = supervisor_count * supervisor_daily_limit
+        if supervisor_hours > supervisor_limit:
+            raise ValueError(
+                f"Cannot save manpower: {supervisor_hours:g} supervisor hours are already "
+                f"recorded, but {supervisor_count} supervisors provide only "
+                f"{supervisor_limit:g} hours of daily capacity."
             )
         contract_used = conn.execute(
             """SELECT COALESCE(SUM(l.cont_hours), 0) AS used
