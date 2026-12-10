@@ -1782,26 +1782,16 @@ def _render_job_overview(job):
     else:
         requester = "—"
 
-    # Keep the selected Work Order immediately readable in a compact three-row summary.
-    progress = 100 if job.get("status") == "C" else max(
-        0, min(100, int(job.get("progress") or 0))
-    )
+    # Keep document identity and key equipment/requester details compact.
     with st.container(border=True):
-        header = st.columns(5)
-        header_values = (
-            ("Work Order", job.get("doc_no") or "—"),
-            ("Issue Date", job.get("doc_date") or "—"),
-            ("Status", fmt_status(job.get("status")) or "—"),
-            ("Priority", None),
-            ("Progress", f"{progress}%"),
-        )
-        for col, (label, value) in zip(header, header_values):
-            with col:
-                st.caption(label)
-                if label == "Priority":
-                    st.markdown(priority_badge(job.get("priority")), unsafe_allow_html=True)
-                else:
-                    st.markdown(f"**{value}**")
+        header = st.columns(3)
+        for col, label, value in zip(
+            header,
+            ("Work Order", "Issue Date", "Document Type"),
+            (job.get("doc_no") or "—", job.get("doc_date") or "—", "Work Order"),
+        ):
+            col.caption(label)
+            col.markdown(f"**{value}**")
 
         info = st.columns(3)
         for col, label, value in zip(
@@ -1821,6 +1811,10 @@ def _render_job_overview(job):
 
         st.caption("Description")
         st.write(job.get("description") or "—")
+
+    # Status, progress, and priority are visible immediately for both read-only
+    # and editable department views, without requiring the Status tab.
+    _render_job_current_status(job)
 
     with st.expander("Full Details", expanded=False):
         _render_job_full_details(job)
@@ -1941,7 +1935,6 @@ def _job_readonly(job):
 
         t1, t2, t3, t4 = st.tabs(["Status", "Hours", "Spare Parts", "Activity Timeline"])
         with t1:
-            _render_job_current_status(job)
             _job_tir(job)
         with t2:
             rows = db.query(
