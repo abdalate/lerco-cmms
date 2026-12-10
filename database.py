@@ -718,8 +718,8 @@ def _upsert_equipment(conn, tag, name="", location="", cost_center=""):
                      " VALUES(NULL,?,?,?)", (name, location, cost_center))
 
 
-def save_equipment(tag, name, location, cost_center="", **extra):
-    """يحفظ معدة؛ extra: eq_class, maint_dept, overhaul_interval, run_hours ..."""
+def save_equipment(tag, name, location, cost_center="", actor=None, **extra):
+    """يحفظ تعريف المعدة؛ أي حقول تصنيف إضافية تتطلب منفذ Planning."""
     tag, name, location = validate_equipment(tag, name, location)
     with tx() as conn:
         _upsert_equipment(conn, tag, name, location, cost_center)
@@ -727,7 +727,7 @@ def save_equipment(tag, name, location, cost_center="", **extra):
                else conn.execute("SELECT id FROM equipment WHERE tag_no IS NULL AND name=?"
                                  " AND location=?", (name, location)).fetchone())
     if extra and row:
-        update_equipment_data(row["id"], **extra)
+        update_equipment_data(row["id"], actor=actor, **extra)
     return row["id"] if row else None
 
 
@@ -2902,6 +2902,8 @@ def submit_tir(doc_no, findings, recommendations=None, wps_spec=None,
     """قسم التفتيش (INSP) يُكمل التقرير بالملاحظات والتوصيات."""
     if actor != "INSP":
         raise ValueError("Only Inspection can submit the technical inspection report")
+    if vibration is not None:
+        raise ValueError("Vibration readings are not implemented")
     if not (findings or "").strip():
         raise ValueError("Findings are required")
     with tx() as conn:
@@ -2937,8 +2939,6 @@ def submit_tir(doc_no, findings, recommendations=None, wps_spec=None,
         eq_vals = {}
         if condition:
             eq_vals["condition"] = condition
-        if vibration is not None:
-            eq_vals["vibration"] = vibration
         if eq_vals:
             if t["tag_no"]:
                 e = conn.execute("SELECT id FROM equipment WHERE tag_no=?",
@@ -3310,10 +3310,22 @@ _EQ_FIELDS = {"eq_class", "maint_dept", "run_hours", "overhaul_interval",
 
 
 def update_equipment_data(equipment_id, event_doc_no=None, actor=None, **fields):
-    """تحديث تصنيف المعدة وقراءاتها (ساعات التشغيل، الاهتزاز، الحالة...)."""
-    bad = set(fields) - _EQ_FIELDS
-    if bad:
-        raise ValueError(f"Unsupported fields: {', '.join(sorted(bad))}")
+    """Update Planning-owned equipment setup fields or Inspection-owned condition."""
+    planning_fields = {"eq_class", "maint_dept", "overhaul_interval"}
+    inspection_fields = {"condition"}
+    requested = set(fields)
+    if not requested:
+        return
+    if requested & planning_fields:
+        if actor != "PLN" or not requested <= planning_fields:
+            raise ValueError("Only Planning can update equipment classification and overhaul interval")
+    elif requested & inspection_fields:
+        if actor != "INSP" or not requested <= inspection_fields:
+            raise ValueError("Only Inspection can update equipment condition")
+    elif "vibration" in requested:
+        raise ValueError("Vibration readings are not implemented")
+    else:
+        raise ValueError(f"Equipment fields are not currently editable: {', '.join(sorted(requested))}")
     vals = {}
     for k, v in fields.items():
         if k in ("run_hours", "overhaul_interval", "last_overhaul_hours", "vibration"):
@@ -3336,7 +3348,7 @@ def update_equipment_data(equipment_id, event_doc_no=None, actor=None, **fields)
         vals[k] = v
     if not vals:
         return
-    if {"run_hours", "vibration", "condition", "last_overhaul_hours"} & set(vals):
+    if "condition" in vals:
         vals["readings_date"] = _today().isoformat()
     sets = ",".join(f"{k}=?" for k in vals)
     with tx() as conn:
