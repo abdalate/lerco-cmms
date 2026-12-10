@@ -684,6 +684,29 @@ def test_work_group_timeline_keeps_historical_members_after_unlink(today):
     assert any(e["event"] == "WO_ISSUED" and e["doc_no"] == wo for e in events)
 
 
+def test_job_card_source_link_requires_matching_requesting_department(today):
+    jc = db.create_job("JC", today, "M", "Follow-up", requesting_dept="REF",
+                       actor="REF", tag_no="AUTH-JC-01")
+    db.close_job_planning(jc, "OTHER", "Requires planning", "M")
+    wr = db.create_wr(today, "REF", "M", "Follow-up", tag_no="AUTH-JC-01", actor="REF")
+    for actor in (None, "PLN", "OM", "M"):
+        with pytest.raises(ValueError, match="original requesting department"):
+            db.link_wr_to_jc(wr, jc, actor)
+        assert db.query("SELECT src_jc FROM work_requests WHERE doc_no=?", (wr,))[0]["src_jc"] is None
+    other = db.create_wr(today, "OM", "M", "Other request", tag_no="AUTH-JC-01", actor="OM")
+    with pytest.raises(ValueError, match="original requesting department"):
+        db.link_wr_to_jc(other, jc, "REF")
+    db.link_wr_to_jc(wr, jc, "REF")
+    count = len([e for e in db.timeline(wr) if e["event"] == "WR_FROM_JC"])
+    db.link_wr_to_jc(wr, jc, "REF")
+    assert len([e for e in db.timeline(wr) if e["event"] == "WR_FROM_JC"]) == count
+    second = db.create_job("JC", today, "E", "Second follow-up", requesting_dept="REF",
+                           actor="REF", tag_no="AUTH-JC-02")
+    db.close_job_planning(second, "OTHER", "Requires planning", "E")
+    db.link_wr_to_jc(wr, second, "REF")
+    assert [e["note"] for e in db.timeline(wr) if e["event"] == "WR_FROM_JC"] == [jc, second]
+
+
 def test_job_card_source_relationship_is_visible_from_both_sides(today):
     jc = db.create_job("JC", today, "M", "Follow-up repair", requesting_dept="REF",
                        actor="REF", tag_no="TL-JC-01")
