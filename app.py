@@ -3619,6 +3619,14 @@ def page_maint_home():
             ("Hours Utilization", f'{(today_capacity["used"] / today_capacity["capacity"] * 100):.1f}%' if today_capacity["capacity"] else "0.0%", "Consumed hours as a share of available capacity", "", "hours"),
         ])
     render_kpi_cards(st, [
+        ("Supervisor Hours Limit", f'{today_capacity["supervisor_capacity"]:g} h',
+         f'{today_capacity["supervisors"]} supervisors × {today_capacity["supervisor_hours_per_day"]:g} h/day', "", "people"),
+        ("Consumed Supervisor Hours", f'{today_capacity["supervisor_used"]:g} h',
+         "Regular supervisor hours recorded today", "", "hours"),
+        ("Remaining Supervisor Hours", f'{today_capacity["supervisor_remaining"]:g} h',
+         "Supervisor allowance not yet used", "", "hours"),
+    ])
+    render_kpi_cards(st, [
         ("Open Work Orders", all_open, "Work orders currently in the maintenance workflow", "", "work"),
         ("Awaiting Inspection / Stock Check", len(g["new"]), "New orders awaiting inspection or material check", "", "clock"),
         ("Ready / In Progress", len(g["ready"]) + len(g["in_progress"]), "Orders ready for or undergoing execution", "blue", "work"),
@@ -4112,7 +4120,7 @@ def page_daily():
     render_kpi_cards(st, [
         ("Technicians Available", f"{capacity['capacity']:g} h", f"{capacity['technicians']} technicians × {capacity['shift_hours']:g} h", "", "people"),
         ("Contractors Available", f"{capacity['contractor_capacity']:g} h", f"{capacity['contractors']} contractors × {capacity['shift_hours']:g} h", "", "people"),
-        ("Supervisors — Administrative", f"{capacity['supervisor_capacity']:g} h", f"{capacity['supervisors']} supervisors × {capacity['shift_hours']:g} h", "", "people"),
+        ("Supervisors — Administrative", f"{capacity['supervisor_capacity']:g} h", f"{capacity['supervisors']} supervisors × {capacity['supervisor_hours_per_day']:g} h/day", "", "people"),
     ])
     st.caption("Supervisor hours are administrative capacity and are not included in technician execution capacity.")
 
@@ -4133,7 +4141,9 @@ def page_daily():
     total = spv_total + tech_total + ot_total + cont_total
     st.subheader("Consumed Man-Hours Breakdown")
     render_kpi_cards(st, [
-        ("Supervisor Hours", f"{spv_total:g} h", "Supervisor hours in this daily report", "", "people"),
+        ("Supervisor Limit", f"{capacity['supervisor_capacity']:g} h", f"{capacity['supervisors']} supervisors × {capacity['supervisor_hours_per_day']:g} h/day", "", "people"),
+        ("Supervisor Used", f"{spv_total:g} h", "Supervisor hours in this daily report", "", "hours"),
+        ("Supervisor Remaining", f"{capacity['supervisor_remaining']:g} h", "Supervisor allowance remaining for the selected date", "", "hours"),
         ("Technician Hours", f"{tech_total:g} h", "Technician execution hours in this daily report", "", "hours"),
         ("Overtime Hours", f"{ot_total:g} h", "Overtime hours in this daily report", "", "hours"),
         ("Contractor Hours", f"{cont_total:g} h", "Contractor hours in this daily report", "", "people"),
@@ -4148,7 +4158,7 @@ def page_daily():
 
 def page_planning_settings():
     st.subheader("Planning Settings")
-    st.caption("Targets and limits used by the monthly reports and the Job Card automatic closure time.")
+    st.caption("Targets and limits used by reports, daily manpower capacity, and Job Card automatic closure.")
     with st.form("planning_settings_form", border=False):
         cur = {x["key"]: x for x in db.settings_all()}
         vals = {k: st.text_input(x["label"], value=str(x["value"]), key=f"planning_set_{k}")
