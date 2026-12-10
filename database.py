@@ -920,6 +920,8 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
         raise ValueError("Type must be JC or WO")
     if doc_type == "WO" and not data.get("wr_no"):
         raise ValueError("Cannot issue a Work Order without a Work Request")
+    if doc_type == "WO" and actor != "PLN":
+        raise ValueError("Only Planning can issue Work Orders")
     if doc_type == "JC" and data.get("wr_no"):
         raise ValueError("A Job Card cannot be linked directly to a Work Request; close it and raise a new Work Request if more work is needed")
     if exec_dept not in dept_codes("MAINTENANCE"):
@@ -953,13 +955,17 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
         if vals["wr_no"]:
             if is_wr_closed(vals["wr_no"]):
                 raise ValueError("Work Request is fully accepted and closed; no additional Work Order can be issued")
-            r = conn.execute("SELECT group_no, status, plan_code FROM work_requests"
-                             " WHERE doc_no=?", (vals["wr_no"],)).fetchone()
-            if r and r["status"] == "REJECTED":
+            r = conn.execute("SELECT group_no, status, plan_code, requesting_dept"
+                             " FROM work_requests WHERE doc_no=?", (vals["wr_no"],)).fetchone()
+            if not r:
+                raise ValueError("Work Request does not exist")
+            if r["status"] == "REJECTED":
                 raise ValueError("Request is rejected; no Work Order can be issued")
-            vals["plan_code"] = r["plan_code"] if r else None
+            # Keep the original requester from the WR; Planning may change the executing department.
+            vals["requesting_dept"] = r["requesting_dept"]
+            vals["plan_code"] = r["plan_code"]
             if not vals["group_no"]:   # يرث العمل الرئيسي من الطلب
-                vals["group_no"] = r["group_no"] if r else None
+                vals["group_no"] = r["group_no"]
         vals["group_no"] = vals["group_no"] or None
         no = _next_number(conn, doc_type, exec_dept, _as_date(doc_date))
         # نوع الصيانة يحدده التخطيط: البطاقة الصادرة من الإنتاج تبقى «غير مصنفة»
