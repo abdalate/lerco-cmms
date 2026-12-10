@@ -211,6 +211,7 @@ CREATE TABLE IF NOT EXISTS service_requests(
     progress INTEGER NOT NULL DEFAULT 0,
     accepted_date TEXT, accepted_by TEXT,
     remarks TEXT, notes TEXT, legacy_no TEXT, wr_no TEXT, plan_code TEXT, executor TEXT,
+    priority TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 
 -- تقارير التفتيش الفني TIR: يصدرها التخطيط (PLN) بناءً على WR ويُكملها التفتيش (INSP)
