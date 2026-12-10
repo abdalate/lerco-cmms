@@ -505,7 +505,7 @@ def test_job_card_close_and_stock_check_require_assigned_department(today):
 
 
 def test_labor_changes_require_assigned_maintenance_department(today):
-    # Use an isolated labor date because this test database is shared across the test session.
+    # Keep the Job Card on its issue date; isolate only the Work Order labor date.
     labor_date = today + timedelta(days=1)
     wr = db.create_wr(today, "REF", "M", "Labor authorization", tag_no="AUTH-LAB-01", actor="REF")
     wo = db.create_job("WO", today, "M", "Labor authorization", wr_no=wr,
@@ -513,33 +513,44 @@ def test_labor_changes_require_assigned_maintenance_department(today):
     jc = db.create_job("JC", today, "M", "Labor authorization", requesting_dept="REF",
                        actor="REF", tag_no="AUTH-LAB-02")
 
-    for job in (wo, jc):
+    for job, job_labor_date in ((wo, labor_date), (jc, today)):
         with pytest.raises(ValueError, match="assigned maintenance department"):
-            db.add_labor(job, labor_date, tech_hours=1)
+            db.add_labor(job, job_labor_date, tech_hours=1)
         with pytest.raises(ValueError, match="assigned maintenance department"):
-            db.add_labor(job, labor_date, tech_hours=1, actor_dept="E")
+            db.add_labor(job, job_labor_date, tech_hours=1, actor_dept="E")
         with pytest.raises(ValueError, match="assigned maintenance department"):
-            db.set_daily_labor(job, labor_date, 1, 0, 1, 0, 0)
+            db.set_daily_labor(job, job_labor_date, 1, 0, 1, 0, 0)
         with pytest.raises(ValueError, match="assigned maintenance department"):
-            db.set_daily_labor(job, labor_date, 1, 0, 1, 0, 0, actor_dept="E")
+            db.set_daily_labor(job, job_labor_date, 1, 0, 1, 0, 0, actor_dept="E")
 
         assert not db.query("SELECT 1 FROM labor_log WHERE job_no=?", (job,))
 
-    # This authorization test shares its temporary database with the full test session.
-    # Size the attendance to cover pre-existing labor plus the two hours added below.
-    existing = db.query(
-        """SELECT COALESCE(SUM(l.tech_hours), 0) AS hours
-           FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
-           WHERE j.exec_dept=? AND l.work_date=?""",
-        ("M", labor_date.isoformat()),
-    )[0]["hours"]
-    required_hours = float(existing or 0) + 2
+    # The shared test database may already contain labor on either date.
+    # Size both daily attendance records to cover existing labor plus this test's entry.
+    existing_by_date = {}
+    for work_date in (today, labor_date):
+        existing = db.query(
+            """SELECT COALESCE(SUM(l.tech_hours), 0) AS hours
+               FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+               WHERE j.exec_dept=? AND l.work_date=?""",
+            ("M", work_date.isoformat()),
+        )[0]["hours"]
+        existing_by_date[work_date] = float(existing or 0)
+
     hours_per_technician = db._shift_hours_per_day()
-    technicians_needed = max(1, int((required_hours + hours_per_technician - 1) // hours_per_technician))
+    technicians_needed = max(
+        1,
+        max(
+            int((existing_by_date[work_date] + 1 + hours_per_technician - 1) // hours_per_technician)
+            for work_date in (today, labor_date)
+        ),
+    )
     set_approved_headcount("M", technicians_needed)
-    db.save_manpower(labor_date, "M", actor_dept="M", technicians=technicians_needed)
+    for work_date in (today, labor_date):
+        db.save_manpower(work_date, "M", actor_dept="M", technicians=technicians_needed)
+
     db.add_labor(wo, labor_date, tech_hours=1, actor="Maintenance User", actor_dept="M")
-    db.set_daily_labor(jc, labor_date, 1, 0, 1, 0, 0, actor="Maintenance User", actor_dept="M")
+    db.set_daily_labor(jc, today, 1, 0, 1, 0, 0, actor="Maintenance User", actor_dept="M")
     assert db.query("SELECT 1 FROM labor_log WHERE job_no=?", (wo,))
     assert db.query("SELECT 1 FROM labor_log WHERE job_no=?", (jc,))
 
