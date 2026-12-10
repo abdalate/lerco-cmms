@@ -151,7 +151,7 @@ def test_wr_to_wo_to_acceptance(today):
     db.set_job_status(wo, "O", 20, actor="M")
     # Four technicians are available; the remaining approved technicians are classified as Other.
     set_approved_headcount("M", 9)
-    db.save_manpower(today, "M", technicians=4, other=5)
+    db.save_manpower(today, "M", actor_dept="M", technicians=4, other=5)
     db.add_labor(wo, today, 3, 8, 16, 2, 0, actor_dept="M")
     db.set_job_status(wo, "C", 100, actor="M")
     with pytest.raises(ValueError, match="Only the requesting department"):
@@ -170,7 +170,7 @@ def test_labor_entry_updates_existing_job_date_instead_of_duplicate(today):
     wr = db.create_wr(work_day, "REF", "M", "Repair pump", tag_no="P-104", actor="REF")
     wo = db.create_job("WO", work_day, "M", "Repair pump", wr_no=wr, actor="PLN",
                        requesting_dept="REF", est_hours=8.0)
-    db.save_manpower(work_day, "M", technicians=4, other=5)
+    db.save_manpower(work_day, "M", actor_dept="M", technicians=4, other=5)
     db.add_labor(wo, work_day, 0, 0, 10, 0, 0, "First entry", actor_dept="M")
     db.add_labor(wo, work_day, 0, 2, 12, 1, 0, "Corrected entry", actor_dept="M")
     rows = db.query("SELECT * FROM labor_log WHERE job_no=? AND work_date=?",
@@ -292,7 +292,7 @@ def test_service_request_progress_acceptance_and_return(today):
 def test_daily_report_available_hours_breakdown(today):
     work_day = today + timedelta(days=100)
     set_approved_headcount("M", 2)
-    db.save_manpower(work_day, "M", technicians=2, supervisors=1, contract=3)
+    db.save_manpower(work_day, "M", actor_dept="M", technicians=2, supervisors=1, contract=3)
     cap = db.get_daily_labor_capacity(work_day, "M")
     shift = db.get_setting("shift_hours")
     assert cap["capacity"] == 2 * shift
@@ -523,6 +523,8 @@ def test_labor_changes_require_assigned_maintenance_department(today):
 
         assert not db.query("SELECT 1 FROM labor_log WHERE job_no=?", (job,))
 
+    set_approved_headcount("M", 1)
+    db.save_manpower(today, "M", actor_dept="M", technicians=1)
     db.add_labor(wo, today, tech_hours=1, actor="Maintenance User", actor_dept="M")
     db.set_daily_labor(jc, today, 1, 0, 1, 0, 0, actor="Maintenance User", actor_dept="M")
     assert db.query("SELECT 1 FROM labor_log WHERE job_no=?", (wo,))
