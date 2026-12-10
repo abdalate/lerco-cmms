@@ -883,6 +883,10 @@ def is_wr_closed(wr_no):
 
 
 def set_wr_status(doc_no, status, actor=None, note=None):
+    if actor != "PLN":
+        raise ValueError("Only Planning can change a Work Request status")
+    if status not in ("NEW", "STUDY"):
+        raise ValueError("Work Request status must be NEW or STUDY; use the dedicated workflow action")
     if is_wr_closed(doc_no):
         raise ValueError("Work Request is closed; its status cannot be changed")
     with tx() as conn:
@@ -890,6 +894,8 @@ def set_wr_status(doc_no, status, actor=None, note=None):
         if not row:
             raise ValueError("Work Request does not exist")
         old = row["status"]
+        if old not in ("NEW", "STUDY"):
+            raise ValueError("Only an unprocessed Work Request can have its review status changed")
         if old == status:
             return
         conn.execute("UPDATE work_requests SET status=? WHERE doc_no=?", (status, doc_no))
