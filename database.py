@@ -988,6 +988,8 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
 
 def set_job_category(doc_no, category, actor=None):
     """تصنيف نوع الصيانة (CM/PM/PD) — من صلاحية التخطيط والبرمجة فقط."""
+    if actor != "PLN":
+        raise ValueError("Only Planning can classify Work Orders")
     if category not in CATEGORY:
         raise ValueError("Invalid maintenance category")
     with tx() as conn:
@@ -1002,7 +1004,7 @@ def set_job_category(doc_no, category, actor=None):
         if job["cat_set"] and job["category"] == category:
             return
         conn.execute("UPDATE jobs SET category=?, cat_set=1 WHERE doc_no=?", (category, doc_no))
-        log_event(conn, doc_no, "JOB_CLASSIFIED", actor or "PLN", CATEGORY[category],
+        log_event(conn, doc_no, "JOB_CLASSIFIED", actor, CATEGORY[category],
                   field="Maintenance category", old_value=old_category,
                   new_value=CATEGORY[category])
 
