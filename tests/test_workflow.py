@@ -801,3 +801,37 @@ def test_job_classification_requires_planning_actor(today):
     assert db.get_job(wo)["category"] == "PM"
     events = [e for e in db.timeline(wo) if e["event"] == "JOB_CLASSIFIED"]
     assert events and events[-1]["actor"] == "PLN"
+
+
+
+def test_annual_plan_item_changes_require_planning_and_respect_issued_requests(today):
+    equipment_id = db.save_equipment("PM-AUTH-01", "PM authorization test", "Test Area")
+    with db.tx() as conn:
+        cur = conn.execute(
+            "INSERT INTO pm_schedule(year, dept, plan_type, eq_class, equipment_id, month) "
+            "VALUES(?,?,?,?,?,?)",
+            (today.year, "M", "PM", "PUMP", equipment_id, 3),
+        )
+        item_id = cur.lastrowid
+
+    for actor in (None, "OM", "M"):
+        with pytest.raises(ValueError, match="Only Planning can move"):
+            db.pm_move(item_id, 4, actor=actor)
+        with pytest.raises(ValueError, match="Only Planning can remove"):
+            db.pm_remove(item_id, actor=actor)
+    row = db.query("SELECT month, wr_no FROM pm_schedule WHERE id=?", (item_id,))[0]
+    assert row["month"] == 3
+    assert row["wr_no"] is None
+
+    db.pm_move(item_id, 5, actor="PLN")
+    assert db.query("SELECT month FROM pm_schedule WHERE id=?", (item_id,))[0]["month"] == 5
+
+    with db.tx() as conn:
+        conn.execute("UPDATE pm_schedule SET wr_no=? WHERE id=?", ("WR-LOCKED-001", item_id))
+    with pytest.raises(ValueError, match="Work Request has been issued"):
+        db.pm_move(item_id, 6, actor="PLN")
+    with pytest.raises(ValueError, match="Work Request has been issued"):
+        db.pm_remove(item_id, actor="PLN")
+    assert db.query("SELECT month, wr_no FROM pm_schedule WHERE id=?", (item_id,))[0] == {
+        "month": 5, "wr_no": "WR-LOCKED-001"
+    }
