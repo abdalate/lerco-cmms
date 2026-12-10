@@ -1349,7 +1349,8 @@ def get_daily_labor_capacity(report_date, dept):
     tech_capacity = technicians * shift
     contractor_capacity = contractors * shift
     supervisor_hours_per_day = float(get_setting("supervisor_hours_per_day"))
-    supervisor_capacity = supervisors * supervisor_hours_per_day
+    supervisor_capacity = supervisors * shift
+    supervisor_limit = supervisors * supervisor_hours_per_day
     tech_used = float(totals.get("tech_used") or 0)
     contractor_used = float(totals.get("contractor_used") or 0)
     supervisor_used = float(totals.get("supervisor_used") or 0)
@@ -1362,8 +1363,9 @@ def get_daily_labor_capacity(report_date, dept):
         "contractor_remaining": contractor_capacity - contractor_used,
         "supervisors": supervisors, "supervisor_hours_per_day": supervisor_hours_per_day,
         "supervisor_capacity": supervisor_capacity,
+        "supervisor_limit": supervisor_limit,
         "supervisor_used": supervisor_used,
-        "supervisor_remaining": supervisor_capacity - supervisor_used
+        "supervisor_remaining": supervisor_limit - supervisor_used
     }
 
 
@@ -2181,7 +2183,7 @@ def save_manpower(report_date, dept, actor_dept=None, **vals):
             raise ValueError(
                 f"Cannot save manpower: {supervisor_hours:g} supervisor hours are already "
                 f"recorded, but {supervisor_count} supervisors provide only "
-                f"{supervisor_limit:g} hours of daily capacity."
+                f"{supervisor_limit:g} hours under the current administrative daily limit."
             )
         contract_used = conn.execute(
             """SELECT COALESCE(SUM(l.cont_hours), 0) AS used
