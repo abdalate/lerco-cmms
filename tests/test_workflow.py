@@ -726,3 +726,21 @@ def test_link_work_request_to_tir_requires_original_requesting_department(today)
     db.link_wr_to_tir(follow_up_wr, tir, actor="REF")
     row = db.query("SELECT src_tir FROM work_requests WHERE doc_no=?", (follow_up_wr,))[0]
     assert row["src_tir"] == tir
+
+
+def test_job_classification_requires_planning_actor(today):
+    wr = db.create_wr(today, "REF", "M", "Classification authorization",
+                      tag_no="AUTH-CAT-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Classification authorization",
+                       wr_no=wr, actor="PLN", requesting_dept="REF",
+                       tag_no="AUTH-CAT-01")
+
+    for actor in (None, "OM", "M"):
+        with pytest.raises(ValueError, match="Only Planning can classify Work Orders"):
+            db.set_job_category(wo, "PM", actor=actor)
+        assert db.get_job(wo)["category"] == "CM"
+
+    db.set_job_category(wo, "PM", actor="PLN")
+    assert db.get_job(wo)["category"] == "PM"
+    events = [e for e in db.timeline(wo) if e["event"] == "JOB_CLASSIFIED"]
+    assert events and events[-1]["actor"] == "PLN"
