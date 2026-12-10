@@ -149,14 +149,9 @@ def test_wr_to_wo_to_acceptance(today):
         db.set_job_status(wo, "O", 0, actor="M")
     db.set_stock_checked(wo, True, "M")
     db.set_job_status(wo, "O", 20, actor="M")
-    # Attendance includes supervisors; size the count for earlier test entries.
-    existing_spv = db.query(
-        """SELECT COALESCE(SUM(l.spv_hours),0) AS used
-           FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
-           WHERE j.exec_dept=? AND l.work_date=?""", ("M", today.isoformat())
-    )[0]["used"]
-    supervisors = max(2, int((float(existing_spv or 0) + 8 + 3.999999) // 4))
-    set_approved_headcount("M", 4 + supervisors + 5)
+    # Approved headcount covers technicians only; supervisors are separate.
+    supervisors = 2
+    set_approved_headcount("M", 9)
     db.save_manpower(today, "M", actor_dept="M", technicians=4,
                      supervisors=supervisors, other=5)
     db.add_labor(wo, today, 3, 8, 16, 2, 0, actor_dept="M")
@@ -173,13 +168,8 @@ def test_wr_to_wo_to_acceptance(today):
 def test_labor_entry_updates_existing_job_date_instead_of_duplicate(today):
     # Use a separate date so records from other workflow tests cannot affect capacity.
     work_day = today + timedelta(days=1)
-    existing_spv = db.query(
-        """SELECT COALESCE(SUM(l.spv_hours),0) AS used
-           FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
-           WHERE j.exec_dept=? AND l.work_date=?""", ("M", work_day.isoformat())
-    )[0]["used"]
-    supervisors = max(1, int((float(existing_spv or 0) + 2 + 3.999999) // 4))
-    set_approved_headcount("M", 4 + supervisors + 5)
+    supervisors = 1
+    set_approved_headcount("M", 9)
     wr = db.create_wr(work_day, "REF", "M", "Repair pump", tag_no="P-104", actor="REF")
     wo = db.create_job("WO", work_day, "M", "Repair pump", wr_no=wr, actor="PLN",
                        requesting_dept="REF", est_hours=8.0)
@@ -622,14 +612,10 @@ def test_work_order_completion_checks_hours_on_completion_date_only(today):
     wo = db.create_job("WO", today, "M", "Completion day hours", wr_no=wr,
                        actor="PLN", requesting_dept="REF", tag_no="WO-DAY-01")
     db.set_stock_checked(wo, True, "M")
-    existing_spv = db.query(
-        """SELECT COALESCE(SUM(l.spv_hours),0) AS used
-           FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
-           WHERE j.exec_dept=? AND l.work_date=?""", ("M", previous_day.isoformat())
-    )[0]["used"]
-    supervisors = max(1, int((float(existing_spv or 0) + 2 + 3.999999) // 4))
-    set_approved_headcount("M", supervisors)
-    db.save_manpower(previous_day, "M", actor_dept="M", supervisors=supervisors)
+    supervisors = 1
+    set_approved_headcount("M", 1)
+    db.save_manpower(previous_day, "M", actor_dept="M", other=1,
+                     supervisors=supervisors)
     db.add_labor(wo, previous_day, spv_hours=2, actor_dept="M")
     with pytest.raises(ValueError, match="completion date"):
         db.set_job_status(wo, "C", 100, on_date=today, actor="M")
@@ -704,14 +690,10 @@ def test_daily_labor_update_preserves_existing_labor_note(today):
     wr = db.create_wr(today, "REF", "M", "Preserve labor note", tag_no="TL-LAB-02", actor="REF")
     wo = db.create_job("WO", today, "M", "Preserve labor note", wr_no=wr,
                        actor="PLN", requesting_dept="REF", tag_no="TL-LAB-02")
-    existing_spv = db.query(
-        """SELECT COALESCE(SUM(l.spv_hours),0) AS used
-           FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
-           WHERE j.exec_dept=? AND l.work_date=?""", ("M", today.isoformat())
-    )[0]["used"]
-    supervisors = max(1, int((float(existing_spv or 0) + 1 + 3.999999) // 4))
-    set_approved_headcount("M", supervisors)
-    db.save_manpower(today, "M", actor_dept="M", supervisors=supervisors)
+    supervisors = 1
+    set_approved_headcount("M", 1)
+    db.save_manpower(today, "M", actor_dept="M", other=1,
+                     supervisors=supervisors)
     db.add_labor(wo, today, workers=2, spv_hours=1, note="Permit reference recorded", actor_dept="M")
     db.set_daily_labor(wo, today, workers=3, spv_hours=2, actor_dept="M")
 
@@ -1034,7 +1016,7 @@ def test_annual_plan_import_requires_planning_actor(today):
 
 def test_supervisor_daily_limit_is_four_hours_per_supervisor(today):
     work_day = today + timedelta(days=5000)
-    set_approved_headcount("M", 3)
+    set_approved_headcount("M", 1)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=2)
     wr = db.create_wr(work_day, "REF", "M", "Supervisor daily limit",
                       tag_no="SPV-LIMIT-01", actor="REF")
@@ -1062,7 +1044,7 @@ def test_supervisor_daily_limit_is_four_hours_per_supervisor(today):
 
 def test_supervisor_limit_validates_replacement_and_manpower_reduction(today):
     work_day = today + timedelta(days=5001)
-    set_approved_headcount("M", 3)
+    set_approved_headcount("M", 1)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=2)
     wr = db.create_wr(work_day, "REF", "M", "Supervisor replacement limit",
                       tag_no="SPV-LIMIT-02", actor="REF")
@@ -1079,7 +1061,7 @@ def test_supervisor_limit_validates_replacement_and_manpower_reduction(today):
         db.add_labor(first, work_day, spv_hours=5, actor_dept="M")
     with pytest.raises(ValueError, match="supervisor hours are already recorded"):
         db.save_manpower(work_day, "M", actor_dept="M", technicians=1,
-                         supervisors=1, other=1)
+                         supervisors=1, other=0)
 
     db.add_labor(first, work_day, spv_hours=3, actor_dept="M")
     capacity = db.get_daily_labor_capacity(work_day, "M")
@@ -1089,7 +1071,7 @@ def test_supervisor_limit_validates_replacement_and_manpower_reduction(today):
 
 def test_supervisor_daily_limit_is_configurable_by_planning(today):
     work_day = today + timedelta(days=5002)
-    set_approved_headcount("M", 2)
+    set_approved_headcount("M", 1)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=1)
     try:
         with pytest.raises(ValueError, match="Only Planning"):
