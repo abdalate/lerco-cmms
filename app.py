@@ -1933,16 +1933,16 @@ def _job_readonly(job):
     if job["doc_type"] == "WO":
         _render_job_overview(job)
 
-        # Planning reviews inspection requirements outside the maintenance status
-        # workflow; only maintenance departments receive the Status tab.
-        if ROLE == "PLN":
+        # Non-maintenance roles review inspection requirements without the
+        # maintenance status workflow; only maintenance departments receive Status.
+        if ROLE not in MAINT:
             _job_tir(job)
             tab_labels = ["Hours", "Spare Parts", "Activity Timeline"]
         else:
             tab_labels = ["Status", "Hours", "Spare Parts", "Activity Timeline"]
 
         tab_items = st.tabs(tab_labels)
-        if ROLE == "PLN":
+        if ROLE not in MAINT:
             hours_tab, parts_tab, timeline_tab = tab_items
         else:
             status_tab, hours_tab, parts_tab, timeline_tab = tab_items
