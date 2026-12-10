@@ -1782,35 +1782,44 @@ def _render_job_overview(job):
     else:
         requester = "—"
 
-    st.markdown("**Document Header**")
-    header = st.columns(3)
-    for col, label, value in (
-        (header[0], "Document Number", job.get("doc_no") or "—"),
-        (header[1], "Issue Date", job.get("doc_date") or "—"),
-        (header[2], "Document Type", "Work Order"),
-    ):
-        col.caption(label)
-        col.markdown(f"**{value}**")
+    # Keep the selected Work Order immediately readable in a compact three-row summary.
+    with st.container(border=True):
+        header = st.columns(4)
+        header_values = (
+            ("Work Order", job.get("doc_no") or "—"),
+            ("Issue Date", job.get("doc_date") or "—"),
+            ("Status", fmt_status(job.get("status")) or "—"),
+            ("Priority", None),
+        )
+        for col, (label, value) in zip(header, header_values):
+            with col:
+                st.caption(label)
+                if label == "Priority":
+                    st.markdown(priority_badge(job.get("priority")), unsafe_allow_html=True)
+                else:
+                    st.markdown(f"**{value}**")
+
+        info = st.columns(3)
+        for col, label, value in zip(
+            info,
+            ("Equipment / Location", "Requesting Department / Entity", "Executing Department"),
+            (
+                db.equipment_label(
+                    job.get("tag_no"), job.get("equipment_name"), job.get("location")
+                ) or "—",
+                requester,
+                db.dept_en(job.get("exec_dept")) or "—",
+            ),
+        ):
+            with col:
+                st.caption(label)
+                st.write(value)
+
+        st.caption("Description")
+        st.write(job.get("description") or "—")
 
     with st.expander("Full Details", expanded=False):
         _render_job_full_details(job)
-
-    st.markdown("**Basic Information**")
-    basic_left, basic_right = st.columns(2)
-    with basic_left:
-        st.caption("Equipment")
-        st.write(db.equipment_label(
-            job.get("tag_no"), job.get("equipment_name"), job.get("location")
-        ) or "—")
-        st.caption("Requesting Department / Entity")
-        st.write(requester)
-    with basic_right:
-        st.caption("Executing Department")
-        st.write(db.dept_en(job.get("exec_dept")) or "—")
-        st.caption("Cost Center")
-        st.write(job.get("cost_center") or "—")
-    st.caption("Description")
-    st.write(job.get("description") or "—")
 
     links = []
     if job.get("wr_no"):
@@ -1928,7 +1937,6 @@ def _job_readonly(job):
 
         t1, t2, t3, t4 = st.tabs(["Status", "Hours", "Spare Parts", "Activity Timeline"])
         with t1:
-            _render_job_current_status(job)
             _job_tir(job)
         with t2:
             rows = db.query(
