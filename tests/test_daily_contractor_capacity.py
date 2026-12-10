@@ -76,7 +76,7 @@ def test_daily_manpower_save_requires_matching_department(today):
     with pytest.raises(ValueError, match="Only the assigned department"):
         db.save_manpower(day, "M", actor_dept="OM", **values)
 
-    assert not db.get_manpower(day, "M")["has_manpower"]
+    assert not db.get_daily_labor_capacity(day, "M")["has_manpower"]
 
     db.save_manpower(day, "M", actor_dept="M", **values)
     assert db.get_manpower(day, "M")["technicians"] == 1
