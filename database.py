@@ -3365,6 +3365,21 @@ def update_equipment_data(equipment_id, event_doc_no=None, actor=None, **fields)
                           field=labels.get(key, key), old_value=old_value, new_value=new_value)
 
 
+def pm_classes(dept):
+    return [r["eq_class"] for r in query(
+        "SELECT DISTINCT eq_class FROM equipment WHERE maint_dept=? AND eq_class IS NOT NULL"
+        " AND eq_class!='' ORDER BY eq_class", (dept,))]
+
+
+def pm_equipment(dept):
+    """معدات القسم + المعدات غير المسندة لأي قسم (لتصنيفها)."""
+    rows = query("SELECT * FROM equipment WHERE maint_dept=? OR maint_dept IS NULL"
+                 " OR maint_dept='' ORDER BY maint_dept DESC, COALESCE(tag_no,''), name", (dept,))
+    for r in rows:
+        r["equip"] = equipment_label(r["tag_no"], r["name"], r["location"])
+    return rows
+
+
 def pm_status_cache():
     """حالات كل طلبات العمل ومستنداتها بثلاثة استعلامات فقط (بدل ثلاثة لكل بند)."""
     wr = {r["doc_no"]: r["status"] for r in query("SELECT doc_no, status FROM work_requests")}
