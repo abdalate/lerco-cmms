@@ -531,16 +531,21 @@ def test_labor_changes_require_assigned_maintenance_department(today):
         assert not db.query("SELECT 1 FROM labor_log WHERE job_no=?", (job,))
 
     # The shared test database may already contain labor on either date.
-    # Size both daily attendance records to cover existing labor plus this test's entry.
+    # Technician approval and supervisor attendance are independent categories.
     existing_by_date = {}
+    supervisors_by_date = {}
     for work_date in (today, labor_date):
         existing = db.query(
-            """SELECT COALESCE(SUM(l.tech_hours), 0) AS hours
+            """SELECT COALESCE(SUM(l.tech_hours), 0) AS tech_hours,
+                      COALESCE(SUM(l.spv_hours), 0) AS supervisor_hours
                FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
                WHERE j.exec_dept=? AND l.work_date=?""",
             ("M", work_date.isoformat()),
-        )[0]["hours"]
-        existing_by_date[work_date] = float(existing or 0)
+        )[0]
+        existing_by_date[work_date] = float(existing["tech_hours"] or 0)
+        supervisors_by_date[work_date] = max(
+            0, int((float(existing["supervisor_hours"] or 0) + 3.999999) // 4)
+        )
 
     hours_per_technician = db._shift_hours_per_day()
     technicians_needed = max(
@@ -552,7 +557,10 @@ def test_labor_changes_require_assigned_maintenance_department(today):
     )
     set_approved_headcount("M", technicians_needed)
     for work_date in (today, labor_date):
-        db.save_manpower(work_date, "M", actor_dept="M", technicians=technicians_needed)
+        db.save_manpower(
+            work_date, "M", actor_dept="M", technicians=technicians_needed,
+            supervisors=supervisors_by_date[work_date],
+        )
 
     db.add_labor(wo, labor_date, tech_hours=1, actor="Maintenance User", actor_dept="M")
     db.set_daily_labor(jc, today, 1, 0, 1, 0, 0, actor="Maintenance User", actor_dept="M")
@@ -690,9 +698,19 @@ def test_daily_labor_update_preserves_existing_labor_note(today):
     wr = db.create_wr(today, "REF", "M", "Preserve labor note", tag_no="TL-LAB-02", actor="REF")
     wo = db.create_job("WO", today, "M", "Preserve labor note", wr_no=wr,
                        actor="PLN", requesting_dept="REF", tag_no="TL-LAB-02")
-    supervisors = 1
-    set_approved_headcount("M", 1)
-    db.save_manpower(today, "M", actor_dept="M", other=1,
+    existing = db.query(
+        """SELECT COALESCE(SUM(l.tech_hours), 0) AS tech_hours,
+                  COALESCE(SUM(l.spv_hours), 0) AS supervisor_hours
+           FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+           WHERE j.exec_dept=? AND l.work_date=?""", ("M", today.isoformat())
+    )[0]
+    shift = db._shift_hours_per_day()
+    technicians = max(1, int((float(existing["tech_hours"] or 0) + shift - 1e-9) // shift))
+    supervisors = max(
+        1, int((float(existing["supervisor_hours"] or 0) + 2 + 3.999999) // 4)
+    )
+    set_approved_headcount("M", technicians)
+    db.save_manpower(today, "M", actor_dept="M", technicians=technicians,
                      supervisors=supervisors)
     db.add_labor(wo, today, workers=2, spv_hours=1, note="Permit reference recorded", actor_dept="M")
     db.set_daily_labor(wo, today, workers=3, spv_hours=2, actor_dept="M")
