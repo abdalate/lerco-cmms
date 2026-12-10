@@ -1770,7 +1770,7 @@ def set_sr_daily_hours(sr_no, work_date, workers=0, hours=0, note=None, actor=No
     if any(v is None or v < 0 for v in (workers, hours)):
         raise ValueError("Values cannot be negative")
     with tx() as conn:
-        sr = conn.execute("SELECT status FROM service_requests WHERE doc_no=?,
+        sr = conn.execute("SELECT status FROM service_requests WHERE doc_no=?",
                           (sr_no,)).fetchone()
         if not sr:
             raise ValueError("Service Request does not exist")
