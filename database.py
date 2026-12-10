@@ -1626,7 +1626,7 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
               legacy_no=None, equipment_name=None, location=None, actor=None,
               wr_no=None, executor=None, priority=None, notes=None):
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
-    if actor not in (None, "PLN"):
+    if actor != "PLN":
         raise ValueError("Service Requests are issued by Planning only — submit a Work Request for Planning review")
     if not wr_no:
         raise ValueError("Cannot issue a Service Request without a Work Request")
@@ -1647,12 +1647,14 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
         if wr_no:
             if is_wr_closed(wr_no):
                 raise ValueError("Work Request is fully accepted and closed; no Service Request can be issued")
-            w = conn.execute("SELECT status, plan_code FROM work_requests WHERE doc_no=?",
-                             (wr_no,)).fetchone()
+            w = conn.execute("SELECT status, plan_code, requesting_dept FROM work_requests"
+                             " WHERE doc_no=?", (wr_no,)).fetchone()
             if not w:
                 raise ValueError("Work Request does not exist")
             if w["status"] == "REJECTED":
                 raise ValueError("Request is rejected; no Service Request can be issued")
+            # The original requester is authoritative; Planning selects the executing party separately.
+            requesting_dept = w["requesting_dept"]
         code = w["plan_code"] if wr_no else None
         desc_final = description.strip()
         if code and code not in desc_final:
