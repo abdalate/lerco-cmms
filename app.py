@@ -1933,20 +1933,33 @@ def _job_readonly(job):
     if job["doc_type"] == "WO":
         _render_job_overview(job)
 
-        t1, t2, t3, t4 = st.tabs(["Status", "Hours", "Spare Parts", "Activity Timeline"])
-        with t1:
+        # Planning reviews inspection requirements outside the maintenance status
+        # workflow; only maintenance departments receive the Status tab.
+        if ROLE == "PLN":
             _job_tir(job)
-        with t2:
+            tab_labels = ["Hours", "Spare Parts", "Activity Timeline"]
+        else:
+            tab_labels = ["Status", "Hours", "Spare Parts", "Activity Timeline"]
+
+        tab_items = st.tabs(tab_labels)
+        if ROLE == "PLN":
+            hours_tab, parts_tab, timeline_tab = tab_items
+        else:
+            status_tab, hours_tab, parts_tab, timeline_tab = tab_items
+            with status_tab:
+                _job_tir(job)
+
+        with hours_tab:
             rows = db.query(
                 "SELECT work_date, workers, spv_hours, tech_hours, ot_hours, cont_hours"
                 " FROM labor_log WHERE job_no=? ORDER BY work_date DESC", (job["doc_no"],))
             show_df(rows, {"work_date": "Date", "workers": "Workers", "spv_hours": "SPV",
                            "tech_hours": "TECH", "ot_hours": "OV.T", "cont_hours": "CONT"}, 220)
-        with t3:
+        with parts_tab:
             show_df(db.query("SELECT * FROM spare_parts WHERE job_no=?", (job["doc_no"],)),
                     {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
                      "qty": "Quantity", "returned": "Returned"}, 220)
-        with t4:
+        with timeline_tab:
             show_timeline(job["doc_no"])
         return
 
