@@ -32,7 +32,7 @@ def make_work_order(day, tag):
 def test_contractor_hours_cannot_exceed_daily_headcount(today):
     day = today + timedelta(days=20)
     set_approved_headcount("M", 3)
-    db.save_manpower(day, "M", technicians=1, other=2, contract=2)
+    db.save_manpower(day, "M", actor_dept="M", technicians=1, other=2, contract=2)
     first = make_work_order(day, "CT-101")
     second = make_work_order(day, "CT-102")
 
@@ -45,12 +45,12 @@ def test_contractor_hours_cannot_exceed_daily_headcount(today):
 def test_manpower_cannot_be_reduced_below_recorded_contractor_hours(today):
     day = today + timedelta(days=21)
     set_approved_headcount("M", 3)
-    db.save_manpower(day, "M", technicians=1, other=2, contract=2)
+    db.save_manpower(day, "M", actor_dept="M", technicians=1, other=2, contract=2)
     job = make_work_order(day, "CT-103")
     db.add_labor(job, day, cont_hours=8, actor_dept="M")
 
     with pytest.raises(ValueError, match="contractor hours are already recorded"):
-        db.save_manpower(day, "M", technicians=1, other=2, contract=1)
+        db.save_manpower(day, "M", actor_dept="M", technicians=1, other=2, contract=1)
 
 
 def test_manpower_requires_full_approved_technician_distribution():
@@ -64,3 +64,19 @@ def test_manpower_rejects_unaccounted_approved_technicians():
               "in_train": 0, "ex_train": 0, "shift_rest": 0, "other": 0}
     with pytest.raises(ValueError, match="account for all 78 approved technicians"):
         db.validate_manpower_distribution(78, values)
+
+def test_daily_manpower_save_requires_matching_department(today):
+    day = today + timedelta(days=22)
+    set_approved_headcount("M", 3)
+    values = dict(technicians=1, other=2, contract=1)
+
+    with pytest.raises(ValueError, match="Only the assigned department"):
+        db.save_manpower(day, "M", **values)
+
+    with pytest.raises(ValueError, match="Only the assigned department"):
+        db.save_manpower(day, "M", actor_dept="OM", **values)
+
+    assert not db.get_manpower(day, "M")["has_manpower"]
+
+    db.save_manpower(day, "M", actor_dept="M", **values)
+    assert db.get_manpower(day, "M")["technicians"] == 1
