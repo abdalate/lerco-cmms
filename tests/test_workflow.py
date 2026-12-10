@@ -525,8 +525,19 @@ def test_labor_changes_require_assigned_maintenance_department(today):
 
         assert not db.query("SELECT 1 FROM labor_log WHERE job_no=?", (job,))
 
-    set_approved_headcount("M", 1)
-    db.save_manpower(labor_date, "M", actor_dept="M", technicians=1)
+    # This authorization test shares its temporary database with the full test session.
+    # Size the attendance to cover pre-existing labor plus the two hours added below.
+    existing = db.query(
+        """SELECT COALESCE(SUM(l.tech_hours), 0) AS hours
+           FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+           WHERE j.exec_dept=? AND l.work_date=?""",
+        ("M", labor_date.isoformat()),
+    )[0]["hours"]
+    required_hours = float(existing or 0) + 2
+    hours_per_technician = db._shift_hours_per_day()
+    technicians_needed = max(1, int((required_hours + hours_per_technician - 1) // hours_per_technician))
+    set_approved_headcount("M", technicians_needed)
+    db.save_manpower(labor_date, "M", actor_dept="M", technicians=technicians_needed)
     db.add_labor(wo, labor_date, tech_hours=1, actor="Maintenance User", actor_dept="M")
     db.set_daily_labor(jc, labor_date, 1, 0, 1, 0, 0, actor="Maintenance User", actor_dept="M")
     assert db.query("SELECT 1 FROM labor_log WHERE job_no=?", (wo,))
