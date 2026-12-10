@@ -1783,13 +1783,17 @@ def _render_job_overview(job):
         requester = "—"
 
     # Keep the selected Work Order immediately readable in a compact three-row summary.
+    progress = 100 if job.get("status") == "C" else max(
+        0, min(100, int(job.get("progress") or 0))
+    )
     with st.container(border=True):
-        header = st.columns(4)
+        header = st.columns(5)
         header_values = (
             ("Work Order", job.get("doc_no") or "—"),
             ("Issue Date", job.get("doc_date") or "—"),
             ("Status", fmt_status(job.get("status")) or "—"),
             ("Priority", None),
+            ("Progress", f"{progress}%"),
         )
         for col, (label, value) in zip(header, header_values):
             with col:
@@ -1937,6 +1941,7 @@ def _job_readonly(job):
 
         t1, t2, t3, t4 = st.tabs(["Status", "Hours", "Spare Parts", "Activity Timeline"])
         with t1:
+            _render_job_current_status(job)
             _job_tir(job)
         with t2:
             rows = db.query(
