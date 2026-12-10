@@ -1267,8 +1267,9 @@ def dlg_equipment():
         eint = e3.number_input("Overhaul Interval (operating hours)", min_value=0.0, step=1000.0)
         if st.form_submit_button("Add", type="primary"):
             try:
-                db.save_equipment(tag, name, loc, cc, eq_class=ecls or None,
-                                  maint_dept=edept or None, overhaul_interval=eint or None)
+                db.save_equipment(tag, name, loc, cc, actor=ROLE,
+                                  eq_class=ecls or None, maint_dept=edept or None,
+                                  overhaul_interval=eint or None)
                 done("Equipment added")
             except ValueError as e:
                 st.error(str(e))
