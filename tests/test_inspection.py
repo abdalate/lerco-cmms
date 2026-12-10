@@ -138,8 +138,9 @@ def test_inspection_report_records_recommendations_and_equipment_changes(today):
     equipment_events = [e for e in events if e["event"] == "TIR_EQUIPMENT_UPDATED"]
     assert any(e["field"] == "Equipment condition" and e["new_value"] == "FAIR"
                for e in equipment_events)
-    assert any(e["field"] == "Vibration (mm/s)" and e["new_value"] == "0.0"
-               for e in equipment_events)
+    assert not any(e["field"] == "Vibration (mm/s)" for e in equipment_events)
+    equipment = db.query("SELECT vibration FROM equipment WHERE tag_no=?", ("V-1",))
+    assert equipment and equipment[0]["vibration"] is None
 
 
 def test_inspection_source_request_links_full_chain_bidirectionally(today):
