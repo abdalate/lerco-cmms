@@ -3619,7 +3619,7 @@ def page_maint_home():
             ("Hours Utilization", f'{(today_capacity["used"] / today_capacity["capacity"] * 100):.1f}%' if today_capacity["capacity"] else "0.0%", "Consumed hours as a share of available capacity", "", "hours"),
         ])
     render_kpi_cards(st, [
-        ("Supervisor Hours Limit", f'{today_capacity["supervisor_capacity"]:g} h',
+        ("Supervisor Hours Limit", f'{today_capacity["supervisor_limit"]:g} h',
          f'{today_capacity["supervisors"]} supervisors × {today_capacity["supervisor_hours_per_day"]:g} h/day', "", "people"),
         ("Consumed Supervisor Hours", f'{today_capacity["supervisor_used"]:g} h',
          "Regular supervisor hours recorded today", "", "hours"),
@@ -4120,7 +4120,7 @@ def page_daily():
     render_kpi_cards(st, [
         ("Technicians Available", f"{capacity['capacity']:g} h", f"{capacity['technicians']} technicians × {capacity['shift_hours']:g} h", "", "people"),
         ("Contractors Available", f"{capacity['contractor_capacity']:g} h", f"{capacity['contractors']} contractors × {capacity['shift_hours']:g} h", "", "people"),
-        ("Supervisors — Administrative", f"{capacity['supervisor_capacity']:g} h", f"{capacity['supervisors']} supervisors × {capacity['supervisor_hours_per_day']:g} h/day", "", "people"),
+        ("Supervisor Operational Capacity", f"{capacity['supervisor_capacity']:g} h", f"{capacity['supervisors']} supervisors × {capacity['shift_hours']:g} h/shift", "", "people"),
     ])
     st.caption("Supervisor hours are administrative capacity and are not included in technician execution capacity.")
 
@@ -4141,7 +4141,7 @@ def page_daily():
     total = spv_total + tech_total + ot_total + cont_total
     st.subheader("Consumed Man-Hours Breakdown")
     render_kpi_cards(st, [
-        ("Supervisor Limit", f"{capacity['supervisor_capacity']:g} h", f"{capacity['supervisors']} supervisors × {capacity['supervisor_hours_per_day']:g} h/day", "", "people"),
+        ("Supervisor Limit", f"{capacity['supervisor_limit']:g} h", f"{capacity['supervisors']} supervisors × {capacity['supervisor_hours_per_day']:g} h/day", "", "people"),
         ("Supervisor Used", f"{spv_total:g} h", "Supervisor hours in this daily report", "", "hours"),
         ("Supervisor Remaining", f"{capacity['supervisor_remaining']:g} h", "Supervisor allowance remaining for the selected date", "", "hours"),
         ("Technician Hours", f"{tech_total:g} h", "Technician execution hours in this daily report", "", "hours"),
