@@ -519,7 +519,7 @@ def test_service_request_completion_checks_hours_on_completion_date_only(today):
     wr = db.create_wr(today, "REF", "M", "Service completion day hours", tag_no="SR-DAY-01", actor="REF")
     sr = db.create_sr(today, "PAINT", "Painting", "REF", wr_no=wr,
                       actor="PLN", executor="Painting Contractor", tag_no="SR-DAY-01")
-    db.set_sr_daily_hours(sr, previous_day, workers=2, hours=6)
+    db.set_sr_daily_hours(sr, previous_day, workers=2, hours=6, actor="PLN", actor_dept="PLN")
     with pytest.raises(ValueError, match="completion date"):
         db.set_sr_status(sr, "C", actor="PLN")
     db.set_sr_status(sr, "C", remarks="No service hours were recorded today", actor="PLN")
@@ -549,9 +549,9 @@ def test_service_labor_records_update_and_removal_are_distinct_events(today):
     wr = db.create_wr(today, "REF", "M", "Service labor timeline", tag_no="TL-SR-01", actor="REF")
     sr = db.create_sr(today, "PAINT", "Painting", "REF", wr_no=wr,
                       actor="PLN", executor="Timeline Vendor", tag_no="TL-SR-01")
-    db.set_sr_daily_hours(sr, today, workers=2, hours=4, note="Initial entry", actor="PLN")
-    db.set_sr_daily_hours(sr, today, workers=3, hours=6, note="Corrected entry", actor="PLN")
-    db.set_sr_daily_hours(sr, today, workers=0, hours=0, actor="PLN")
+    db.set_sr_daily_hours(sr, today, workers=2, hours=4, note="Initial entry", actor="PLN", actor_dept="PLN")
+    db.set_sr_daily_hours(sr, today, workers=3, hours=6, note="Corrected entry", actor="PLN", actor_dept="PLN")
+    db.set_sr_daily_hours(sr, today, workers=0, hours=0, actor="PLN", actor_dept="PLN")
     events = [e for e in db.timeline(sr) if e["event"].startswith("SR_LABOR_")]
     assert [e["event"] for e in events] == [
         "SR_LABOR_RECORDED", "SR_LABOR_UPDATED", "SR_LABOR_REMOVED"
