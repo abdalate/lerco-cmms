@@ -835,3 +835,67 @@ def test_annual_plan_item_changes_require_planning_and_respect_issued_requests(t
     assert db.query("SELECT month, wr_no FROM pm_schedule WHERE id=?", (item_id,))[0] == {
         "month": 5, "wr_no": "WR-LOCKED-001"
     }
+
+
+def test_annual_plan_import_requires_planning_actor(today):
+    prod_dept = db.dept_codes("PRODUCTION")[0]
+    preview = [{
+        "key": "PUMP|1|PLAN-AUTH-01",
+        "item_key": "PUMP|1",
+        "eq_type": "PUMP",
+        "row": 1,
+        "tag": "PLAN-AUTH-01",
+        "location": "Test Area",
+        "ptype": "PM",
+        "depts": ["M"],
+        "months": [3],
+        "notes": "Authorization test",
+        "status": "NEW",
+        "match_id": None,
+        "match_tag": None,
+        "warn": "",
+    }]
+
+    before_equipment = db.query(
+        "SELECT id, tag_no FROM equipment WHERE tag_no=?", ("PLAN-AUTH-01",)
+    )
+    before_items = db.query(
+        "SELECT id, year, prod_dept, eq_type FROM plan_items WHERE year=? AND prod_dept=?",
+        (today.year, prod_dept),
+    )
+    before_header = db.plan_header(today.year, prod_dept)
+
+    for actor in (None, "OM", "M"):
+        with pytest.raises(
+            ValueError, match="Annual Plan can only be uploaded by Planning"
+        ):
+            db.plan_import(today.year, prod_dept, preview, actor=actor)
+
+        assert db.query(
+            "SELECT id, tag_no FROM equipment WHERE tag_no=?", ("PLAN-AUTH-01",)
+        ) == before_equipment
+        assert db.query(
+            "SELECT id, year, prod_dept, eq_type FROM plan_items WHERE year=? AND prod_dept=?",
+            (today.year, prod_dept),
+        ) == before_items
+        assert db.plan_header(today.year, prod_dept) == before_header
+
+    result = db.plan_import(today.year, prod_dept, preview, actor="PLN")
+    assert result["items"] == 1
+    assert result["new_equipment"] == 1
+    equipment = db.query(
+        "SELECT id FROM equipment WHERE tag_no=?", ("PLAN-AUTH-01",)
+    )
+    assert len(equipment) == 1
+    items = db.query(
+        "SELECT * FROM plan_items WHERE year=? AND prod_dept=? AND equipment_id=?",
+        (today.year, prod_dept, equipment[0]["id"]),
+    )
+    assert len(items) == 1
+    header = db.plan_header(today.year, prod_dept)
+    assert header["imported_by"] == "PLN"
+    events = db.query(
+        "SELECT actor FROM events WHERE doc_no=? AND event='PLAN_IMPORTED'",
+        (f"PLAN-{prod_dept}-{today.year}",),
+    )
+    assert events and events[-1]["actor"] == "PLN"
