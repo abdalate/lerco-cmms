@@ -4012,12 +4012,17 @@ def jc_auto_close(now=None):
 def link_wr_to_jc(wr_no, jc_no, actor=None):
     """طلب عمل جديد من الجهة الطالبة لإكمال عمل بطاقة سريعة أُغلقت لحاجتها إلى التخطيط."""
     with tx() as conn:
-        j = conn.execute("SELECT doc_type, close_reason FROM jobs WHERE doc_no=?", (jc_no,)).fetchone()
+        j = conn.execute("SELECT doc_type, close_reason, requesting_dept FROM jobs"
+                         " WHERE doc_no=?", (jc_no,)).fetchone()
         if not j or j["doc_type"] != "JC" or not j["close_reason"]:
             raise ValueError("The Job Card was not closed before completion")
-        w = conn.execute("SELECT src_jc FROM work_requests WHERE doc_no=?", (wr_no,)).fetchone()
+        w = conn.execute("SELECT requesting_dept, src_jc FROM work_requests"
+                         " WHERE doc_no=?", (wr_no,)).fetchone()
         if not w:
             raise ValueError("Work Request does not exist")
+        if (not actor or actor != j["requesting_dept"]
+                or actor != w["requesting_dept"]):
+            raise ValueError("Only the original requesting department can link its Work Request to this Job Card")
         if w["src_jc"] == jc_no:
             return
         conn.execute("UPDATE work_requests SET src_jc=? WHERE doc_no=?", (jc_no, wr_no))
