@@ -13,10 +13,15 @@ _PRIORITY_CELL = {
 }
 
 
-def _mini_filter_metrics(st, items, key):
-    """Render compact clickable indicators and return the selected filter key."""
+def _mini_filter_metrics(st, items, key, default_filter="all"):
+    """Render compact indicators and recover safely from obsolete saved filters."""
     state_key = f"{key}_active_filter"
-    active = st.session_state.get(state_key, "all")
+    valid_filters = {item[0] for item in items}
+    active = st.session_state.get(state_key, default_filter)
+    if active not in valid_filters:
+        active = default_filter
+        st.session_state[state_key] = active
+
     cols = st.columns(len(items), gap="small")
     for col, (filter_key, label, value) in zip(cols, items):
         with col:
@@ -27,9 +32,11 @@ def _mini_filter_metrics(st, items, key):
                 type="primary" if selected else "secondary",
                 use_container_width=True,
             ):
-                st.session_state[state_key] = "all" if selected else filter_key
+                st.session_state[state_key] = (
+                    default_filter if selected else filter_key
+                )
                 st.rerun()
-    return st.session_state.get(state_key, "all")
+    return st.session_state.get(state_key, default_filter)
 
 
 def _filter_status_rows(rows, active_filter, predicates):
@@ -60,18 +67,17 @@ def _render_records_table(st, pd, rows, labels, key, search, active_filter="all"
     ]
     frame = pd.DataFrame(display_rows)
 
-    def priority_style(row):
+    def priority_style(value):
         bg, fg, border = _PRIORITY_CELL.get(
-            str(row.get("Priority", "")).strip(),
+            str(value or "").strip(),
             ("#FFFFFF", "#354A39", "#C8D8B8"))
-        styles = [""] * len(row)
-        if "Priority" in row.index:
-            styles[list(row.index).index("Priority")] = (
-                f"background-color:{bg};color:{fg};font-weight:800;"
-                f"text-align:center;border-left:4px solid {border};")
-        return styles
+        return (
+            f"background-color:{bg};color:{fg};font-weight:800;"
+            f"text-align:center;border-left:4px solid {border};"
+        )
 
-    styled = frame.style.apply(priority_style, axis=1)
+    # Style only the Priority column instead of evaluating every cell in each row.
+    styled = frame.style.map(priority_style, subset=["Priority"])
     width_map = {
         "Description": 300, "Work Description": 300, "Notes": 220,
         "Blocker / Notes": 220, "Equipment / Location": 180,
@@ -116,6 +122,43 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
     ]
     render_kpi_cards(st, cards, columns=5)
 
+    st.markdown(
+        """
+        <style>
+        .st-key-planning_home_tab [data-testid="stSegmentedControl"] {
+            gap:5px!important;
+            padding:0!important;
+            background:transparent!important;
+            border:0!important;
+            box-shadow:none!important;
+        }
+        .st-key-planning_home_tab [data-testid="stSegmentedControl"] button {
+            flex:1 1 0!important;
+            min-height:36px!important;
+            border:1px solid transparent!important;
+            border-bottom:1px solid #C8D8B8!important;
+            border-radius:9px 9px 0 0!important;
+            background:transparent!important;
+            color:#53664B!important;
+            font-weight:750!important;
+            box-shadow:none!important;
+            outline:none!important;
+        }
+        .st-key-planning_home_tab [data-testid="stSegmentedControl"] button[aria-pressed="true"] {
+            color:#24452B!important;
+            background:#EDF5DF!important;
+            border-color:#C8D8B8!important;
+            border-bottom:3px solid #8AB851!important;
+        }
+        .st-key-planning_home_tab [data-testid="stSegmentedControl"] button:focus,
+        .st-key-planning_home_tab [data-testid="stSegmentedControl"] button:focus-visible {
+            outline:none!important;
+            box-shadow:none!important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
     active_tab = st.segmented_control(
         "Document Type",
         ["Work Requests", "Work Orders", "Service Requests", "Inspection"],
@@ -126,7 +169,6 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
 
     if active_tab == "Work Requests":
         counts = view_model["work_request_counts"]
-        st.session_state.setdefault("planning_wr_active_filter", "open_total")
         active = _mini_filter_metrics(st, [
             ("new", "New", counts["new"]),
             ("under_review", "Under Review", counts["under_review"]),
@@ -134,7 +176,7 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
             ("awaiting_acceptance", "Awaiting Acceptance", counts["awaiting_acceptance"]),
             ("returned", "Returned", counts["returned"]),
             ("open_total", "Open Total", counts["open_total"]),
-        ], "planning_wr")
+        ], "planning_wr", default_filter="open_total")
         rows = view_model.get("work_requests") or []
         predicates = {
             "new": lambda row: row.get("status_key") == "new",
