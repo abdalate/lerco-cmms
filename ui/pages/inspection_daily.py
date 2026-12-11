@@ -3,8 +3,34 @@
 from datetime import date
 
 
+
+def open_inspection_requests_as_of(rows, selected_day):
+    """Return requests that were open at the end of the selected calendar day.
+
+    Requests issued later are excluded. A submitted report closes its request
+    from submitted_at onward, so reports submitted after the selected day remain
+    in that day's open workload. Legacy closed rows without a submission date
+    cannot be placed reliably in a historical snapshot and are excluded.
+    """
+    result = []
+    for row in rows:
+        issue_day = (row.get("doc_date") or "")[:10]
+        if not issue_day or issue_day > selected_day:
+            continue
+
+        submitted_day = (row.get("submitted_at") or "")[:10]
+        if submitted_day:
+            if submitted_day <= selected_day:
+                continue
+        elif row.get("status") == "C":
+            # Older closed records may predate submitted_at tracking.
+            continue
+
+        result.append(row)
+    return result
+
 def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
-    """Render the daily Inspection activity report and current open workload."""
+    """Render activity and the inspection workload as of the selected date."""
     """Daily Inspection activity report based on existing inspection lifecycle dates."""
     st.header("Technical Inspection — Daily Report")
     d = st.date_input("Report Date", date.today(), key="insp_daily_date")
@@ -41,10 +67,10 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
     else:
         st.info("No new Inspection activity was recorded for this date.")
     
-    # Daily report must also show the live open workload, even when requests were issued earlier.
-    open_rows = [r for r in rows if r["status"] != "C"]
+    # Reconstruct the open workload at the end of the selected date, not today's state.
+    open_rows = open_inspection_requests_as_of(rows, day)
     st.divider()
-    st.subheader(f"Current Open Inspection Requests ({len(open_rows)})")
+    st.subheader(f"Open Inspection Requests as of {day} ({len(open_rows)})")
     if open_rows:
         backlog = [{
             "No.": r["doc_no"], "Issue Date": r["doc_date"], "Work Request": r.get("wr_no") or "—",
@@ -58,4 +84,4 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
         st.download_button("Download Open Requests (CSV)", df_open.to_csv(index=False).encode("utf-8-sig"),
                            file_name=f"Inspection_Open_Requests_{day}.csv", mime="text/csv")
     else:
-        st.success("There are no open Inspection Requests.")
+        st.info(f"There were no open Inspection Requests on {day}.")
