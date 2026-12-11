@@ -127,8 +127,6 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
             ("in_progress", "In Progress", counts["in_progress"]),
             ("awaiting_acceptance", "Awaiting Acceptance", counts["awaiting_acceptance"]),
             ("returned", "Returned", counts["returned"]),
-            ("rejected", "Rejected", counts["rejected"]),
-            ("accepted", "Accepted / Closed", counts["accepted"]),
             ("open_total", "Open Total", counts["open_total"]),
         ], "planning_wr")
         rows = view_model.get("work_requests") or []
@@ -138,9 +136,9 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
             "in_progress": lambda row: row.get("status_key") == "in_progress",
             "awaiting_acceptance": lambda row: row.get("status_key") == "awaiting_acceptance",
             "returned": lambda row: row.get("status_key") == "returned",
-            "rejected": lambda row: row.get("status_key") == "rejected",
-            "accepted": lambda row: row.get("status_key") == "accepted",
-            "open_total": lambda row: row.get("status_key") not in ("rejected", "accepted"),
+            "open_total": lambda row: row.get("status_key") not in (
+                "rejected", "accepted", "administratively_closed"
+            ),
         }
         _render_records_table(
             st, pd, rows,
