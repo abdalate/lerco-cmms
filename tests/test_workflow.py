@@ -5,6 +5,8 @@ import pytest
 
 import database as db
 
+from services.planning import build_planning_view_model
+
 
 def set_approved_headcount(dept, count):
     """Set an explicit approved baseline so tests do not depend on test order."""
@@ -894,6 +896,43 @@ def test_tir_actions_require_their_authorized_roles(today):
     with pytest.raises(ValueError, match="Only Planning"):
         db.tir_link_req(tir, "R1", "WO-UNKNOWN", actor="INSP")
 
+
+
+def test_planning_work_request_status_tracks_inspection_dispatch(today):
+    wr = db.create_wr(today, "REF", "M", "Inspection-only request status",
+                      tag_no="TIR-STATUS-01", actor="REF")
+    tir = db.create_tir(today, wr, "Visual inspection", actor="PLN")
+
+    def planning_view():
+        return build_planning_view_model(
+            cdb=lambda name: db.planning_overview(),
+            db=db,
+            job_rows=[],
+            fmt_prio=lambda value: value or "—",
+            fmt_status=lambda value: value or "—",
+        )
+
+    open_row = next(row for row in planning_view()["work_requests"]
+                    if row["reference"] == wr)
+    assert open_row["status"] == "In Progress"
+    assert open_row["status_key"] == "in_progress"
+
+    db.submit_tir(tir, "Inspection findings", recommendations="No further work", actor="INSP")
+    db.tir_send(tir, "PLN", has_recs=False)
+
+    closed_view = planning_view()
+    closed_row = next(row for row in closed_view["work_requests"]
+                      if row["reference"] == wr)
+    assert db.is_wr_closed(wr)
+    assert closed_row["status"] == "Accepted"
+    assert closed_row["status_key"] == "accepted"
+    assert closed_view["work_request_counts"]["open_total"] == (
+        closed_view["work_request_counts"]["new"]
+        + closed_view["work_request_counts"]["under_review"]
+        + closed_view["work_request_counts"]["in_progress"]
+        + closed_view["work_request_counts"]["awaiting_acceptance"]
+        + closed_view["work_request_counts"]["returned"]
+    )
 
 def test_work_request_stays_open_until_linked_inspection_report_is_sent(today):
     wr = db.create_wr(today, "REF", "M", "Inspection report acceptance",
