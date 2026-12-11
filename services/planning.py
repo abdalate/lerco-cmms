@@ -154,6 +154,37 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "pending_reason": row.get("remarks") or row.get("notes") or "",
         })
 
+    open_work_orders = []
+    for row in all_jobs:
+        if row.get("status") == "C":
+            continue
+        pending_since = pending_starts.get(row["doc_no"])
+        pending_dt = _parse_event_time(pending_since)
+        pending_days = (
+            int((now - pending_dt).total_seconds() / 86400)
+            if pending_dt else None
+        )
+        if row.get("status") == "O":
+            current_status = "In Progress"
+        elif pending_since:
+            current_status = "Suspended"
+        elif not row.get("stock_checked"):
+            current_status = "Awaiting Initial Stock Check"
+        else:
+            current_status = "Pending — Reason to Verify"
+
+        open_work_orders.append({
+            "reference": row.get("doc_no", ""),
+            "date": row.get("doc_date", ""),
+            "executing_department": db.dept_en(row.get("exec_dept")) or "—",
+            "requester": row.get("requesting_entity")
+                or db.dept_en(row.get("requesting_dept")) or "—",
+            "priority": fmt_prio(row.get("priority")) or "—",
+            "status": current_status,
+            "pending_days_label": pending_days if pending_days is not None else "—",
+            "pending_reason": row.get("remarks") or row.get("notes") or "—",
+        })
+
     return {
         "new_work_requests": new_work_requests,
         "under_study": under_study,
@@ -165,6 +196,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         ),
         "long_suspended": long_suspended,
         "queue": queue,
+        "open_work_orders": open_work_orders,
         "maintenance_departments": maintenance_departments,
         "department_labels": {dept: db.dept_en(dept) for dept in maintenance_departments},
         "department_work_orders": department_work_orders,
