@@ -16,14 +16,14 @@ def _parse_event_time(value):
 def _continuous_pending_starts(db, jobs):
     """Return the start timestamp of each currently pending WO suspension.
 
-    Only a JOB_PENDING status transition starts the clock. Editing the pending
-    reason does not reset it; JOB_STARTED/JOB_REOPENED ends the previous period.
+    A JOB_PENDING event starts the clock, including a reason recorded while
+    the newly issued WO is still awaiting its initial stock check. Editing an
+    existing reason does not reset it; JOB_STARTED/JOB_REOPENED ends the period.
     """
     candidates = [
         row["doc_no"] for row in jobs
         if row.get("doc_type") == "WO"
         and row.get("status") == "P"
-        and row.get("stock_checked")
     ]
     if not candidates:
         return {}
