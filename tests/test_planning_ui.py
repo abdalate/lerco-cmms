@@ -1,0 +1,36 @@
+"""Focused tests for Planning home status-filter behavior."""
+
+from ui.planning import _filter_status_rows, _next_metric_filter
+
+
+def test_clicking_another_metric_selects_that_filter():
+    assert _next_metric_filter("open_total", "in_progress", "open_total") == "in_progress"
+
+
+def test_clicking_the_selected_metric_restores_default_filter():
+    assert _next_metric_filter("in_progress", "in_progress", "open_total") == "open_total"
+
+
+def test_obsolete_filter_can_be_replaced_by_default():
+    assert _next_metric_filter("obsolete", "new", "open_total") == "new"
+
+
+def test_status_filter_returns_only_matching_rows():
+    rows = [
+        {"reference": "WR-001", "status_key": "new"},
+        {"reference": "WR-002", "status_key": "in_progress"},
+        {"reference": "WR-003", "status_key": "in_progress"},
+        {"reference": "WR-004", "status_key": "accepted"},
+    ]
+    predicates = {
+        "new": lambda row: row["status_key"] == "new",
+        "in_progress": lambda row: row["status_key"] == "in_progress",
+        "open_total": lambda row: row["status_key"] not in ("accepted", "rejected"),
+    }
+
+    active_rows = _filter_status_rows(rows, "in_progress", predicates)
+    open_rows = _filter_status_rows(rows, "open_total", predicates)
+
+    assert [row["reference"] for row in active_rows] == ["WR-002", "WR-003"]
+    assert len(active_rows) == 2
+    assert len(open_rows) == 3
