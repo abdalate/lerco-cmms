@@ -76,7 +76,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         }
 
     pending_starts = _continuous_pending_starts(db, all_jobs)
-    threshold = db.get_setting("backlog_age_days")
+    threshold = db.get_setting("suspension_alert_days")
     try:
         threshold_days = max(1, float(threshold))
     except (TypeError, ValueError):
