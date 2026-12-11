@@ -49,6 +49,25 @@ def _continuous_pending_starts(db, jobs):
     return active
 
 
+def _work_request_is_closed(jobs, service_requests, inspections):
+    """Check closure using already-loaded child rows; avoid per-request DB queries."""
+    if not (jobs or service_requests or inspections):
+        return False
+    all_jobs_done = all(
+        job["status"] == "C" and (job.get("accepted_date") or job.get("auto_closed_at"))
+        for job in jobs
+    )
+    all_service_requests_done = all(
+        request["status"] == "C" and bool(request.get("accepted_date"))
+        for request in service_requests
+    )
+    all_inspections_sent = all(
+        report["status"] == "C" and bool(report.get("sent_at"))
+        for report in inspections
+    )
+    return all_jobs_done and all_service_requests_done and all_inspections_sent
+
+
 def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
     """Build daily Planning actions and high-level Work Order counts."""
     overview = cdb("planning_overview")
@@ -96,21 +115,44 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
     now = datetime.now()
 
     # Work Requests are shown once each, with their current state derived from
-    # the linked execution documents and requester-acceptance event history.
+    # linked execution documents and requester-acceptance event history.
+    # Load child documents in batches instead of issuing 3 queries per Work Request.
     all_work_requests = db.query(
         "SELECT * FROM work_requests ORDER BY doc_date DESC, doc_no DESC"
     )
+    children_by_wr = {
+        wr["doc_no"]: {"jobs": [], "srs": [], "tirs": []}
+        for wr in all_work_requests
+    }
+    if children_by_wr:
+        for document in db.query(
+            "SELECT * FROM jobs WHERE wr_no IS NOT NULL ORDER BY doc_no"
+        ):
+            children = children_by_wr.get(document.get("wr_no"))
+            if children is not None:
+                children["jobs"].append(document)
+        for document in db.query(
+            "SELECT * FROM service_requests WHERE wr_no IS NOT NULL ORDER BY doc_no"
+        ):
+            children = children_by_wr.get(document.get("wr_no"))
+            if children is not None:
+                children["srs"].append(document)
+        for document in db.query(
+            "SELECT doc_no, status, sent_at, wr_no FROM inspection_reports "
+            "WHERE wr_no IS NOT NULL ORDER BY doc_no"
+        ):
+            children = children_by_wr.get(document.get("wr_no"))
+            if children is not None:
+                children["tirs"].append(document)
+
     linked_documents = []
-    children_by_wr = {}
-    for wr in all_work_requests:
-        jobs, srs = db.wr_children(wr["doc_no"])
-        tirs = db.query(
-            "SELECT doc_no, status, sent_at FROM inspection_reports WHERE wr_no=?",
-            (wr["doc_no"],),
-        )
-        children_by_wr[wr["doc_no"]] = (jobs, srs, tirs)
+    for wr_no, children in list(children_by_wr.items()):
+        jobs = children["jobs"]
+        srs = children["srs"]
+        tirs = children["tirs"]
+        children_by_wr[wr_no] = (jobs, srs, tirs)
         linked_documents.extend(
-            j for j in jobs if j.get("doc_type") == "WO"
+            job for job in jobs if job.get("doc_type") == "WO"
         )
         linked_documents.extend(srs)
 
@@ -118,14 +160,16 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         doc["doc_no"] for doc in linked_documents
     ))
     document_events = {}
-    if child_numbers:
-        marks = ",".join("?" for _ in child_numbers)
+    # Keep each query below SQLite's bound-parameter limit on large databases.
+    for offset in range(0, len(child_numbers), 400):
+        chunk = child_numbers[offset:offset + 400]
+        marks = ",".join("?" for _ in chunk)
         for event in db.query(
             f"SELECT doc_no, event, ts, id, note FROM events "
             f"WHERE doc_no IN ({marks}) "
             "AND event IN ('JOB_RETURNED','JOB_COMPLETED','SR_RETURNED','SR_COMPLETED') "
             "ORDER BY ts, id",
-            tuple(child_numbers),
+            tuple(chunk),
         ):
             document_events.setdefault(event["doc_no"], []).append(event)
 
@@ -183,7 +227,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             ):
                 state_key, state_label = "awaiting_acceptance", "Completed — Awaiting Requester Acceptance"
                 action = "Await requester acceptance"
-            elif db.is_wr_closed(wr_no):
+            elif _work_request_is_closed(jobs, srs, tirs):
                 if any(j.get("auto_closed_at") for j in jobs):
                     state_key, state_label = "administratively_closed", "Administratively Closed"
                     action = "Closed by system — not requester acceptance"
