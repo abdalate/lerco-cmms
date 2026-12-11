@@ -64,8 +64,6 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
     st.subheader(f"Inspection activity on {day}")
     if report_rows:
         st.dataframe(df_activity, hide_index=True, width="stretch")
-        st.download_button("Download Daily Activity (CSV)", df_activity.to_csv(index=False).encode("utf-8-sig"),
-                           file_name=f"Inspection_Daily_Activity_{day}.csv", mime="text/csv")
     else:
         st.info("No new Inspection activity was recorded for this date.")
     
@@ -84,8 +82,6 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
         } for r in open_rows]
         df_open = pd.DataFrame(backlog, columns=open_columns)
         st.dataframe(style_priority_df(df_open), hide_index=True, width="stretch")
-        st.download_button("Download Open Requests (CSV)", df_open.to_csv(index=False).encode("utf-8-sig"),
-                           file_name=f"Inspection_Open_Requests_{day}.csv", mime="text/csv")
     else:
         df_open = pd.DataFrame(columns=open_columns)
         st.info(f"There were no open Inspection Requests on {day}.")
@@ -131,6 +127,27 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
         ws.freeze_panes = "A7"
         if ws.max_row >= 6 and ws.max_column:
             ws.auto_filter.ref = f"A6:{last_letter}{ws.max_row}"
+
+        # A4 print layout: fit all columns to one page wide; allow rows to
+        # continue onto additional pages with the table header repeated.
+        ws.page_setup.paperSize = ws.PAPERSIZE_A4
+        ws.page_setup.orientation = "landscape"
+        ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 0
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.page_margins.left = 0.25
+        ws.page_margins.right = 0.25
+        ws.page_margins.top = 0.55
+        ws.page_margins.bottom = 0.55
+        ws.page_margins.header = 0.2
+        ws.page_margins.footer = 0.2
+        ws.print_title_rows = "6:6"
+        ws.print_area = f"A1:{last_letter}{max(ws.max_row, 6)}"
+        ws.print_options.horizontalCentered = True
+        ws.oddFooter.center.text = "Page &P of &N"
+        ws.oddFooter.center.size = 8
+        ws.sheet_view.showGridLines = False
+
         for column_cells in ws.columns:
             column_letter = get_column_letter(column_cells[0].column)
             max_length = max((len(str(cell.value or "")) for cell in column_cells), default=10)
