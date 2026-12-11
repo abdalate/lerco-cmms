@@ -122,28 +122,30 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
         ws = workbook[sheet_name]
         last_col = max(ws.max_column, 1)
         last_letter = get_column_letter(last_col)
-        # Reserve the left side of the report header for the company logo.
-        ws.merge_cells("A1:B5")
+        # Keep the logo compact and place the company names immediately beside it.
+        ws.merge_cells("A1:A5")
         logo_image = ExcelImage(logo_path)
-        logo_image.width = 76
-        logo_image.height = 76
+        logo_image.width = 52
+        logo_image.height = 52
         ws.add_image(logo_image, "A1")
+        ws.column_dimensions["A"].width = 10
 
         metadata = [
             "LIBYAN EMIRATI REFINING COMPANY",
-            "الشركة الليبية الإماراتية للتكرير",
+            "الشركة الليبية الإماراتية لتكرير النفط",
             "Department: Technical Inspection",
             report_title,
             f"Report Date: {day}",
         ]
         for row_number, value in enumerate(metadata, start=1):
-            ws.merge_cells(start_row=row_number, start_column=3, end_row=row_number, end_column=last_col)
-            cell = ws.cell(row=row_number, column=3, value=value)
-            cell.alignment = Alignment(horizontal="center", vertical="center")
-            cell.font = Font(bold=True, size=14 if row_number in (1, 2, 4) else 10)
+            ws.merge_cells(start_row=row_number, start_column=2, end_row=row_number, end_column=last_col)
+            cell = ws.cell(row=row_number, column=2, value=value)
+            alignment = "left" if row_number in (1, 2) else "center"
+            cell.alignment = Alignment(horizontal=alignment, vertical="center", indent=1 if row_number in (1, 2) else 0)
+            cell.font = Font(bold=True, size=13 if row_number in (1, 2, 4) else 10)
             if row_number == 4:
                 cell.fill = PatternFill("solid", fgColor="DCE6D0")
-            ws.row_dimensions[row_number].height = 18
+            ws.row_dimensions[row_number].height = 15
         ws.row_dimensions[6].height = 8
         for cell in ws[7]:
             cell.font = Font(bold=True, color="FFFFFF")
