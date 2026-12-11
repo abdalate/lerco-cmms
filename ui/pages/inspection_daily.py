@@ -1,6 +1,7 @@
 """Daily activity report for the Technical Inspection department."""
 
 from datetime import date
+from io import BytesIO
 
 
 
@@ -58,17 +59,19 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
                 "Stage": r.get("stage_ar") or "", "Activities": []})
             item["Activities"].append(event)
     report_rows = [dict(x, Activities="; ".join(x["Activities"])) for x in activity.values()]
+    activity_columns = ["No.", "Equipment", "Work Request", "Issue Date", "Stage", "Activities"]
+    df_activity = pd.DataFrame(report_rows, columns=activity_columns)
     st.subheader(f"Inspection activity on {day}")
     if report_rows:
-        df = pd.DataFrame(report_rows)
-        st.dataframe(df, hide_index=True, width="stretch")
-        st.download_button("Download Daily Activity (CSV)", df.to_csv(index=False).encode("utf-8-sig"),
+        st.dataframe(df_activity, hide_index=True, width="stretch")
+        st.download_button("Download Daily Activity (CSV)", df_activity.to_csv(index=False).encode("utf-8-sig"),
                            file_name=f"Inspection_Daily_Activity_{day}.csv", mime="text/csv")
     else:
         st.info("No new Inspection activity was recorded for this date.")
     
     # Reconstruct the open workload at the end of the selected date, not today's state.
     open_rows = open_inspection_requests_as_of(rows, day)
+    open_columns = ["No.", "Issue Date", "Work Request", "Equipment", "Inspection Types", "Stage", "Required By", "Priority", "Notes"]
     st.divider()
     st.subheader(f"Open Inspection Requests as of {day} ({len(open_rows)})")
     if open_rows:
@@ -79,9 +82,66 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
             "Priority": db.PRIORITY.get(r.get("priority"), r.get("priority") or "—"),
             "Notes": r.get("notes") or "—"
         } for r in open_rows]
-        df_open = pd.DataFrame(backlog)
+        df_open = pd.DataFrame(backlog, columns=open_columns)
         st.dataframe(style_priority_df(df_open), hide_index=True, width="stretch")
         st.download_button("Download Open Requests (CSV)", df_open.to_csv(index=False).encode("utf-8-sig"),
                            file_name=f"Inspection_Open_Requests_{day}.csv", mime="text/csv")
     else:
+        df_open = pd.DataFrame(columns=open_columns)
         st.info(f"There were no open Inspection Requests on {day}.")
+
+    # Export both datasets in one workbook with report identification on each sheet.
+    output = BytesIO()
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        df_activity.to_excel(writer, sheet_name="Inspection_Daily_Activity", index=False, startrow=5)
+        df_open.to_excel(writer, sheet_name="Inspection_Open_Requests", index=False, startrow=5)
+
+    from openpyxl import load_workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    output.seek(0)
+    workbook = load_workbook(output)
+    sheet_titles = {
+        "Inspection_Daily_Activity": "INSPECTION DAILY ACTIVITY",
+        "Inspection_Open_Requests": "INSPECTION OPEN REQUESTS",
+    }
+    for sheet_name, report_title in sheet_titles.items():
+        ws = workbook[sheet_name]
+        last_col = max(ws.max_column, 1)
+        last_letter = get_column_letter(last_col)
+        metadata = [
+            "LERCO",
+            "Department: Technical Inspection",
+            report_title,
+            f"Report Date: {day}",
+        ]
+        for row_number, value in enumerate(metadata, start=1):
+            ws.merge_cells(start_row=row_number, start_column=1, end_row=row_number, end_column=last_col)
+            cell = ws.cell(row=row_number, column=1, value=value)
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+            cell.font = Font(bold=True, size=14 if row_number in (1, 3) else 11)
+            if row_number == 3:
+                cell.fill = PatternFill("solid", fgColor="DCE6D0")
+            ws.row_dimensions[row_number].height = 23 if row_number in (1, 3) else 19
+        for cell in ws[6]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="49633B")
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        ws.freeze_panes = "A7"
+        if ws.max_row >= 6 and ws.max_column:
+            ws.auto_filter.ref = f"A6:{last_letter}{ws.max_row}"
+        for column_cells in ws.columns:
+            column_letter = get_column_letter(column_cells[0].column)
+            max_length = max((len(str(cell.value or "")) for cell in column_cells), default=10)
+            ws.column_dimensions[column_letter].width = min(max(max_length + 2, 14), 42)
+        ws.sheet_view.showGridLines = False
+
+    final_output = BytesIO()
+    workbook.save(final_output)
+    st.download_button(
+        "Download Daily Inspection Report (Excel)",
+        final_output.getvalue(),
+        file_name=f"Inspection_Daily_Report_{day}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
