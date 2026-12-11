@@ -128,7 +128,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
     wr_counts = {
         "new": 0, "under_review": 0, "in_progress": 0,
         "awaiting_acceptance": 0, "returned": 0,
-        "rejected": 0, "accepted": 0,
+        "rejected": 0, "accepted": 0, "administratively_closed": 0,
     }
     for row in all_work_requests:
         wr_no = row.get("doc_no")
@@ -183,8 +183,12 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
                 state_key, state_label = "awaiting_acceptance", "Completed — Awaiting Requester Acceptance"
                 action = "Await requester acceptance"
             elif db.is_wr_closed(wr_no):
-                state_key, state_label = "accepted", "Accepted / Closed"
-                action = "Closed"
+                if any(j.get("auto_closed_at") for j in jobs):
+                    state_key, state_label = "administratively_closed", "Administratively Closed"
+                    action = "Closed by system — not requester acceptance"
+                else:
+                    state_key, state_label = "accepted", "Accepted"
+                    action = "Closed"
             elif jobs or srs or tirs:
                 state_key, state_label = "in_progress", "In Progress"
                 action = "Follow up execution"
