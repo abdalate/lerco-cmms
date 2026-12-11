@@ -1,4 +1,4 @@
-"""Planning home: daily action queue, selected-record summary, and department WO counts."""
+"""Planning home: four transaction tabs with compact type-specific indicators."""
 import hashlib
 
 from ui.filters import apply_table_controls
@@ -13,8 +13,92 @@ _PRIORITY_CELL = {
 }
 
 
+def _render_records_table(st, pd, rows, columns, labels, key, search, details=None):
+    if not rows:
+        st.info("No open records in this category.")
+        return
+    filtered = apply_table_controls(
+        st, rows, columns, key=key, filters=[],
+        sort_options=["date_desc", "date_asc", "priority", "doc_asc"],
+        default_sort="date_desc", date_key="", search_placeholder=search,
+    )
+    if not filtered:
+        st.info("No records match the current search.")
+        return
+    display_rows = [{label: row.get(field) or "—" for field, label in labels.items()}
+                    for row in filtered]
+    frame = pd.DataFrame(display_rows)
+
+    def priority_style(row):
+        bg, fg, border = _PRIORITY_CELL.get(
+            str(row.get("Priority", "")).strip(),
+            ("#FFFFFF", "#354A39", "#C8D8B8"))
+        styles = [""] * len(row)
+        if "Priority" in row.index:
+            styles[list(row.index).index("Priority")] = (
+                f"background-color:{bg};color:{fg};font-weight:800;"
+                f"text-align:center;border-left:4px solid {border};")
+        return styles
+
+    styled = frame.style.apply(priority_style, axis=1)
+    widths = {column: 130 for column in frame.columns}
+    identity = [str(row.get("reference", "")) for row in filtered]
+    signature = hashlib.md5("|".join(identity).encode("utf-8")).hexdigest()[:10]
+    table_key = f"{key}_{signature}"
+    state = st.session_state.get(table_key, {})
+    selected_rows = []
+    try:
+        selected_rows = list(state["selection"]["rows"])
+    except (KeyError, TypeError, AttributeError):
+        try:
+            selected_rows = list(state.selection.rows)
+        except (AttributeError, TypeError):
+            pass
+    selected = filtered[selected_rows[0]] if selected_rows and 0 <= selected_rows[0] < len(filtered) else None
+
+    if selected is not None and st.button("Clear selection", key=f"{key}_clear"):
+        st.session_state[table_key] = {"selection": {"rows": []}}
+        st.rerun()
+
+    if selected is None:
+        st.caption(f"{len(filtered)} open records. Select a row for additional details.")
+        st.dataframe(
+            styled, hide_index=True, width="stretch", height=390,
+            column_config={c: st.column_config.TextColumn(width=widths[c]) for c in frame.columns},
+            on_select="rerun", selection_mode="single-row", key=table_key,
+        )
+    else:
+        left, right = st.columns([1, 1], gap="medium")
+        with left:
+            st.dataframe(
+                styled, hide_index=True, width="stretch", height=430,
+                column_config={c: st.column_config.TextColumn(width=widths[c]) for c in frame.columns},
+                on_select="rerun", selection_mode="single-row", key=table_key,
+            )
+        with right:
+            with st.container(border=True, height=430):
+                st.markdown("### Additional Details")
+                if details:
+                    details(selected)
+                else:
+                    for label, value in (
+                        ("Description", selected.get("description")),
+                        ("Equipment / Location", selected.get("equipment")),
+                        ("Notes", selected.get("notes")),
+                    ):
+                        st.caption(label)
+                        st.write(value or "—")
+
+
+def _mini_metrics(st, items):
+    cols = st.columns(len(items), gap="small")
+    for col, label, value in zip(cols, [x[0] for x in items], [x[1] for x in items]):
+        with col:
+            st.metric(label, value)
+
+
 def render_planning_home(*, st, pd, view_model, render_details=None):
-    """Render the daily Planning page around records that require Planning attention."""
+    """Render Planning's daily indicators and four open-transaction work tabs."""
     apply_planning_theme(st)
     st.markdown(
         '<style>'
@@ -30,184 +114,88 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
 
     st.markdown('<div class="planning-section-label">Daily Planning Status</div>', unsafe_allow_html=True)
     cards = [
-        ("NEW WORK REQUESTS", view_model["new_work_requests"],
-         "Awaiting Planning review", "compact", "request"),
-        ("UNDER REVIEW", view_model["under_study"],
-         "Planning assessment in progress", "compact gold", "clock"),
-        ("AWAITING STOCK CHECK", view_model["awaiting_stock_check"],
-         "Issued to maintenance departments", "compact blue", "work"),
-        ("IN PROGRESS", view_model["in_progress"],
-         "Execution started", "compact olive", "check"),
-        ("SUSPENDED ≥ 14 DAYS", view_model["long_suspended"],
-         "Requires Planning follow-up", "compact gold", "alert"),
+        ("NEW WORK REQUESTS", view_model["new_work_requests"], "Awaiting Planning review", "compact", "request"),
+        ("UNDER REVIEW", view_model["under_study"], "Planning assessment in progress", "compact gold", "clock"),
+        ("AWAITING STOCK CHECK", view_model["awaiting_stock_check"], "Issued to maintenance departments", "compact blue", "work"),
+        ("IN PROGRESS", view_model["in_progress"], "Execution started", "compact olive", "check"),
+        ("SUSPENDED ≥ 14 DAYS", view_model["long_suspended"], "Requires Planning follow-up", "compact gold", "alert"),
     ]
     render_kpi_cards(st, cards, columns=5)
 
-    st.markdown(
-        '<div class="planning-queue-header-frame">'
-        '<div class="planning-queue-heading">▤ &nbsp; Transactions Requiring Planning Action</div>'
-        '<div class="planning-queue-note">Work Requests awaiting Planning review and Work Orders suspended continuously '
-        'for the configured alert period. Other maintenance execution records remain in the department workspaces.</div>'
-        '</div>', unsafe_allow_html=True)
+    tabs = st.tabs(["Work Requests", "Work Orders", "Service Requests", "Inspection"])
 
-    queue = list(view_model.get("queue") or [])
-    if not queue:
-        st.info("There are no transactions requiring Planning action today.")
-    else:
-        filtered = apply_table_controls(
-            st, queue,
-            {
-                "type": "Type", "reference": "Document No.", "date": "Date",
-                "requester": "Requesting Department / Entity",
-                "executing_department": "Executing Department",
-                "priority": "Priority", "status": "Status",
-                "action_required": "Action Required",
-            },
-            key="planning_daily_actions",
-            filters=[],
-            sort_options=["date_desc", "date_asc", "priority", "doc_asc"],
-            default_sort="date_desc",
-            date_key="",
-            search_placeholder="Search document number, requester, department, notes...",
+    with tabs[0]:
+        counts = view_model["work_request_counts"]
+        _mini_metrics(st, [("New", counts["new"]), ("Under Review", counts["under_review"]), ("Open Total", counts["open_total"])])
+        rows = view_model.get("work_requests") or []
+        _render_records_table(
+            st, pd, rows,
+            {"reference":"Work Request", "date":"Date", "requester":"Requesting Department / Entity",
+             "executing_department":"Executing Department", "priority":"Priority", "status":"Status"},
+            {"reference":"Work Request", "date":"Date", "requester":"Requesting Department / Entity",
+             "executing_department":"Executing Department", "priority":"Priority", "status":"Status"},
+            "planning_tab_wr", "Search request number, department, status...",
+            details=render_details,
         )
-        if filtered:
-            table_rows = [{
-                "Type": row.get("type") or "—",
-                "Document No.": row.get("reference") or "—",
-                "Date": row.get("date") or "—",
-                "Requesting Department / Entity": row.get("requester") or "—",
-                "Executing Department": row.get("executing_department") or "—",
-                "Priority": row.get("priority") or "—",
-                "Status": row.get("status") or "—",
-                "Action Required": row.get("action_required") or "—",
-            } for row in filtered]
-            dataframe = pd.DataFrame(table_rows)
 
-            def priority_cell_style(row):
-                background, foreground, border = _PRIORITY_CELL.get(
-                    str(row.get("Priority", "")).strip(),
-                    ("#FFFFFF", "#354A39", "#C8D8B8"))
-                styles = [""] * len(row)
-                if "Priority" in row.index:
-                    styles[list(row.index).index("Priority")] = (
-                        f"background-color:{background};color:{foreground};"
-                        f"font-weight:800;text-align:center;border-left:4px solid {border};")
-                return styles
-
-            styled_df = dataframe.style.apply(priority_cell_style, axis=1)
-            widths = {
-                "Type": 105, "Document No.": 145, "Date": 95,
-                "Requesting Department / Entity": 175, "Executing Department": 135,
-                "Priority": 95, "Status": 120, "Action Required": 170,
-            }
-            identity = [str(row.get("reference", "")) for row in filtered]
-            signature = hashlib.md5("|".join(identity).encode("utf-8")).hexdigest()[:10]
-            table_key = f"planning_daily_actions_{signature}"
-            selection_state = st.session_state.get(table_key, {})
-            selected_rows = []
-            try:
-                selected_rows = list(selection_state["selection"]["rows"])
-            except (KeyError, TypeError, AttributeError):
-                try:
-                    selected_rows = list(selection_state.selection.rows)
-                except (AttributeError, TypeError):
-                    selected_rows = []
-            selected = (
-                filtered[selected_rows[0]]
-                if selected_rows and 0 <= selected_rows[0] < len(filtered) else None
-            )
-
-            if selected is not None and st.button("Clear selection", key="planning_daily_actions_clear"):
-                st.session_state[table_key] = {"selection": {"rows": []}}
-                st.rerun()
-
-            if selected is None:
-                with st.container(border=True):
-                    st.caption(f"{len(filtered)} transactions — Select a row to view additional details.")
-                    st.dataframe(
-                        styled_df, hide_index=True, width="stretch", height=490,
-                        column_config={
-                            column: st.column_config.TextColumn(width=widths[column])
-                            for column in dataframe.columns
-                        },
-                        on_select="rerun", selection_mode="single-row", key=table_key,
-                    )
-            else:
-                table_col, detail_col = st.columns([1, 1], gap="medium")
-                with table_col:
-                    with st.container(border=True, height=560):
-                        st.caption(f"{len(filtered)} transactions — Select a row to view additional details.")
-                        st.dataframe(
-                            styled_df, hide_index=True, width="stretch", height=490,
-                            column_config={
-                                column: st.column_config.TextColumn(width=widths[column])
-                                for column in dataframe.columns
-                            },
-                            on_select="rerun", selection_mode="single-row", key=table_key,
-                        )
-                with detail_col:
-                    with st.container(border=True, height=560):
-                        st.markdown("### Additional Details")
-                        if render_details:
-                            render_details(selected)
-                        else:
-                            st.caption(selected.get("description") or "—")
-
-    open_orders = list(view_model.get("open_work_orders") or [])
-    st.markdown('<div class="planning-section-label">Open Work Orders — Planning Overview</div>',
-                unsafe_allow_html=True)
-    st.caption("All Work Orders issued to Mechanical, Electrical and Instrumentation that have not been closed. This table is for identifying blockers that may require Planning coordination.")
-    if open_orders:
-        open_filtered = apply_table_controls(
-            st, open_orders,
-            {
-                "reference": "Work Order", "date": "Issue Date",
-                "executing_department": "Executing Department",
-                "requester": "Requesting Department / Entity",
-                "priority": "Priority", "status": "Current Status",
-                "pending_days_label": "Suspended Days",
-                "pending_reason": "Blocker / Notes",
-            },
-            key="planning_open_work_orders",
-            filters=[],
-            sort_options=["date_desc", "date_asc", "priority", "doc_asc"],
-            default_sort="date_desc",
-            date_key="",
-            search_placeholder="Search Work Order, department, status or blocker...",
+    with tabs[1]:
+        counts = view_model["work_order_counts"]
+        _mini_metrics(st, [("Awaiting Stock Check", counts["awaiting_stock_check"]),
+                           ("In Progress", counts["in_progress"]), ("Suspended", counts["suspended"]),
+                           ("Open Total", counts["open_total"])])
+        departments = view_model.get("maintenance_departments") or []
+        if departments:
+            dept = st.segmented_control(
+                "Maintenance Department", departments, default=departments[0],
+                format_func=lambda code: view_model.get("department_labels", {}).get(code, code),
+                key="planning_home_wo_department", label_visibility="collapsed",
+            ) or departments[0]
+            st.caption(f"Selected department: {view_model.get('department_labels', {}).get(dept, dept)}")
+            dept_rows = [r for r in (view_model.get("open_work_orders") or [])
+                         if r.get("executing_dept") == dept]
+        else:
+            dept_rows = view_model.get("open_work_orders") or []
+        _render_records_table(
+            st, pd, dept_rows,
+            {"reference":"Work Order", "date":"Issue Date", "requester":"Requesting Department / Entity",
+             "priority":"Priority", "status":"Current Status", "pending_days_label":"Suspended Days",
+             "pending_reason":"Blocker / Notes"},
+            {"reference":"Work Order", "date":"Issue Date", "requester":"Requesting Department / Entity",
+             "priority":"Priority", "status":"Current Status", "pending_days_label":"Suspended Days",
+             "pending_reason":"Blocker / Notes"},
+            "planning_tab_wo", "Search work order, department, status or blocker...",
+            details=render_details,
         )
-        open_rows = [{
-            "Work Order": row.get("reference") or "—",
-            "Issue Date": row.get("date") or "—",
-            "Executing Department": row.get("executing_department") or "—",
-            "Requesting Department / Entity": row.get("requester") or "—",
-            "Priority": row.get("priority") or "—",
-            "Current Status": row.get("status") or "—",
-            "Suspended Days": row.get("pending_days_label") or "—",
-            "Blocker / Notes": row.get("pending_reason") or "—",
-        } for row in open_filtered]
-        st.dataframe(pd.DataFrame(open_rows), hide_index=True, width="stretch", height=260)
-    else:
-        st.info("There are no open Work Orders.")
 
-    st.markdown('<div class="planning-section-label">Work Order Status by Maintenance Department</div>',
-                unsafe_allow_html=True)
-    departments = view_model.get("maintenance_departments") or []
-    if departments:
-        selected_dept = st.segmented_control(
-            "Maintenance Department", departments,
-            default=departments[0],
-            format_func=lambda code: view_model.get("department_labels", {}).get(code, code),
-            key="planning_home_department",
-            label_visibility="collapsed",
-        ) or departments[0]
-        counts = view_model["department_work_orders"].get(selected_dept, {})
-        metric_cols = st.columns(5, gap="small")
-        for col, label, key in zip(
-            metric_cols,
-            ("Awaiting Stock Check", "In Progress", "Suspended", "Completed", "Open Total"),
-            ("awaiting_stock_check", "in_progress", "suspended", "completed", "open_total"),
-        ):
-            col.metric(label, counts.get(key, 0))
-        st.caption("Summary counts only. Detailed execution records and technical follow-up remain in each maintenance department workspace.")
-    else:
-        st.info("No maintenance departments are configured.")
+    with tabs[2]:
+        counts = view_model["service_request_counts"]
+        _mini_metrics(st, [("Pending", counts["pending"]), ("In Progress", counts["in_progress"]),
+                           ("Awaiting Acceptance", counts["awaiting_acceptance"]), ("Open Total", counts["open_total"])])
+        _render_records_table(
+            st, pd, view_model.get("open_service_requests") or [],
+            {"reference":"Service Request", "date":"Date", "requester":"Requesting Department",
+             "executor":"Executing Company / Contractor", "service_type":"Service Type",
+             "priority":"Priority", "status":"Status"},
+            {"reference":"Service Request", "date":"Date", "requester":"Requesting Department",
+             "executor":"Executing Company / Contractor", "service_type":"Service Type",
+             "priority":"Priority", "status":"Status"},
+            "planning_tab_sr", "Search service request, company, type or status...",
+        )
+
+    with tabs[3]:
+        counts = view_model["inspection_counts"]
+        _mini_metrics(st, [("Awaiting Study", counts["awaiting_study"]),
+                           ("Planning / Preparation", counts["planning_preparation"]),
+                           ("Ready / In Progress", counts["ready_in_progress"]),
+                           ("Awaiting Dispatch", counts["awaiting_dispatch"]),
+                           ("Open Total", counts["open_total"])])
+        _render_records_table(
+            st, pd, view_model.get("open_inspections") or [],
+            {"reference":"Inspection", "date":"Date", "work_request":"Work Request",
+             "work_order":"Work Order", "equipment":"Equipment / Location",
+             "inspection_type":"Inspection Type", "priority":"Priority", "status":"Current Stage"},
+            {"reference":"Inspection", "date":"Date", "work_request":"Work Request",
+             "work_order":"Work Order", "equipment":"Equipment / Location",
+             "inspection_type":"Inspection Type", "priority":"Priority", "status":"Current Stage"},
+            "planning_tab_inspection", "Search inspection, equipment, document or stage...",
+        )
