@@ -60,8 +60,8 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
                 "type": "Type", "reference": "Document No.", "date": "Date",
                 "requester": "Requesting Department / Entity",
                 "executing_department": "Executing Department",
-                "priority": "Priority", "action_required": "Action Required",
-                "notes": "Notes",
+                "priority": "Priority", "status": "Status",
+                "action_required": "Action Required",
             },
             key="planning_daily_actions",
             filters=[],
@@ -78,8 +78,8 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
                 "Requesting Department / Entity": row.get("requester") or "—",
                 "Executing Department": row.get("executing_department") or "—",
                 "Priority": row.get("priority") or "—",
+                "Status": row.get("status") or "—",
                 "Action Required": row.get("action_required") or "—",
-                "Notes": row.get("notes") or "—",
             } for row in filtered]
             dataframe = pd.DataFrame(table_rows)
 
@@ -98,7 +98,7 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
             widths = {
                 "Type": 105, "Document No.": 145, "Date": 95,
                 "Requesting Department / Entity": 175, "Executing Department": 135,
-                "Priority": 95, "Action Required": 160, "Notes": 190,
+                "Priority": 95, "Status": 120, "Action Required": 170,
             }
             identity = [str(row.get("reference", "")) for row in filtered]
             signature = hashlib.md5("|".join(identity).encode("utf-8")).hexdigest()[:10]
@@ -117,10 +117,13 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
                 if selected_rows and 0 <= selected_rows[0] < len(filtered) else None
             )
 
-            table_col, detail_col = st.columns([1, 1], gap="medium")
-            with table_col:
-                with st.container(border=True, height=560):
-                    st.caption(f"{len(filtered)} transactions — Select a row to view its summary.")
+            if selected is not None and st.button("Clear selection", key="planning_daily_actions_clear"):
+                st.session_state[table_key] = {"selection": {"rows": []}}
+                st.rerun()
+
+            if selected is None:
+                with st.container(border=True):
+                    st.caption(f"{len(filtered)} transactions — Select a row to view additional details.")
                     st.dataframe(
                         styled_df, hide_index=True, width="stretch", height=490,
                         column_config={
@@ -129,16 +132,62 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
                         },
                         on_select="rerun", selection_mode="single-row", key=table_key,
                     )
-            with detail_col:
-                with st.container(border=True, height=560):
-                    st.markdown("### Transaction Details")
-                    if selected is None:
-                        st.info("Select a transaction from the table. The summary is read-only; operational actions remain in their dedicated workspaces.")
-                    elif render_details:
-                        render_details(selected)
-                    else:
-                        st.caption(selected.get("reference") or "—")
-                        st.write(selected.get("description") or "—")
+            else:
+                table_col, detail_col = st.columns([1, 1], gap="medium")
+                with table_col:
+                    with st.container(border=True, height=560):
+                        st.caption(f"{len(filtered)} transactions — Select a row to view additional details.")
+                        st.dataframe(
+                            styled_df, hide_index=True, width="stretch", height=490,
+                            column_config={
+                                column: st.column_config.TextColumn(width=widths[column])
+                                for column in dataframe.columns
+                            },
+                            on_select="rerun", selection_mode="single-row", key=table_key,
+                        )
+                with detail_col:
+                    with st.container(border=True, height=560):
+                        st.markdown("### Additional Details")
+                        if render_details:
+                            render_details(selected)
+                        else:
+                            st.caption(selected.get("description") or "—")
+
+    open_orders = list(view_model.get("open_work_orders") or [])
+    st.markdown('<div class="planning-section-label">Open Work Orders — Planning Overview</div>',
+                unsafe_allow_html=True)
+    st.caption("All Work Orders issued to Mechanical, Electrical and Instrumentation that have not been closed. This table is for identifying blockers that may require Planning coordination.")
+    if open_orders:
+        open_filtered = apply_table_controls(
+            st, open_orders,
+            {
+                "reference": "Work Order", "date": "Issue Date",
+                "executing_department": "Executing Department",
+                "requester": "Requesting Department / Entity",
+                "priority": "Priority", "status": "Current Status",
+                "pending_days_label": "Suspended Days",
+                "pending_reason": "Blocker / Notes",
+            },
+            key="planning_open_work_orders",
+            filters=[],
+            sort_options=["date_desc", "date_asc", "priority", "doc_asc"],
+            default_sort="date_desc",
+            date_key="",
+            search_placeholder="Search Work Order, department, status or blocker...",
+        )
+        open_rows = [{
+            "Work Order": row.get("reference") or "—",
+            "Issue Date": row.get("date") or "—",
+            "Executing Department": row.get("executing_department") or "—",
+            "Requesting Department / Entity": row.get("requester") or "—",
+            "Priority": row.get("priority") or "—",
+            "Current Status": row.get("status") or "—",
+            "Suspended Days": row.get("pending_days_label") or "—",
+            "Blocker / Notes": row.get("pending_reason") or "—",
+        } for row in open_filtered]
+        st.dataframe(pd.DataFrame(open_rows), hide_index=True, width="stretch", height=260)
+    else:
+        st.info("There are no open Work Orders.")
 
     st.markdown('<div class="planning-section-label">Work Order Status by Maintenance Department</div>',
                 unsafe_allow_html=True)
