@@ -120,15 +120,27 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
 
     with tabs[0]:
         counts = view_model["work_request_counts"]
+        st.session_state.setdefault("planning_wr_active_filter", "open_total")
         active = _mini_filter_metrics(st, [
             ("new", "New", counts["new"]),
             ("under_review", "Under Review", counts["under_review"]),
-            ("all", "Open Total", counts["open_total"]),
+            ("in_progress", "In Progress", counts["in_progress"]),
+            ("awaiting_acceptance", "Awaiting Acceptance", counts["awaiting_acceptance"]),
+            ("returned", "Returned", counts["returned"]),
+            ("rejected", "Rejected", counts["rejected"]),
+            ("accepted", "Accepted / Closed", counts["accepted"]),
+            ("open_total", "Open Total", counts["open_total"]),
         ], "planning_wr")
         rows = view_model.get("work_requests") or []
         predicates = {
-            "new": lambda row: row.get("doc_status") == "NEW",
-            "under_review": lambda row: row.get("doc_status") == "STUDY",
+            "new": lambda row: row.get("status_key") == "new",
+            "under_review": lambda row: row.get("status_key") == "under_review",
+            "in_progress": lambda row: row.get("status_key") == "in_progress",
+            "awaiting_acceptance": lambda row: row.get("status_key") == "awaiting_acceptance",
+            "returned": lambda row: row.get("status_key") == "returned",
+            "rejected": lambda row: row.get("status_key") == "rejected",
+            "accepted": lambda row: row.get("status_key") == "accepted",
+            "open_total": lambda row: row.get("status_key") not in ("rejected", "accepted"),
         }
         _render_records_table(
             st, pd, rows,
