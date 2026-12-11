@@ -1,68 +1,166 @@
 """Planning dashboard data preparation.
 
-This module gathers existing database records and returns a presentation-ready
-view model. It does not import Streamlit and does not change database records.
+The home page focuses on daily Planning actions and a high-level WO status summary.
+This module does not import Streamlit and does not change database records.
 """
+from datetime import datetime
+
+
+def _parse_event_time(value):
+    try:
+        return datetime.strptime(str(value), "%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return None
+
+
+def _continuous_pending_starts(db, jobs):
+    """Return the start timestamp of each currently pending WO suspension.
+
+    Only a JOB_PENDING status transition starts the clock. Editing the pending
+    reason does not reset it; JOB_STARTED/JOB_REOPENED ends the previous period.
+    """
+    candidates = [
+        row["doc_no"] for row in jobs
+        if row.get("doc_type") == "WO"
+        and row.get("status") == "P"
+        and row.get("stock_checked")
+    ]
+    if not candidates:
+        return {}
+    placeholders = ",".join("?" for _ in candidates)
+    events = db.query(
+        f"SELECT doc_no, ts, event, field FROM events "
+        f"WHERE doc_no IN ({placeholders}) "
+        "AND event IN ('JOB_PENDING','JOB_STARTED','JOB_REOPENED') "
+        "ORDER BY ts, id",
+        tuple(candidates),
+    )
+    active = {}
+    for event in events:
+        doc_no = event["doc_no"]
+        if event["event"] == "JOB_PENDING" and event.get("field") == "Status":
+            active[doc_no] = event.get("ts")
+        elif event["event"] in ("JOB_STARTED", "JOB_REOPENED"):
+            active.pop(doc_no, None)
+    return active
 
 
 def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
-    """Build all live Planning dashboard counts and Work Queue rows."""
+    """Build daily Planning actions and high-level Work Order counts."""
     overview = cdb("planning_overview")
-
-    new_count = sum(1 for row in overview["new_wr"] if row["status"] == "NEW")
-    study_count = sum(1 for row in overview["new_wr"] if row["status"] == "STUDY")
-    awaiting_acceptance = sum(
-        1 for row in overview["open_sr"]
-        if row["status"] == "C" and not row.get("accepted_date")
+    all_jobs = db.query(
+        "SELECT j.*, w.requesting_entity FROM jobs j "
+        "LEFT JOIN work_requests w ON w.doc_no=j.wr_no "
+        "WHERE j.doc_type='WO' ORDER BY j.doc_date, j.doc_no"
     )
-    open_work_orders = len(overview["open_wo"])
+    maintenance_departments = db.dept_codes("MAINTENANCE")
+    department_work_orders = {}
+    for dept in maintenance_departments:
+        dept_jobs = [row for row in all_jobs if row.get("exec_dept") == dept]
+        awaiting_stock = sum(
+            1 for row in dept_jobs
+            if row.get("status") == "P" and not row.get("stock_checked")
+        )
+        in_progress = sum(1 for row in dept_jobs if row.get("status") == "O")
+        suspended = sum(
+            1 for row in dept_jobs
+            if row.get("status") == "P" and bool(row.get("stock_checked"))
+        )
+        completed = sum(1 for row in dept_jobs if row.get("status") == "C")
+        department_work_orders[dept] = {
+            "awaiting_stock_check": awaiting_stock,
+            "in_progress": in_progress,
+            "suspended": suspended,
+            "completed": completed,
+            "open_total": awaiting_stock + in_progress + suspended,
+        }
+
+    pending_starts = _continuous_pending_starts(db, all_jobs)
+    threshold = db.get_setting("backlog_age_days")
+    try:
+        threshold_days = max(1, float(threshold))
+    except (TypeError, ValueError):
+        threshold_days = 14.0
+    now = datetime.now()
 
     queue = []
+    new_work_requests = sum(1 for row in overview["new_wr"] if row["status"] == "NEW")
+    under_study = sum(1 for row in overview["new_wr"] if row["status"] == "STUDY")
+
     for row in overview["new_wr"]:
+        requester = row.get("requesting_entity") or db.dept_en(row.get("requesting_dept")) or "—"
         queue.append({
             "type": "Work Request",
             "reference": row.get("doc_no", ""),
-            "description": row.get("description", ""),
-            "notes": row.get("notes") or row.get("need") or row.get("planning_note") or row.get("remarks") or "",
-            "department_company": row.get("exec_dept") or row.get("requesting_dept") or "—",
-            "status": db.WR_STATUS.get(row.get("status"), row.get("status", "—")),
-            "priority": fmt_prio(row.get("priority")) or "—",
             "date": row.get("doc_date", ""),
+            "requester": requester,
+            "executing_department": db.dept_en(row.get("exec_dept")) or "Not assigned",
+            "description": row.get("description") or "",
+            "priority": fmt_prio(row.get("priority")) or "—",
+            "status": db.WR_STATUS.get(row.get("status"), row.get("status", "—")),
+            "action_required": (
+                "Review request" if row.get("status") == "NEW"
+                else "Complete planning assessment"
+            ),
+            "notes": row.get("notes") or row.get("need") or row.get("planning_note") or row.get("remarks") or "",
+            "equipment": db.equipment_label(
+                row.get("tag_no"), row.get("equipment_name"), row.get("location")
+            ) or "—",
+            "requesting_dept": row.get("requesting_dept"),
+            "executing_dept": row.get("exec_dept"),
+            "doc_status": row.get("status"),
         })
 
-    for row in job_rows(overview["open_wo"]):
+    long_suspended = 0
+    for row in all_jobs:
+        if row.get("status") != "P" or not row.get("stock_checked"):
+            continue
+        pending_since = pending_starts.get(row["doc_no"])
+        pending_dt = _parse_event_time(pending_since)
+        if not pending_dt:
+            continue
+        elapsed_days = (now - pending_dt).total_seconds() / 86400
+        if elapsed_days < threshold_days:
+            continue
+        long_suspended += 1
+        requester = row.get("requesting_entity") or db.dept_en(row.get("requesting_dept")) or "—"
+        pending_days = int(elapsed_days)
         queue.append({
             "type": "Work Order",
             "reference": row.get("doc_no", ""),
-            "description": row.get("description", ""),
-            "notes": row.get("notes") or row.get("planning_note") or row.get("remarks") or "",
-            "department_company": db.dept_en(row.get("exec_dept")) or "—",
-            "status": fmt_status(row.get("status") or row.get("stage") or "Open"),
-            "priority": row.get("priority") or "—",
             "date": row.get("doc_date", ""),
-        })
-
-    for row in overview["open_sr"]:
-        status = (
-            "Awaiting Requester Acceptance"
-            if row.get("status") == "C" and not row.get("accepted_date")
-            else fmt_status(row.get("status"))
-        )
-        queue.append({
-            "type": "Service Request",
-            "reference": row.get("doc_no", ""),
-            "description": row.get("description", ""),
-            "notes": row.get("notes") or row.get("planning_note") or row.get("remarks") or "",
-            "department_company": row.get("executor") or "—",
-            "status": status,
-            "priority": fmt_prio(row.get("priority")) if row.get("priority") else "—",
-            "date": row.get("doc_date", ""),
+            "requester": requester,
+            "executing_department": db.dept_en(row.get("exec_dept")) or "—",
+            "description": row.get("description") or "",
+            "priority": fmt_prio(row.get("priority")) or "—",
+            "status": "Suspended",
+            "action_required": f"Follow up — {pending_days} days suspended",
+            "notes": row.get("remarks") or row.get("notes") or "",
+            "equipment": db.equipment_label(
+                row.get("tag_no"), row.get("equipment_name"), row.get("location")
+            ) or "—",
+            "requesting_dept": row.get("requesting_dept"),
+            "executing_dept": row.get("exec_dept"),
+            "doc_status": row.get("status"),
+            "stock_checked": bool(row.get("stock_checked")),
+            "pending_since": pending_since,
+            "pending_days": pending_days,
+            "pending_reason": row.get("remarks") or row.get("notes") or "",
         })
 
     return {
-        "new_work_requests": new_count,
-        "under_study": study_count,
-        "awaiting_acceptance": awaiting_acceptance,
-        "open_work_orders": open_work_orders,
+        "new_work_requests": new_work_requests,
+        "under_study": under_study,
+        "awaiting_stock_check": sum(
+            counts["awaiting_stock_check"] for counts in department_work_orders.values()
+        ),
+        "in_progress": sum(
+            counts["in_progress"] for counts in department_work_orders.values()
+        ),
+        "long_suspended": long_suspended,
         "queue": queue,
+        "maintenance_departments": maintenance_departments,
+        "department_labels": {dept: db.dept_en(dept) for dept in maintenance_departments},
+        "department_work_orders": department_work_orders,
+        "suspension_threshold_days": threshold_days,
     }
