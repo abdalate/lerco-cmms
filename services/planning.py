@@ -175,7 +175,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
                 ):
                     returned_documents.append((document, last_return))
             if returned_documents:
-                state_key, state_label = "returned", "Returned"
+                state_key, state_label = "returned", "مُعاد"
                 action = "Address requester comments"
                 return_note = " | ".join(
                     f"{document['doc_no']}: {event.get('note') or 'No return reason recorded'}"
