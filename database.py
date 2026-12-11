@@ -57,7 +57,7 @@ JC_CLOSE_REASONS = {"PARTS": "Spare parts needed", "WELD": "Welding / hot work n
                     "AUTO": "Closed automatically — not completed by end of day"}
 # إعدادات التقارير الشهرية: المفتاح → (القيمة الافتراضية, الوصف)
 SETTINGS_DEFAULT = {
-    "backlog_age_days": ("14", "Open Work Order age considered overdue (days)"),
+    "backlog_age_days": ("14", "Continuous Work Order suspension alert threshold (days)"),
     "response_target_h": ("24", "Planning response target to a Work Request (hours)"),
     "shift_hours": ("5", "Productive hours per worker per day (utilization)"),
     "supervisor_hours_per_day": ("4", "Maximum regular hours per supervisor per day"),
