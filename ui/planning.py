@@ -116,7 +116,7 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
     ]
     render_kpi_cards(st, cards, columns=5)
 
-    tabs = st.tabs(["Work Requests", "Work Orders", "Service Requests", "Inspection"], key="planning_home_tabs", on_change="rerun")
+    tabs = st.tabs(["Work Requests", "Work Orders", "Service Requests", "Inspection"], on_change="rerun")
 
     if tabs[0].open:
         with tabs[0]:
