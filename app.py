@@ -3028,40 +3028,17 @@ def page_my_requests(read_only=False):
 # ----------------------------------------------------------------------------
 # التخطيط: الرئيسية + مراجعة الطلبات
 def _render_planning_home_details(item):
-    """Compact, read-only summary for records requiring Planning attention."""
+    """Show only supplementary information already not visible in the queue table."""
     doc_type = item.get("type") or "Transaction"
-    reference = item.get("reference") or "—"
-    status = item.get("status") or "—"
-    st.caption(f"{reference} · {doc_type}")
-    status_col, priority_col = st.columns(2)
-    with status_col:
-        st.caption("Current Status")
-        st.write(status)
-    with priority_col:
-        st.caption("Priority")
-        st.markdown(priority_badge(item.get("priority")), unsafe_allow_html=True)
-
-    info = st.columns(3)
-    for col, label, value in zip(
-        info,
-        ("Issue Date", "Requesting Department / Entity", "Executing Department"),
-        (
-            item.get("date") or "—",
-            item.get("requester") or "—",
-            item.get("executing_department") or "—",
-        ),
-    ):
-        with col:
-            st.caption(label)
-            st.write(value)
-
+    st.caption("Additional information")
     st.caption("Equipment / Location")
     st.write(item.get("equipment") or "—")
+
     st.caption("Work Description")
     st.write(item.get("description") or "—")
 
-    if doc_type == "Work Order" and status == "Suspended":
-        st.warning("Planning follow-up required: the Work Order has remained suspended beyond the configured threshold.")
+    if doc_type == "Work Order" and item.get("status") == "Suspended":
+        st.warning("Planning follow-up required: this Work Order has remained suspended beyond the configured threshold.")
         pending_cols = st.columns(2)
         with pending_cols[0]:
             st.caption("Suspended Since")
@@ -3073,10 +3050,10 @@ def _render_planning_home_details(item):
         st.write(item.get("pending_reason") or "—")
 
     if item.get("notes"):
-        st.caption("Notes")
+        st.caption("Additional Notes")
         st.write(item.get("notes"))
-    st.caption("Read-only summary. Use the relevant Planning workspace to perform operational actions.")
 
+    st.caption("Read-only summary. Use the relevant Planning workspace to perform operational actions.")
 
 # ----------------------------------------------------------------------------
 def _render_planning_queue_details(item):
