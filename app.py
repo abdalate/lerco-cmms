@@ -3283,10 +3283,13 @@ def _render_planning_queue_details(item):
 
     st.info("Select a Work Request, Work Order, or Service Request to view its details.")
 
+@st.fragment
 def page_planning_home():
-    """Render cached Planning data; refresh only when source data changes."""
+    """Render Planning home in isolation; widget changes rerun this fragment only."""
+    current_version = db.data_version()
+    current_day = date.today().isoformat()
     view_model = _cached_planning_home_view_model(
-        _APP_DATA_VERSION, _APP_DAY
+        current_version, current_day
     )
     render_planning_home(
         st=st, pd=pd, view_model=view_model,
