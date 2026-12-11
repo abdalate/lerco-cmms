@@ -109,7 +109,12 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
     # openpyxl closes file-like image objects during initialization.
     # Keep a temporary PNG file available until workbook.save() has finished.
     logo_png = BytesIO()
-    PILImage.open(BytesIO(logo_bytes)).convert("RGBA").save(logo_png, format="PNG")
+    logo = PILImage.open(BytesIO(logo_bytes)).convert("RGBA")
+    # Trim transparent padding so Excel does not display a large empty logo box.
+    bounds = logo.getchannel("A").getbbox()
+    if bounds:
+        logo = logo.crop(bounds)
+    logo.save(logo_png, format="PNG")
     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as logo_file:
         logo_file.write(logo_png.getvalue())
         logo_path = logo_file.name
@@ -122,13 +127,14 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
         ws = workbook[sheet_name]
         last_col = max(ws.max_column, 1)
         last_letter = get_column_letter(last_col)
-        # Keep the logo compact and place the company names immediately beside it.
-        ws.merge_cells("A1:A5")
+        # Center the logo and both company names together as one compact header group.
+        logo_col = max(1, (last_col - 4) // 2)
+        text_start_col = logo_col + 1
+        text_end_col = min(last_col, text_start_col + 3)
         logo_image = ExcelImage(logo_path)
-        logo_image.width = 52
-        logo_image.height = 52
-        ws.add_image(logo_image, "A1")
-        ws.column_dimensions["A"].width = 10
+        logo_image.width = 42
+        logo_image.height = 42
+        ws.add_image(logo_image, f"{get_column_letter(logo_col)}2")
 
         metadata = [
             "LIBYAN EMIRATI REFINING COMPANY",
@@ -138,10 +144,13 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
             f"Report Date: {day}",
         ]
         for row_number, value in enumerate(metadata, start=1):
-            ws.merge_cells(start_row=row_number, start_column=2, end_row=row_number, end_column=last_col)
-            cell = ws.cell(row=row_number, column=2, value=value)
-            alignment = "left" if row_number in (1, 2) else "center"
-            cell.alignment = Alignment(horizontal=alignment, vertical="center", indent=1 if row_number in (1, 2) else 0)
+            if row_number in (1, 2):
+                start_col, end_col = text_start_col, text_end_col
+            else:
+                start_col, end_col = 1, last_col
+            ws.merge_cells(start_row=row_number, start_column=start_col, end_row=row_number, end_column=end_col)
+            cell = ws.cell(row=row_number, column=start_col, value=value)
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             cell.font = Font(bold=True, size=13 if row_number in (1, 2, 4) else 10)
             if row_number == 4:
                 cell.fill = PatternFill("solid", fgColor="DCE6D0")
