@@ -35,7 +35,6 @@ def _mini_filter_metrics(st, items, key, default_filter="all"):
                 st.session_state[state_key] = (
                     default_filter if selected else filter_key
                 )
-                st.rerun()
     return st.session_state.get(state_key, default_filter)
 
 
