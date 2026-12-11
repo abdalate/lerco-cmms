@@ -22,6 +22,7 @@ from ui.theme import apply_global_theme
 from ui.filters import apply_table_controls
 from services.planning import build_planning_view_model
 from ui.pages.production_dashboard import render_production_dashboard
+from ui.pages.inspection_home import render_inspection_home
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -2268,22 +2269,11 @@ def page_production_home():
 
 def page_inspection_home():
     """Concise operational indicators for the Inspection department."""
-    rows = db.list_tirs()
-    today = date.today().isoformat()
-    open_rows = [r for r in rows if r["status"] != "C"]
-    overdue = [r for r in open_rows if r.get("due_date") and r["due_date"] < today]
-    counts = {k: sum(1 for r in rows if r["status"] == k) for k in ("P", "O", "C")}
-    st.header("Technical Inspection — Home")
-    st.caption(f"Key operational indicators · {today}")
-    render_kpi_cards(st, [
-        ("Total Inspection Requests", len(rows), "All technical inspection requests", "", "request"),
-        ("Awaiting Inspection", counts["P"], "Requests waiting for Inspection action", "", "clock"),
-        ("Inspection in Progress", counts["O"], "Requests currently being inspected", "blue", "work"),
-        ("Reports Issued", counts["C"], "Requests with reports issued", "", "check"),
-        ("Overdue Requests", len(overdue), "Open requests past their required date", "", "alert"),
-    ])
-    st.divider()
-    page_tir(read_only=True)
+    render_inspection_home(
+        st=st, db=db, date=date,
+        render_kpi_cards=render_kpi_cards,
+        render_inspection_page=page_tir,
+    )
 
 
 def page_inspection_dashboard():
