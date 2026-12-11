@@ -13,6 +13,21 @@ _PRIORITY_CELL = {
 }
 
 
+def _next_metric_filter(current, clicked_filter, default_filter):
+    """Return the next selected filter, toggling a selected metric back to default."""
+    return default_filter if current == clicked_filter else clicked_filter
+
+
+def _set_metric_filter(state_key, clicked_filter, default_filter):
+    """Update filter state in the widget callback, before the rerun renders controls."""
+    import streamlit as st
+
+    current = st.session_state.get(state_key, default_filter)
+    st.session_state[state_key] = _next_metric_filter(
+        current, clicked_filter, default_filter
+    )
+
+
 def _mini_filter_metrics(st, items, key, default_filter="all"):
     """Render compact indicators and recover safely from obsolete saved filters."""
     state_key = f"{key}_active_filter"
@@ -26,15 +41,14 @@ def _mini_filter_metrics(st, items, key, default_filter="all"):
     for col, (filter_key, label, value) in zip(cols, items):
         with col:
             selected = active == filter_key
-            if st.button(
+            st.button(
                 f"{label}\n{value}",
                 key=f"{key}_metric_{filter_key}",
                 type="primary" if selected else "secondary",
                 use_container_width=True,
-            ):
-                st.session_state[state_key] = (
-                    default_filter if selected else filter_key
-                )
+                on_click=_set_metric_filter,
+                args=(state_key, filter_key, default_filter),
+            )
     return st.session_state.get(state_key, default_filter)
 
 
