@@ -914,7 +914,7 @@ def test_work_request_stays_open_until_service_request_is_accepted(today):
     sr = db.create_sr(today, "PAINT", "Painting support", "REF",
                       wr_no=wr, actor="PLN", executor="Painting Contractor",
                       tag_no="SR-CLOSE-01")
-    db.set_sr_status(sr, "C", actor="PLN", progress=100)
+    db.set_sr_status(sr, "C", remarks="Completed; no labor hours recorded today", actor="PLN", progress=100)
 
     assert not db.is_wr_closed(wr)
 
