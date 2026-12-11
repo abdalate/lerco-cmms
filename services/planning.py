@@ -38,8 +38,12 @@ def _continuous_pending_starts(db, jobs):
     active = {}
     for event in events:
         doc_no = event["doc_no"]
-        if event["event"] == "JOB_PENDING" and event.get("field") == "Status":
-            active[doc_no] = event.get("ts")
+        if event["event"] == "JOB_PENDING":
+            # A first reason recorded while the newly issued WO is still in
+            # status P also marks the start of a suspension (including during
+            # the initial stock check). Later reason edits do not reset it.
+            if doc_no not in active:
+                active[doc_no] = event.get("ts")
         elif event["event"] in ("JOB_STARTED", "JOB_REOPENED"):
             active.pop(doc_no, None)
     return active
@@ -54,17 +58,20 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         "WHERE j.doc_type='WO' ORDER BY j.doc_date, j.doc_no"
     )
     maintenance_departments = db.dept_codes("MAINTENANCE")
+    pending_starts = _continuous_pending_starts(db, all_jobs)
+    suspended_now = set(pending_starts)
     department_work_orders = {}
     for dept in maintenance_departments:
         dept_jobs = [row for row in all_jobs if row.get("exec_dept") == dept]
         awaiting_stock = sum(
             1 for row in dept_jobs
             if row.get("status") == "P" and not row.get("stock_checked")
+            and row.get("doc_no") not in suspended_now
         )
         in_progress = sum(1 for row in dept_jobs if row.get("status") == "O")
         suspended = sum(
             1 for row in dept_jobs
-            if row.get("status") == "P" and bool(row.get("stock_checked"))
+            if row.get("status") == "P" and row.get("doc_no") in suspended_now
         )
         completed = sum(1 for row in dept_jobs if row.get("status") == "C")
         department_work_orders[dept] = {
@@ -75,7 +82,6 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "open_total": awaiting_stock + in_progress + suspended,
         }
 
-    pending_starts = _continuous_pending_starts(db, all_jobs)
     threshold = db.get_setting("suspension_alert_days")
     try:
         threshold_days = max(1, float(threshold))
