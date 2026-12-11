@@ -880,7 +880,11 @@ def is_wr_closed(wr_no):
         all_jobs_done = all(j["status"] == "C" and
                             (j.get("accepted_date") or j.get("auto_closed_at")) for j in jobs)
         all_srs_done = all(s["status"] == "C" for s in srs)
-        all_tirs_done = all(t["status"] == "C" for t in tirs)
+        # An inspection report is not complete for the Work Request until
+        # Planning has sent it to the requesting department.
+        all_tirs_done = all(
+            t["status"] == "C" and bool(t.get("sent_at")) for t in tirs
+        )
         return all_jobs_done and all_srs_done and all_tirs_done
     return False
 
