@@ -908,6 +908,20 @@ def test_work_request_stays_open_until_linked_inspection_report_is_sent(today):
     assert db.is_wr_closed(wr)
 
 
+def test_work_request_stays_open_until_service_request_is_accepted(today):
+    wr = db.create_wr(today, "REF", "M", "Service request acceptance",
+                      tag_no="SR-CLOSE-01", actor="REF")
+    sr = db.create_sr(today, "PAINT", "Painting support", "REF",
+                      wr_no=wr, actor="PLN", executor="Painting Contractor",
+                      tag_no="SR-CLOSE-01")
+    db.set_sr_status(sr, "C", actor="PLN", progress=100)
+
+    assert not db.is_wr_closed(wr)
+
+    db.accept_sr(sr, actor="REF", accept=True)
+    assert db.is_wr_closed(wr)
+
+
 def test_link_work_request_to_tir_requires_original_requesting_department(today):
     source_wr = db.create_wr(today, "REF", "M", "TIR recommendation source",
                              tag_no="TIR-LINK-01", actor="REF")
