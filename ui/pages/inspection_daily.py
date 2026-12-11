@@ -97,6 +97,9 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
     from openpyxl.drawing.image import Image as ExcelImage
+    from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, OneCellAnchor
+    from openpyxl.drawing.xdr import XDRPositiveSize2D
+    from openpyxl.utils.units import pixels_to_EMU
     from PIL import Image as PILImage
     import os
     import tempfile
@@ -127,14 +130,37 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
         ws = workbook[sheet_name]
         last_col = max(ws.max_column, 1)
         last_letter = get_column_letter(last_col)
-        # Center the logo and both company names together as one compact header group.
-        logo_col = max(1, (last_col - 4) // 2)
-        text_start_col = logo_col + 1
-        text_end_col = min(last_col, text_start_col + 3)
+        # Auto-fit table columns first so the header remains centered after resizing.
+        for column_cells in ws.columns:
+            column_letter = get_column_letter(column_cells[0].column)
+            max_length = max((len(str(cell.value or "")) for cell in column_cells), default=10)
+            ws.column_dimensions[column_letter].width = min(max(max_length + 2, 14), 42)
+
+        total_width_px = sum(
+            int((ws.column_dimensions[get_column_letter(col)].width or 8.43) * 7 + 5)
+            for col in range(1, last_col + 1)
+        )
+        # Place the logo immediately to the left of the centered company names.
+        logo_width = 56
+        logo_height = 56
+        logo_x = max(0, total_width_px // 2 - 160)
+        col_index = 0
+        x_remaining = logo_x
+        while col_index < last_col:
+            col_width = int((ws.column_dimensions[get_column_letter(col_index + 1)].width or 8.43) * 7 + 5)
+            if x_remaining < col_width:
+                break
+            x_remaining -= col_width
+            col_index += 1
+
         logo_image = ExcelImage(logo_path)
-        logo_image.width = 50
-        logo_image.height = 50
-        ws.add_image(logo_image, f"{get_column_letter(logo_col)}2")
+        logo_image.width = logo_width
+        logo_image.height = logo_height
+        logo_image.anchor = OneCellAnchor(
+            _from=AnchorMarker(col=col_index, colOff=pixels_to_EMU(x_remaining), row=0, rowOff=0),
+            ext=XDRPositiveSize2D(cx=pixels_to_EMU(logo_width), cy=pixels_to_EMU(logo_height)),
+        )
+        ws.add_image(logo_image)
 
         metadata = [
             "LIBYAN EMIRATI REFINING COMPANY",
@@ -144,17 +170,13 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
             f"Report Date: {day}",
         ]
         for row_number, value in enumerate(metadata, start=1):
-            if row_number in (1, 2):
-                start_col, end_col = text_start_col, text_end_col
-            else:
-                start_col, end_col = 1, last_col
-            ws.merge_cells(start_row=row_number, start_column=start_col, end_row=row_number, end_column=end_col)
-            cell = ws.cell(row=row_number, column=start_col, value=value)
+            ws.merge_cells(start_row=row_number, start_column=1, end_row=row_number, end_column=last_col)
+            cell = ws.cell(row=row_number, column=1, value=value)
             cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             cell.font = Font(bold=True, size=13 if row_number in (1, 2, 4) else 10)
             if row_number == 4:
                 cell.fill = PatternFill("solid", fgColor="DCE6D0")
-            ws.row_dimensions[row_number].height = 15
+            ws.row_dimensions[row_number].height = 21 if row_number in (1, 2) else 15
         ws.row_dimensions[6].height = 8
         for cell in ws[7]:
             cell.font = Font(bold=True, color="FFFFFF")
@@ -184,10 +206,6 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
         ws.oddFooter.center.size = 8
         ws.sheet_view.showGridLines = False
 
-        for column_cells in ws.columns:
-            column_letter = get_column_letter(column_cells[0].column)
-            max_length = max((len(str(cell.value or "")) for cell in column_cells), default=10)
-            ws.column_dimensions[column_letter].width = min(max(max_length + 2, 14), 42)
         ws.sheet_view.showGridLines = False
 
     final_output = BytesIO()
