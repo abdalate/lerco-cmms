@@ -895,6 +895,19 @@ def test_tir_actions_require_their_authorized_roles(today):
         db.tir_link_req(tir, "R1", "WO-UNKNOWN", actor="INSP")
 
 
+def test_work_request_stays_open_until_linked_inspection_report_is_sent(today):
+    wr = db.create_wr(today, "REF", "M", "Inspection report acceptance",
+                      tag_no="TIR-CLOSE-01", actor="REF")
+    tir = db.create_tir(today, wr, "Visual inspection", actor="PLN")
+    db.submit_tir(tir, "Inspection findings", recommendations="No further work", actor="INSP")
+
+    assert db.get_tir(tir)["status"] == "C"
+    assert not db.is_wr_closed(wr)
+
+    db.tir_send(tir, "PLN", has_recs=False)
+    assert db.is_wr_closed(wr)
+
+
 def test_link_work_request_to_tir_requires_original_requesting_department(today):
     source_wr = db.create_wr(today, "REF", "M", "TIR recommendation source",
                              tag_no="TIR-LINK-01", actor="REF")
