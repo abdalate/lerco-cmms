@@ -95,26 +95,119 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         threshold_days = 14.0
     now = datetime.now()
 
-    queue = []
-    new_work_requests = sum(1 for row in overview["new_wr"] if row["status"] == "NEW")
-    under_study = sum(1 for row in overview["new_wr"] if row["status"] == "STUDY")
+    # Work Requests are shown once each, with their current state derived from
+    # the linked execution documents and requester-acceptance event history.
+    all_work_requests = db.query(
+        "SELECT * FROM work_requests ORDER BY doc_date DESC, doc_no DESC"
+    )
+    linked_jobs = []
+    children_by_wr = {}
+    inspections_by_wr = {}
+    for wr in all_work_requests:
+        jobs, srs = db.wr_children(wr["doc_no"])
+        tirs = db.query(
+            "SELECT doc_no, status FROM inspection_reports WHERE wr_no=?",
+            (wr["doc_no"],),
+        )
+        children_by_wr[wr["doc_no"]] = (jobs, srs, tirs)
+        linked_jobs.extend(j for j in jobs if j.get("doc_type") == "WO")
 
-    for row in overview["new_wr"]:
+    job_numbers = list(dict.fromkeys(j["doc_no"] for j in linked_jobs))
+    job_events = {}
+    if job_numbers:
+        marks = ",".join("?" for _ in job_numbers)
+        for event in db.query(
+            f"SELECT doc_no, event, ts, id, note FROM events "
+            f"WHERE doc_no IN ({marks}) "
+            "AND event IN ('JOB_RETURNED','JOB_COMPLETED') ORDER BY ts, id",
+            tuple(job_numbers),
+        ):
+            job_events.setdefault(event["doc_no"], []).append(event)
+
+    queue = []
+    wr_counts = {
+        "new": 0, "under_review": 0, "in_progress": 0,
+        "awaiting_acceptance": 0, "returned": 0,
+        "rejected": 0, "accepted": 0,
+    }
+    for row in all_work_requests:
+        wr_no = row.get("doc_no")
+        jobs, srs, tirs = children_by_wr.get(wr_no, ([], [], []))
+        state_key = "in_progress"
+        state_label = "In Progress"
+        action = "Follow up execution"
+        return_note = ""
+
+        if row.get("status") == "REJECTED":
+            state_key, state_label = "rejected", "Rejected"
+            action = "Closed — rejected"
+        elif row.get("status") == "NEW":
+            state_key, state_label = "new", "New"
+            action = "Review request"
+        elif row.get("status") == "STUDY":
+            state_key, state_label = "under_review", "Under Review"
+            action = "Complete planning assessment"
+        else:
+            returned_jobs = []
+            for job in jobs:
+                events = job_events.get(job["doc_no"], [])
+                last_return = max(
+                    (e for e in events if e["event"] == "JOB_RETURNED"),
+                    key=lambda e: (e.get("ts") or "", e.get("id") or 0),
+                    default=None,
+                )
+                last_completion = max(
+                    (e for e in events if e["event"] == "JOB_COMPLETED"),
+                    key=lambda e: (e.get("ts") or "", e.get("id") or 0),
+                    default=None,
+                )
+                if last_return and (
+                    not last_completion
+                    or (last_return.get("ts") or "", last_return.get("id") or 0)
+                    > (last_completion.get("ts") or "", last_completion.get("id") or 0)
+                ):
+                    returned_jobs.append((job, last_return))
+            if returned_jobs:
+                state_key, state_label = "returned", "Returned by requester"
+                action = "Address requester comments"
+                return_note = " | ".join(
+                    f"{job['doc_no']}: {event.get('note') or 'No return reason recorded'}"
+                    for job, event in returned_jobs
+                )
+            elif any(
+                j.get("status") == "C" and not j.get("accepted_date")
+                and not j.get("auto_closed_at") for j in jobs
+            ) or any(
+                s.get("status") == "C" and not s.get("accepted_date") for s in srs
+            ):
+                state_key, state_label = "awaiting_acceptance", "Completed — Awaiting Requester Acceptance"
+                action = "Await requester acceptance"
+            elif db.is_wr_closed(wr_no):
+                state_key, state_label = "accepted", "Accepted / Closed"
+                action = "Closed"
+            elif jobs or srs or tirs:
+                state_key, state_label = "in_progress", "In Progress"
+                action = "Follow up execution"
+            else:
+                # Converted requests without a linked execution document remain
+                # visible as an open planning follow-up instead of disappearing.
+                state_key, state_label = "in_progress", "In Progress"
+                action = "Issue / verify execution document"
+
+        wr_counts[state_key] += 1
         requester = row.get("requesting_entity") or db.dept_en(row.get("requesting_dept")) or "—"
         queue.append({
             "type": "Work Request",
-            "reference": row.get("doc_no", ""),
+            "reference": wr_no or "",
             "date": row.get("doc_date", ""),
             "requester": requester,
             "executing_department": db.dept_en(row.get("exec_dept")) or "Not assigned",
             "description": row.get("description") or "",
             "priority": fmt_prio(row.get("priority")) or "—",
-            "status": db.WR_STATUS.get(row.get("status"), row.get("status", "—")),
-            "action_required": (
-                "Review request" if row.get("status") == "NEW"
-                else "Complete planning assessment"
-            ),
-            "notes": row.get("notes") or row.get("need") or row.get("planning_note") or row.get("remarks") or "",
+            "status": state_label,
+            "status_key": state_key,
+            "action_required": action,
+            "notes": return_note or row.get("notes") or row.get("need") or row.get("planning_note") or row.get("remarks") or "",
             "equipment": db.equipment_label(
                 row.get("tag_no"), row.get("equipment_name"), row.get("location")
             ) or "—",
@@ -122,6 +215,9 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "executing_dept": row.get("exec_dept"),
             "doc_status": row.get("status"),
         })
+
+    new_work_requests = wr_counts["new"]
+    under_study = wr_counts["under_review"]
 
     long_suspended = 0
     for row in all_jobs:
@@ -270,9 +366,12 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         "open_service_requests": open_service_requests,
         "open_inspections": open_inspections,
         "work_request_counts": {
-            "new": new_work_requests,
-            "under_review": under_study,
-            "open_total": len(overview.get("new_wr", [])),
+            **wr_counts,
+            "open_total": (
+                wr_counts["new"] + wr_counts["under_review"]
+                + wr_counts["in_progress"] + wr_counts["awaiting_acceptance"]
+                + wr_counts["returned"]
+            ),
         },
         "work_order_counts": {
             "awaiting_stock_check": sum(x["awaiting_stock_check"] for x in department_work_orders.values()),
