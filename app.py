@@ -3027,6 +3027,57 @@ def page_my_requests(read_only=False):
 
 # ----------------------------------------------------------------------------
 # التخطيط: الرئيسية + مراجعة الطلبات
+def _render_planning_home_details(item):
+    """Compact, read-only summary for records requiring Planning attention."""
+    doc_type = item.get("type") or "Transaction"
+    reference = item.get("reference") or "—"
+    status = item.get("status") or "—"
+    st.caption(f"{reference} · {doc_type}")
+    status_col, priority_col = st.columns(2)
+    with status_col:
+        st.caption("Current Status")
+        st.write(status)
+    with priority_col:
+        st.caption("Priority")
+        st.markdown(priority_badge(item.get("priority")), unsafe_allow_html=True)
+
+    info = st.columns(3)
+    for col, label, value in zip(
+        info,
+        ("Issue Date", "Requesting Department / Entity", "Executing Department"),
+        (
+            item.get("date") or "—",
+            item.get("requester") or "—",
+            item.get("executing_department") or "—",
+        ),
+    ):
+        with col:
+            st.caption(label)
+            st.write(value)
+
+    st.caption("Equipment / Location")
+    st.write(item.get("equipment") or "—")
+    st.caption("Work Description")
+    st.write(item.get("description") or "—")
+
+    if doc_type == "Work Order" and status == "Suspended":
+        st.warning("Planning follow-up required: the Work Order has remained suspended beyond the configured threshold.")
+        pending_cols = st.columns(2)
+        with pending_cols[0]:
+            st.caption("Suspended Since")
+            st.write(item.get("pending_since") or "—")
+        with pending_cols[1]:
+            st.caption("Continuous Suspension")
+            st.write(f"{item.get('pending_days', 0)} days")
+        st.caption("Suspension Reason")
+        st.write(item.get("pending_reason") or "—")
+
+    if item.get("notes"):
+        st.caption("Notes")
+        st.write(item.get("notes"))
+    st.caption("Read-only summary. Use the relevant Planning workspace to perform operational actions.")
+
+
 # ----------------------------------------------------------------------------
 def _render_planning_queue_details(item):
     """Render the selected Work Queue record with consistent, read-only details."""
@@ -3252,7 +3303,7 @@ def page_planning_home():
     )
     render_planning_home(
         st=st, pd=pd, view_model=view_model,
-        render_details=_render_planning_queue_details
+        render_details=_render_planning_home_details
     )
 def page_other_wr():
     """Planning issues a standard Work Request on behalf of an external requester."""
@@ -4177,7 +4228,7 @@ def page_daily():
 
 def page_planning_settings():
     st.subheader("Planning Settings")
-    st.caption("Targets and limits used by reports, daily manpower capacity, and Job Card automatic closure.")
+    st.caption("Includes the continuous Work Order suspension alert threshold, reporting targets, manpower settings, and Job Card automatic closure.")
     with st.form("planning_settings_form", border=False):
         cur = {x["key"]: x for x in db.settings_all()}
         vals = {k: st.text_input(x["label"], value=str(x["value"]), key=f"planning_set_{k}")
