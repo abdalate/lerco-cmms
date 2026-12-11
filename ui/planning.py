@@ -126,7 +126,7 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
             ("under_review", "Under Review", counts["under_review"]),
             ("in_progress", "In Progress", counts["in_progress"]),
             ("awaiting_acceptance", "Awaiting Acceptance", counts["awaiting_acceptance"]),
-            ("returned", "مُعاد", counts["returned"]),
+            ("returned", "Returned", counts["returned"]),
             ("open_total", "Open Total", counts["open_total"]),
         ], "planning_wr")
         rows = view_model.get("work_requests") or []
