@@ -185,6 +185,50 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "pending_reason": row.get("remarks") or row.get("notes") or "—",
         })
 
+    # Service Requests: remain open until requester acceptance, even when work is marked complete.
+    open_service_requests = []
+    for row in overview.get("open_sr", []):
+        status = row.get("status")
+        if status == "C" and not row.get("accepted_date"):
+            stage = "Awaiting Requester Acceptance"
+        elif status == "O":
+            stage = "In Progress"
+        else:
+            stage = "Pending"
+        open_service_requests.append({
+            "reference": row.get("doc_no", ""),
+            "date": row.get("doc_date", ""),
+            "requester": db.dept_en(row.get("requesting_dept")) or "—",
+            "executor": row.get("executor") or "—",
+            "service_type": row.get("service_type") or "—",
+            "priority": fmt_prio(row.get("priority")) or "—",
+            "status": stage,
+            "description": row.get("description") or "",
+            "equipment": db.equipment_label(row.get("tag_no"), row.get("equipment_name"), row.get("location")) or "—",
+            "notes": row.get("remarks") or row.get("notes") or "",
+        })
+
+    # Inspection reports remain open until Planning sends the completed report.
+    open_inspections = []
+    for row in db.list_tirs():
+        if row.get("stage") == "SENT":
+            continue
+        stage = row.get("stage")
+        open_inspections.append({
+            "reference": row.get("doc_no", ""),
+            "date": row.get("doc_date", ""),
+            "requester": db.dept_en(row.get("requesting_dept")) if row.get("requesting_dept") else "—",
+            "work_request": row.get("wr_no") or "—",
+            "work_order": row.get("job_no") or "—",
+            "equipment": row.get("equip") or "—",
+            "inspection_type": row.get("types_ar") or row.get("scope_ar") or "—",
+            "priority": fmt_prio(row.get("priority")) or "—",
+            "status": row.get("stage_ar") or stage or "—",
+            "stage": stage,
+            "description": row.get("reason") or row.get("requesting_note") or "",
+            "notes": row.get("notes") or row.get("findings") or "",
+        })
+
     return {
         "new_work_requests": new_work_requests,
         "under_study": under_study,
@@ -197,6 +241,32 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         "long_suspended": long_suspended,
         "queue": queue,
         "open_work_orders": open_work_orders,
+        "open_service_requests": open_service_requests,
+        "open_inspections": open_inspections,
+        "work_request_counts": {
+            "new": new_work_requests,
+            "under_review": under_study,
+            "open_total": len(overview.get("new_wr", [])),
+        },
+        "work_order_counts": {
+            "awaiting_stock_check": sum(x["awaiting_stock_check"] for x in department_work_orders.values()),
+            "in_progress": sum(x["in_progress"] for x in department_work_orders.values()),
+            "suspended": sum(x["suspended"] for x in department_work_orders.values()),
+            "open_total": len(open_work_orders),
+        },
+        "service_request_counts": {
+            "pending": sum(1 for x in open_service_requests if x["status"] == "Pending"),
+            "in_progress": sum(1 for x in open_service_requests if x["status"] == "In Progress"),
+            "awaiting_acceptance": sum(1 for x in open_service_requests if x["status"] == "Awaiting Requester Acceptance"),
+            "open_total": len(open_service_requests),
+        },
+        "inspection_counts": {
+            "awaiting_study": sum(1 for x in open_inspections if x["stage"] == "STUDY"),
+            "planning_preparation": sum(1 for x in open_inspections if x["stage"] in ("ISSUE", "PREP")),
+            "ready_in_progress": sum(1 for x in open_inspections if x["stage"] in ("READY", "INSP")),
+            "awaiting_dispatch": sum(1 for x in open_inspections if x["stage"] == "SEND"),
+            "open_total": len(open_inspections),
+        },
         "maintenance_departments": maintenance_departments,
         "department_labels": {dept: db.dept_en(dept) for dept in maintenance_departments},
         "department_work_orders": department_work_orders,
