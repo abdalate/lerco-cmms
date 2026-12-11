@@ -1,5 +1,5 @@
-"""Planning home: four transaction tabs with compact type-specific indicators."""
-import hashlib
+"""Planning home: four transaction tabs with clickable status indicators."""
+import pandas as pd
 
 from ui.filters import apply_table_controls
 from ui.kpi import render_kpi_cards
@@ -13,20 +13,51 @@ _PRIORITY_CELL = {
 }
 
 
-def _render_records_table(st, pd, rows, columns, labels, key, search, details=None):
+def _mini_filter_metrics(st, items, key):
+    """Render compact clickable indicators and return the selected filter key."""
+    state_key = f"{key}_active_filter"
+    active = st.session_state.get(state_key, "all")
+    cols = st.columns(len(items), gap="small")
+    for col, (filter_key, label, value) in zip(cols, items):
+        with col:
+            selected = active == filter_key
+            if st.button(
+                f"{label}\n{value}",
+                key=f"{key}_metric_{filter_key}",
+                type="primary" if selected else "secondary",
+                use_container_width=True,
+            ):
+                st.session_state[state_key] = "all" if selected else filter_key
+                st.rerun()
+    return st.session_state.get(state_key, "all")
+
+
+def _filter_status_rows(rows, active_filter, predicates):
+    if active_filter == "all":
+        return rows
+    predicate = predicates.get(active_filter)
+    return [row for row in rows if predicate and predicate(row)]
+
+
+def _render_records_table(st, pd, rows, labels, key, search, active_filter="all",
+                          predicates=None):
+    rows = _filter_status_rows(rows, active_filter, predicates or {})
     if not rows:
-        st.info("No open records in this category.")
+        st.info("No open records match this status.")
         return
     filtered = apply_table_controls(
-        st, rows, columns, key=key, filters=[],
+        st, rows, labels, key=key, filters=[],
         sort_options=["date_desc", "date_asc", "priority", "doc_asc"],
         default_sort="date_desc", date_key="", search_placeholder=search,
     )
     if not filtered:
         st.info("No records match the current search.")
         return
-    display_rows = [{label: row.get(field) or "—" for field, label in labels.items()}
-                    for row in filtered]
+    display_rows = [
+        {label: (row.get(field) if row.get(field) not in (None, "") else "—")
+         for field, label in labels.items()}
+        for row in filtered
+    ]
     frame = pd.DataFrame(display_rows)
 
     def priority_style(row):
@@ -41,64 +72,27 @@ def _render_records_table(st, pd, rows, columns, labels, key, search, details=No
         return styles
 
     styled = frame.style.apply(priority_style, axis=1)
-    widths = {column: 130 for column in frame.columns}
-    identity = [str(row.get("reference", "")) for row in filtered]
-    signature = hashlib.md5("|".join(identity).encode("utf-8")).hexdigest()[:10]
-    table_key = f"{key}_{signature}"
-    state = st.session_state.get(table_key, {})
-    selected_rows = []
-    try:
-        selected_rows = list(state["selection"]["rows"])
-    except (KeyError, TypeError, AttributeError):
-        try:
-            selected_rows = list(state.selection.rows)
-        except (AttributeError, TypeError):
-            pass
-    selected = filtered[selected_rows[0]] if selected_rows and 0 <= selected_rows[0] < len(filtered) else None
-
-    if selected is not None and st.button("Clear selection", key=f"{key}_clear"):
-        st.session_state[table_key] = {"selection": {"rows": []}}
-        st.rerun()
-
-    if selected is None:
-        st.caption(f"{len(filtered)} open records. Select a row for additional details.")
-        st.dataframe(
-            styled, hide_index=True, width="stretch", height=390,
-            column_config={c: st.column_config.TextColumn(width=widths[c]) for c in frame.columns},
-            on_select="rerun", selection_mode="single-row", key=table_key,
+    width_map = {
+        "Description": 300, "Work Description": 300, "Notes": 220,
+        "Blocker / Notes": 220, "Equipment / Location": 180,
+        "Requesting Department / Entity": 170,
+        "Executing Department / Company": 170,
+    }
+    config = {
+        column: st.column_config.TextColumn(
+            width=width_map.get(column, 115)
         )
-    else:
-        left, right = st.columns([1, 1], gap="medium")
-        with left:
-            st.dataframe(
-                styled, hide_index=True, width="stretch", height=430,
-                column_config={c: st.column_config.TextColumn(width=widths[c]) for c in frame.columns},
-                on_select="rerun", selection_mode="single-row", key=table_key,
-            )
-        with right:
-            with st.container(border=True, height=430):
-                st.markdown("### Additional Details")
-                if details:
-                    details(selected)
-                else:
-                    for label, value in (
-                        ("Description", selected.get("description")),
-                        ("Equipment / Location", selected.get("equipment")),
-                        ("Notes", selected.get("notes")),
-                    ):
-                        st.caption(label)
-                        st.write(value or "—")
-
-
-def _mini_metrics(st, items):
-    cols = st.columns(len(items), gap="small")
-    for col, label, value in zip(cols, [x[0] for x in items], [x[1] for x in items]):
-        with col:
-            st.metric(label, value)
+        for column in frame.columns
+    }
+    st.caption(f"{len(filtered)} records shown.")
+    st.dataframe(
+        styled, hide_index=True, width="stretch", height=470,
+        column_config=config,
+    )
 
 
 def render_planning_home(*, st, pd, view_model, render_details=None):
-    """Render Planning's daily indicators and four open-transaction work tabs."""
+    """Render daily Planning indicators and four full-width filtered tables."""
     apply_planning_theme(st)
     st.markdown(
         '<style>'
@@ -126,23 +120,37 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
 
     with tabs[0]:
         counts = view_model["work_request_counts"]
-        _mini_metrics(st, [("New", counts["new"]), ("Under Review", counts["under_review"]), ("Open Total", counts["open_total"])])
+        active = _mini_filter_metrics(st, [
+            ("new", "New", counts["new"]),
+            ("under_review", "Under Review", counts["under_review"]),
+            ("all", "Open Total", counts["open_total"]),
+        ], "planning_wr")
         rows = view_model.get("work_requests") or []
+        predicates = {
+            "new": lambda row: row.get("doc_status") == "NEW",
+            "under_review": lambda row: row.get("doc_status") == "STUDY",
+        }
         _render_records_table(
             st, pd, rows,
-            {"reference":"Work Request", "date":"Date", "requester":"Requesting Department / Entity",
-             "executing_department":"Executing Department", "priority":"Priority", "status":"Status"},
-            {"reference":"Work Request", "date":"Date", "requester":"Requesting Department / Entity",
-             "executing_department":"Executing Department", "priority":"Priority", "status":"Status"},
-            "planning_tab_wr", "Search request number, department, status...",
-            details=render_details,
+            {"reference":"Work Request", "date":"Date",
+             "requester":"Requesting Department / Entity",
+             "executing_department":"Executing Department",
+             "equipment":"Equipment / Location", "description":"Work Description",
+             "priority":"Priority", "status":"Status", "notes":"Notes"},
+            "planning_tab_wr", "Search request number, department, description or status...",
+            active, predicates,
         )
 
     with tabs[1]:
         counts = view_model["work_order_counts"]
-        _mini_metrics(st, [("Awaiting Stock Check", counts["awaiting_stock_check"]),
-                           ("In Progress", counts["in_progress"]), ("Suspended", counts["suspended"]),
-                           ("Open Total", counts["open_total"])])
+        active = _mini_filter_metrics(st, [
+            ("awaiting_stock_check", "Awaiting Stock Check", counts["awaiting_stock_check"]),
+            ("in_progress", "In Progress", counts["in_progress"]),
+            ("suspended", "Suspended", counts["suspended"]),
+            ("needs_status_review", "Needs Status Review", counts["needs_status_review"]),
+            ("suspended_14_days", "Suspended ≥ 14 Days", counts["suspended_14_days"]),
+            ("all", "Open Total", counts["open_total"]),
+        ], "planning_wo")
         departments = view_model.get("maintenance_departments") or []
         if departments:
             dept = st.segmented_control(
@@ -151,51 +159,80 @@ def render_planning_home(*, st, pd, view_model, render_details=None):
                 key="planning_home_wo_department", label_visibility="collapsed",
             ) or departments[0]
             st.caption(f"Selected department: {view_model.get('department_labels', {}).get(dept, dept)}")
-            dept_rows = [r for r in (view_model.get("open_work_orders") or [])
-                         if r.get("executing_dept") == dept]
+            dept_rows = [
+                row for row in (view_model.get("open_work_orders") or [])
+                if row.get("exec_dept") == dept
+            ]
         else:
             dept_rows = view_model.get("open_work_orders") or []
+        predicates = {
+            "awaiting_stock_check": lambda row: row.get("status_key") == "awaiting_stock_check",
+            "in_progress": lambda row: row.get("status_key") == "in_progress",
+            "suspended": lambda row: row.get("status_key") == "suspended",
+            "needs_status_review": lambda row: row.get("status_key") == "needs_status_review",
+            "suspended_14_days": lambda row: (
+                row.get("status_key") == "suspended"
+                and isinstance(row.get("pending_days"), int)
+                and row.get("pending_days") >= view_model.get("suspension_threshold_days", 14)
+            ),
+        }
         _render_records_table(
             st, pd, dept_rows,
-            {"reference":"Work Order", "date":"Issue Date", "requester":"Requesting Department / Entity",
-             "priority":"Priority", "status":"Current Status", "pending_days_label":"Suspended Days",
-             "pending_reason":"Blocker / Notes"},
-            {"reference":"Work Order", "date":"Issue Date", "requester":"Requesting Department / Entity",
-             "priority":"Priority", "status":"Current Status", "pending_days_label":"Suspended Days",
-             "pending_reason":"Blocker / Notes"},
-            "planning_tab_wo", "Search work order, department, status or blocker...",
-            details=render_details,
+            {"reference":"Work Order", "date":"Issue Date",
+             "requester":"Requesting Department / Entity",
+             "equipment":"Equipment / Location", "description":"Work Description",
+             "priority":"Priority", "status":"Current Status",
+             "pending_days_label":"Suspended Days", "pending_reason":"Blocker / Notes"},
+            "planning_tab_wo", "Search work order, requester, equipment, description or blocker...",
+            active, predicates,
         )
 
     with tabs[2]:
         counts = view_model["service_request_counts"]
-        _mini_metrics(st, [("Pending", counts["pending"]), ("In Progress", counts["in_progress"]),
-                           ("Awaiting Acceptance", counts["awaiting_acceptance"]), ("Open Total", counts["open_total"])])
+        active = _mini_filter_metrics(st, [
+            ("pending", "Pending", counts["pending"]),
+            ("in_progress", "In Progress", counts["in_progress"]),
+            ("awaiting_acceptance", "Awaiting Acceptance", counts["awaiting_acceptance"]),
+            ("all", "Open Total", counts["open_total"]),
+        ], "planning_sr")
+        predicates = {
+            "pending": lambda row: row.get("status_key") == "pending",
+            "in_progress": lambda row: row.get("status_key") == "in_progress",
+            "awaiting_acceptance": lambda row: row.get("status_key") == "awaiting_acceptance",
+        }
         _render_records_table(
             st, pd, view_model.get("open_service_requests") or [],
-            {"reference":"Service Request", "date":"Date", "requester":"Requesting Department",
-             "executor":"Executing Company / Contractor", "service_type":"Service Type",
-             "priority":"Priority", "status":"Status"},
-            {"reference":"Service Request", "date":"Date", "requester":"Requesting Department",
-             "executor":"Executing Company / Contractor", "service_type":"Service Type",
-             "priority":"Priority", "status":"Status"},
-            "planning_tab_sr", "Search service request, company, type or status...",
+            {"reference":"Service Request", "date":"Date",
+             "requester":"Requesting Department", "executor":"Executing Company / Contractor",
+             "service_type":"Service Type", "equipment":"Equipment / Location",
+             "description":"Work Description", "priority":"Priority", "status":"Status",
+             "notes":"Notes"},
+            "planning_tab_sr", "Search service request, company, type, equipment or status...",
+            active, predicates,
         )
 
     with tabs[3]:
         counts = view_model["inspection_counts"]
-        _mini_metrics(st, [("Awaiting Study", counts["awaiting_study"]),
-                           ("Planning / Preparation", counts["planning_preparation"]),
-                           ("Ready / In Progress", counts["ready_in_progress"]),
-                           ("Awaiting Dispatch", counts["awaiting_dispatch"]),
-                           ("Open Total", counts["open_total"])])
+        active = _mini_filter_metrics(st, [
+            ("awaiting_study", "Awaiting Study", counts["awaiting_study"]),
+            ("planning_preparation", "Planning / Preparation", counts["planning_preparation"]),
+            ("ready_in_progress", "Ready / In Progress", counts["ready_in_progress"]),
+            ("awaiting_dispatch", "Awaiting Dispatch", counts["awaiting_dispatch"]),
+            ("all", "Open Total", counts["open_total"]),
+        ], "planning_inspection")
+        predicates = {
+            "awaiting_study": lambda row: row.get("stage") == "STUDY",
+            "planning_preparation": lambda row: row.get("stage") in ("ISSUE", "PREP"),
+            "ready_in_progress": lambda row: row.get("stage") in ("READY", "INSP"),
+            "awaiting_dispatch": lambda row: row.get("stage") == "SEND",
+        }
         _render_records_table(
             st, pd, view_model.get("open_inspections") or [],
             {"reference":"Inspection", "date":"Date", "work_request":"Work Request",
              "work_order":"Work Order", "equipment":"Equipment / Location",
-             "inspection_type":"Inspection Type", "priority":"Priority", "status":"Current Stage"},
-            {"reference":"Inspection", "date":"Date", "work_request":"Work Request",
-             "work_order":"Work Order", "equipment":"Equipment / Location",
-             "inspection_type":"Inspection Type", "priority":"Priority", "status":"Current Stage"},
-            "planning_tab_inspection", "Search inspection, equipment, document or stage...",
+             "inspection_type":"Inspection Type", "description":"Description",
+             "priority":"Priority", "status":"Current Stage", "notes":"Notes"},
+            "planning_tab_inspection",
+            "Search inspection, equipment, document, description or stage...",
+            active, predicates,
         )
