@@ -125,7 +125,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
 
     long_suspended = 0
     for row in all_jobs:
-        if row.get("status") != "P" or not row.get("stock_checked"):
+        if row.get("status") != "P":
             continue
         pending_since = pending_starts.get(row["doc_no"])
         pending_dt = _parse_event_time(pending_since)
