@@ -132,8 +132,8 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
         text_start_col = logo_col + 1
         text_end_col = min(last_col, text_start_col + 3)
         logo_image = ExcelImage(logo_path)
-        logo_image.width = 42
-        logo_image.height = 42
+        logo_image.width = 50
+        logo_image.height = 50
         ws.add_image(logo_image, f"{get_column_letter(logo_col)}2")
 
         metadata = [
