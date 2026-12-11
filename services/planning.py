@@ -146,12 +146,6 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         if row.get("status") == "REJECTED":
             state_key, state_label = "rejected", "Rejected"
             action = "Closed — rejected"
-        elif row.get("status") == "NEW":
-            state_key, state_label = "new", "New"
-            action = "Review request"
-        elif row.get("status") == "STUDY":
-            state_key, state_label = "under_review", "Under Review"
-            action = "Complete planning assessment"
         else:
             returned_documents = []
             for document in [j for j in jobs if j.get("doc_type") == "WO"] + srs:
@@ -197,8 +191,16 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
                     state_key, state_label = "accepted", "Accepted"
                     action = "Closed"
             elif jobs or srs or tirs:
+                # Issuing an inspection report is an execution action too.
+                # Keep the WR in progress until Planning dispatches the report.
                 state_key, state_label = "in_progress", "In Progress"
                 action = "Follow up execution"
+            elif row.get("status") == "NEW":
+                state_key, state_label = "new", "New"
+                action = "Review request"
+            elif row.get("status") == "STUDY":
+                state_key, state_label = "under_review", "Under Review"
+                action = "Complete planning assessment"
             else:
                 # Converted requests without a linked execution document remain
                 # visible as an open planning follow-up instead of disappearing.
