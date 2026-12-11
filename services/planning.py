@@ -100,29 +100,34 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
     all_work_requests = db.query(
         "SELECT * FROM work_requests ORDER BY doc_date DESC, doc_no DESC"
     )
-    linked_jobs = []
+    linked_documents = []
     children_by_wr = {}
-    inspections_by_wr = {}
     for wr in all_work_requests:
         jobs, srs = db.wr_children(wr["doc_no"])
         tirs = db.query(
-            "SELECT doc_no, status FROM inspection_reports WHERE wr_no=?",
+            "SELECT doc_no, status, sent_at FROM inspection_reports WHERE wr_no=?",
             (wr["doc_no"],),
         )
         children_by_wr[wr["doc_no"]] = (jobs, srs, tirs)
-        linked_jobs.extend(j for j in jobs if j.get("doc_type") == "WO")
+        linked_documents.extend(
+            j for j in jobs if j.get("doc_type") == "WO"
+        )
+        linked_documents.extend(srs)
 
-    job_numbers = list(dict.fromkeys(j["doc_no"] for j in linked_jobs))
-    job_events = {}
-    if job_numbers:
-        marks = ",".join("?" for _ in job_numbers)
+    child_numbers = list(dict.fromkeys(
+        doc["doc_no"] for doc in linked_documents
+    ))
+    document_events = {}
+    if child_numbers:
+        marks = ",".join("?" for _ in child_numbers)
         for event in db.query(
             f"SELECT doc_no, event, ts, id, note FROM events "
             f"WHERE doc_no IN ({marks}) "
-            "AND event IN ('JOB_RETURNED','JOB_COMPLETED') ORDER BY ts, id",
-            tuple(job_numbers),
+            "AND event IN ('JOB_RETURNED','JOB_COMPLETED','SR_RETURNED','SR_COMPLETED') "
+            "ORDER BY ts, id",
+            tuple(child_numbers),
         ):
-            job_events.setdefault(event["doc_no"], []).append(event)
+            document_events.setdefault(event["doc_no"], []).append(event)
 
     queue = []
     wr_counts = {
@@ -148,16 +153,18 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             state_key, state_label = "under_review", "Under Review"
             action = "Complete planning assessment"
         else:
-            returned_jobs = []
-            for job in jobs:
-                events = job_events.get(job["doc_no"], [])
+            returned_documents = []
+            for document in [j for j in jobs if j.get("doc_type") == "WO"] + srs:
+                events = document_events.get(document["doc_no"], [])
+                return_event = "JOB_RETURNED" if document in jobs else "SR_RETURNED"
+                completion_event = "JOB_COMPLETED" if document in jobs else "SR_COMPLETED"
                 last_return = max(
-                    (e for e in events if e["event"] == "JOB_RETURNED"),
+                    (e for e in events if e["event"] == return_event),
                     key=lambda e: (e.get("ts") or "", e.get("id") or 0),
                     default=None,
                 )
                 last_completion = max(
-                    (e for e in events if e["event"] == "JOB_COMPLETED"),
+                    (e for e in events if e["event"] == completion_event),
                     key=lambda e: (e.get("ts") or "", e.get("id") or 0),
                     default=None,
                 )
@@ -166,13 +173,13 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
                     or (last_return.get("ts") or "", last_return.get("id") or 0)
                     > (last_completion.get("ts") or "", last_completion.get("id") or 0)
                 ):
-                    returned_jobs.append((job, last_return))
-            if returned_jobs:
-                state_key, state_label = "returned", "Returned by requester"
+                    returned_documents.append((document, last_return))
+            if returned_documents:
+                state_key, state_label = "returned", "Returned"
                 action = "Address requester comments"
                 return_note = " | ".join(
-                    f"{job['doc_no']}: {event.get('note') or 'No return reason recorded'}"
-                    for job, event in returned_jobs
+                    f"{document['doc_no']}: {event.get('note') or 'No return reason recorded'}"
+                    for document, event in returned_documents
                 )
             elif any(
                 j.get("status") == "C" and not j.get("accepted_date")
