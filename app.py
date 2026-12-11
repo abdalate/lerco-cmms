@@ -305,6 +305,17 @@ def fmt_cat(c): return db.CATEGORY.get(c, c) if c else "Unclassified"
 def fmt_prio(c): return db.PRIORITY.get(c, c)
 
 
+@st.cache_data(show_spinner=False, max_entries=8)
+def _cached_planning_home_view_model(data_version, day):
+    """Cache the expensive Planning home data until the database or day changes."""
+    return build_planning_view_model(
+        cdb=cdb, db=db, job_rows=job_rows,
+        fmt_prio=fmt_prio, fmt_status=fmt_status
+    )
+
+
+
+
 def style_priority_df(df):
     """Apply the approved priority row tint and strong Priority-cell palette."""
     if "Priority" not in df.columns:
@@ -3273,10 +3284,9 @@ def _render_planning_queue_details(item):
     st.info("Select a Work Request, Work Order, or Service Request to view its details.")
 
 def page_planning_home():
-    """Prepare live Planning data, then delegate presentation to the UI package."""
-    view_model = build_planning_view_model(
-        cdb=cdb, db=db, job_rows=job_rows,
-        fmt_prio=fmt_prio, fmt_status=fmt_status
+    """Render cached Planning data; refresh only when source data changes."""
+    view_model = _cached_planning_home_view_model(
+        _APP_DATA_VERSION, _APP_DAY
     )
     render_planning_home(
         st=st, pd=pd, view_model=view_model,
@@ -5524,16 +5534,18 @@ def page_monthly():
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
-def _badges():
-    if ROLE in PROD:
-        return {"my": db.awaiting_count(ROLE)}
-    if ROLE == "PLN":
+@st.cache_data(show_spinner=False, max_entries=32)
+def _badges(role, data_version, day):
+    """Cache navigation counts until a database change or a new day."""
+    if role in PROD:
+        return {"my": db.awaiting_count(role)}
+    if role == "PLN":
         return {"review": db.query("SELECT COUNT(*) n FROM work_requests WHERE status='NEW'")[0]["n"],
                 "sr": db.query("SELECT COUNT(*) n FROM service_requests WHERE status!='C'")[0]["n"],
                 "tir": db.tir_badge("PLN")}
-    if ROLE == "INSP":
+    if role == "INSP":
         return {"tir": db.tir_badge("INSP")}
-    return {"home": db.new_wo_count(ROLE), "my": db.awaiting_count(ROLE)}
+    return {"home": db.new_wo_count(role), "my": db.awaiting_count(role)}
 
 
 if ROLE in PROD:
@@ -5573,7 +5585,12 @@ else:
 # Administrator functions are available only from the dedicated administrator sign-in screen.
 # Never expose the administrator page in a department user's navigation menu.
 
-_badge = _badges()
+_badge_version = db.data_version()
+_APP_DAY = date.today().isoformat()
+_badge = _badges(ROLE, _badge_version, _APP_DAY)
+# Deadline-based badge helpers may write to the database; read the final version
+# after calculating them so page caches use the latest committed state.
+_APP_DATA_VERSION = db.data_version()
 _choice = render_navigation(st, ROLE, MENU, _badge)
 
 _msg = st.session_state.pop("_flash", None)
