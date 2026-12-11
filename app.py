@@ -23,6 +23,7 @@ from ui.filters import apply_table_controls
 from services.planning import build_planning_view_model
 from ui.pages.production_dashboard import render_production_dashboard
 from ui.pages.inspection_home import render_inspection_home
+from ui.pages.inspection_dashboard import render_inspection_dashboard
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -2278,60 +2279,12 @@ def page_inspection_home():
 
 def page_inspection_dashboard():
     """Read-only overview of Inspection requests, stages, and preparation requirements."""
-    rows = db.list_tirs()
-    today = date.today().isoformat()
-    open_rows = [r for r in rows if r["status"] != "C"]
-    overdue = [r for r in open_rows if r.get("due_date") and r["due_date"] < today]
-    stages = {}
-    types = {}
-    req_total = req_waiting = req_done = 0
-    for r in rows:
-        stages[r["stage_ar"]] = stages.get(r["stage_ar"], 0) + 1
-        for typ in r.get("types", []):
-            label = db.INSP_TYPES.get(typ, typ)
-            types[label] = types.get(label, 0) + 1
-        for req in r.get("reqs", []):
-            req_total += 1
-            if not req.get("doc_no"):
-                req_waiting += 1
-            elif req.get("done"):
-                req_done += 1
-
-    st.header("Technical Inspection — Dashboard")
-    st.caption("Read-only overview of inspection workload, request stages and preparation requirements.")
-    render_kpi_cards(st, [
-        ("Total Requests", len(rows), "All inspection requests recorded", "", "request"),
-        ("Open Requests", len(open_rows), "Requests not yet closed", "", "clock"),
-        ("Overdue Requests", len(overdue), "Open requests past their required date", "", "alert"),
-        ("Requirements", req_total, "Preparation requirements recorded in requests", "", "equipment"),
-        ("Requirements Awaiting Planning Document", req_waiting, "Requirements without a linked planning document", "", "clock"),
-    ])
-
-    left, right = st.columns(2)
-    with left:
-        st.subheader("Requests by Stage")
-        if stages:
-            render_bar_chart(st, pd, [{"Stage": x, "Requests": n} for x, n in stages.items()], "Stage", "Requests", height=210)
-        else:
-            st.info("No inspection requests available.")
-    with right:
-        st.subheader("Requested Inspection Types")
-        if types:
-            render_bar_chart(st, pd, [{"Inspection Type": x, "Requests": n} for x, n in types.items()], "Inspection Type", "Requests", height=210)
-        else:
-            st.info("No inspection types recorded.")
-
-    st.subheader("Preparation Requirements")
-    st.dataframe(pd.DataFrame([
-        {"Metric": "Total requirements", "Count": req_total},
-        {"Metric": "Awaiting Planning document", "Count": req_waiting},
-        {"Metric": "Completed linked documents", "Count": req_done},
-        {"Metric": "Linked but not completed", "Count": req_total - req_waiting - req_done},
-    ]), hide_index=True, width="stretch")
-    if overdue:
-        st.subheader("Overdue Inspection Requests")
-        show_df(overdue, {"doc_no": "No.", "doc_date": "Issue Date", "due_date": "Required By",
-                          "equip": "Equipment", "types_ar": "Inspection Types", "priority": "Priority", "stage_ar": "Stage"})
+    render_inspection_dashboard(
+        st=st, pd=pd, db=db,
+        render_kpi_cards=render_kpi_cards,
+        render_bar_chart=render_bar_chart,
+        show_df=show_df,
+    )
 
 
 def page_inspection_daily():
