@@ -73,13 +73,19 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             1 for row in dept_jobs
             if row.get("status") == "P" and row.get("doc_no") in suspended_now
         )
+        needs_status_review = sum(
+            1 for row in dept_jobs
+            if row.get("status") == "P" and row.get("stock_checked")
+            and row.get("doc_no") not in suspended_now
+        )
         completed = sum(1 for row in dept_jobs if row.get("status") == "C")
         department_work_orders[dept] = {
             "awaiting_stock_check": awaiting_stock,
             "in_progress": in_progress,
             "suspended": suspended,
+            "needs_status_review": needs_status_review,
             "completed": completed,
-            "open_total": awaiting_stock + in_progress + suspended,
+            "open_total": awaiting_stock + in_progress + suspended + needs_status_review,
         }
 
     threshold = db.get_setting("suspension_alert_days")
@@ -166,23 +172,36 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         )
         if row.get("status") == "O":
             current_status = "In Progress"
+            status_key = "in_progress"
         elif pending_since:
             current_status = "Suspended"
+            status_key = "suspended"
         elif not row.get("stock_checked"):
             current_status = "Awaiting Initial Stock Check"
+            status_key = "awaiting_stock_check"
         else:
-            current_status = "Pending — Reason to Verify"
+            current_status = "Needs Status Review"
+            status_key = "needs_status_review"
 
+        equipment = db.equipment_label(
+            row.get("tag_no"), row.get("equipment_name"), row.get("location")
+        ) or "—"
         open_work_orders.append({
+            "type": "Work Order",
             "reference": row.get("doc_no", ""),
             "date": row.get("doc_date", ""),
             "exec_dept": row.get("exec_dept"),
             "executing_department": db.dept_en(row.get("exec_dept")) or "—",
             "requester": row.get("requesting_entity")
                 or db.dept_en(row.get("requesting_dept")) or "—",
+            "equipment": equipment,
+            "description": row.get("description") or "",
             "priority": fmt_prio(row.get("priority")) or "—",
             "status": current_status,
+            "status_key": status_key,
+            "pending_days": pending_days,
             "pending_days_label": pending_days if pending_days is not None else "—",
+            "pending_since": pending_since,
             "pending_reason": row.get("remarks") or row.get("notes") or "—",
         })
 
@@ -204,6 +223,11 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "service_type": row.get("service_type") or "—",
             "priority": fmt_prio(row.get("priority")) or "—",
             "status": stage,
+            "status_key": (
+                "awaiting_acceptance" if stage == "Awaiting Requester Acceptance"
+                else "in_progress" if stage == "In Progress" else "pending"
+            ),
+            "status_code": status,
             "description": row.get("description") or "",
             "equipment": db.equipment_label(row.get("tag_no"), row.get("equipment_name"), row.get("location")) or "—",
             "notes": row.get("remarks") or row.get("notes") or "",
@@ -254,6 +278,8 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "awaiting_stock_check": sum(x["awaiting_stock_check"] for x in department_work_orders.values()),
             "in_progress": sum(x["in_progress"] for x in department_work_orders.values()),
             "suspended": sum(x["suspended"] for x in department_work_orders.values()),
+            "needs_status_review": sum(x["needs_status_review"] for x in department_work_orders.values()),
+            "suspended_14_days": long_suspended,
             "open_total": len(open_work_orders),
         },
         "service_request_counts": {
