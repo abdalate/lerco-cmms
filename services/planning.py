@@ -176,6 +176,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         open_work_orders.append({
             "reference": row.get("doc_no", ""),
             "date": row.get("doc_date", ""),
+            "exec_dept": row.get("exec_dept"),
             "executing_department": db.dept_en(row.get("exec_dept")) or "—",
             "requester": row.get("requesting_entity")
                 or db.dept_en(row.get("requesting_dept")) or "—",
@@ -240,6 +241,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         ),
         "long_suspended": long_suspended,
         "queue": queue,
+        "work_requests": [row for row in queue if row.get("type") == "Work Request"],
         "open_work_orders": open_work_orders,
         "open_service_requests": open_service_requests,
         "open_inspections": open_inspections,
