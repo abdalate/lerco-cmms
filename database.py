@@ -872,21 +872,21 @@ def is_wr_closed(wr_no):
     st = w[0]["status"]
     if st == "REJECTED":
         return True
-    if st in ("CONVERTED", "SERVICE"):
-        jobs, srs = wr_children(wr_no)
-        tirs = query("SELECT status, sent_at FROM inspection_reports WHERE wr_no=?", (wr_no,))
-        if not (jobs or srs or tirs):
-            return False
-        all_jobs_done = all(j["status"] == "C" and
-                            (j.get("accepted_date") or j.get("auto_closed_at")) for j in jobs)
-        all_srs_done = all(s["status"] == "C" and bool(s.get("accepted_date")) for s in srs)
-        # An inspection report is not complete for the Work Request until
-        # Planning has sent it to the requesting department.
-        all_tirs_done = all(
-            t["status"] == "C" and bool(t.get("sent_at")) for t in tirs
-        )
-        return all_jobs_done and all_srs_done and all_tirs_done
-    return False
+    # Any issued child document can complete a Work Request, including an
+    # inspection-only request that remains NEW/STUDY in the parent table.
+    jobs, srs = wr_children(wr_no)
+    tirs = query("SELECT status, sent_at FROM inspection_reports WHERE wr_no=?", (wr_no,))
+    if not (jobs or srs or tirs):
+        return False
+    all_jobs_done = all(j["status"] == "C" and
+                        (j.get("accepted_date") or j.get("auto_closed_at")) for j in jobs)
+    all_srs_done = all(s["status"] == "C" and bool(s.get("accepted_date")) for s in srs)
+    # An inspection report is not complete for the Work Request until
+    # Planning has sent it to the requesting department.
+    all_tirs_done = all(
+        t["status"] == "C" and bool(t.get("sent_at")) for t in tirs
+    )
+    return all_jobs_done and all_srs_done and all_tirs_done
 
 
 def set_wr_status(doc_no, status, actor=None, note=None):
