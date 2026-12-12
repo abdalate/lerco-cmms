@@ -8,7 +8,7 @@ explicitly by the app wrapper.
 def render_service_requests(
     *,
     st, db, ROLE, date, with_equip, fmt_prio, fmt_status, record_browser,
-    _h, priority_badge, ltr, seg, show_df, rerun_current_page, _dept_user,
+    _h, priority_badge, ltr, seg, show_df, show_timeline, rerun_current_page, _dept_user,
 ):
     st.subheader("Service Requests (SR)")
     st.caption("Service Requests are issued from Work Request Review after the Work Request has been reviewed. "
