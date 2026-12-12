@@ -3,10 +3,10 @@
 
 def render_my_requests(
     *,
-    st, db, role, maintenance_departments, dlg_wr, dlg_jc,
-    executor_label, apply_table_controls, table_height, record_browser,
-    render_record_details, stepper, rerun_current_page, show_timeline,
-    sent_reports, read_only=False,
+    st, db, ROLE, MAINT, dlg_wr, dlg_jc, ex_label,
+    apply_table_controls, _h, record_browser,
+    _render_my_request_record, stepper, rerun_current_page,
+    show_timeline, _sent_reports, read_only=False,
 ):
     items = db.my_items(ROLE)
     is_maint = ROLE in MAINT
