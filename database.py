@@ -2846,11 +2846,67 @@ def list_groups(include_closed=False):
 # وطلبات الخدمة وطلبات التفتيش. حالة العمل الرئيسي ونسبته له وحده: اكتمال أمر
 # لا يعني اكتمال العمل ما دامت فيه مستندات أخرى لم تكتمل.
 # ----------------------------------------------------------------------------
+def _apply_daily_historical_state(docs, report_day, events):
+    """Project current WO/SR/TIR rows to their last known state at the end of report_day."""
+    by_doc = {}
+    for event in events:
+        by_doc.setdefault(event["doc_no"], []).append(event)
+    for rows in docs.values():
+        for row in rows:
+            history = by_doc.get(row["doc_no"], [])
+            status_events = [e for e in history if e["event"] in
+                             ("JOB_STATUS", "SR_STATUS", "TIR_STATUS", "TIR_SUBMITTED")]
+            progress_events = [e for e in history if e["event"] == "JOB_PROGRESS"]
+            status = status_events[-1]["new_value"] if status_events else "P"
+            if row["kind"] == "TIR" and any(e["event"] == "TIR_SUBMITTED" for e in status_events):
+                status = "C"
+            row["status"] = status or "P"
+            if progress_events:
+                try:
+                    row["progress"] = int(str(progress_events[-1]["new_value"]).rstrip("%"))
+                except (TypeError, ValueError):
+                    pass
+            if row["status"] == "C":
+                completion = next((e["ts"][:10] for e in reversed(status_events)
+                                   if e["event"] in ("JOB_STATUS", "SR_STATUS", "TIR_SUBMITTED")
+                                   and e.get("new_value") == "C"), None)
+                row["done_date"] = completion
+                row["end_date"] = completion
+                if row["kind"] != "TIR":
+                    row["progress"] = 100
+            else:
+                row["done_date"] = None
+                row["end_date"] = None
+                row["closed"] = False
+            if row.get("start_date") and row["start_date"] > report_day:
+                row["start_date"] = None
+            if row.get("end_date") and row["end_date"] > report_day:
+                row["end_date"] = None
+            if row["kind"] == "WO":
+                row["closed"] = row["status"] == "C"
+            elif row["kind"] == "SR":
+                row["closed"] = row["status"] == "C" and bool(row.get("accepted"))
+            elif row["kind"] == "TIR":
+                row["closed"] = row["status"] == "C"
+    return docs
+
+
 def planning_daily_report(report_date):
     """الصف الرئيسي: عمل رئيسي (إن وُجد) ← طلب العمل ← أوامر العمل وطلبات الخدمة والتفتيش.
     المستندات التي اكتملت قبل تاريخ التقرير لا تظهر (وتُحتسب في النسب والحالة)."""
     d = _iso(report_date)
     docs = _wr_docs(upto=d, today=d)
+    doc_nos = [row["doc_no"] for rows in docs.values() for row in rows]
+    if doc_nos:
+        marks = ",".join("?" for _ in doc_nos)
+        history = query(
+            f"SELECT doc_no, ts, event, old_value, new_value FROM events "
+            f"WHERE doc_no IN ({marks}) AND substr(ts,1,10)<=? "
+            "AND event IN ('JOB_STATUS','SR_STATUS','TIR_STATUS','TIR_SUBMITTED','JOB_PROGRESS') "
+            "ORDER BY ts, id",
+            (*doc_nos, d),
+        )
+        _apply_daily_historical_state(docs, d, history)
     wrs = query("SELECT * FROM work_requests WHERE doc_date<=? ORDER BY doc_date, doc_no", (d,))
     entries = {w["doc_no"]: _wr_entry(w, docs.get(w["doc_no"], [])) for w in wrs}
     gmap = {g["group_no"]: g for g in query("SELECT * FROM work_groups")}
