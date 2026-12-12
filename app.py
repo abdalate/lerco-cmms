@@ -1922,88 +1922,14 @@ def _job_editable(job):
 
 
 def page_tracking():
-    # Primary controls: status, search, and sort. Department, type, and priority
-    # remain available as secondary filters where the user's role permits them.
-    params = []
-    sql = "SELECT * FROM jobs WHERE 1=1"
-    if ROLE in MAINT:
-        sql += " AND exec_dept=?"
-        params.append(ROLE)
-    jobs = db.query(sql + " ORDER BY doc_date DESC, doc_no DESC", params)
-
-    view = [dict(j,
-                 status="" if j["doc_type"] == "JC" else fmt_status(j["status"]),
-                 status_code=j["status"],
-                 doc_type_code=j["doc_type"],
-                 progress=None if j["doc_type"] == "JC" else j["progress"],
-                 category=fmt_cat(j["category"] if j["cat_set"] else None),
-                 exec_dept=db.dept_en(j["exec_dept"])) for j in with_equip(jobs)]
-    # Keep the tracking table focused on the fields needed for daily review.
-    # Department is shown to Planning; maintenance departments already know their own scope.
-    tracking_columns = {
-        "doc_no": "No.",
-        "doc_date": "Issue Date",
-        "equip": "Equipment",
-        "description": "Description",
-        "status": "Status",
-    }
-    if any(j["doc_type"] == "WO" for j in jobs):
-        tracking_columns["progress"] = "Progress %"
-    if ROLE == "PLN":
-        tracking_columns["exec_dept"] = "Department"
-    tracking_columns["notes"] = "Notes"
-    tracking_columns["priority"] = "Priority"
-
-    filters = [
-        {"key": "status", "label": "Status", "field": "status_code", "inline": True,
-         "width": 1.2, "options": ["P", "O", "C"],
-         "format_func": lambda value: fmt_status(value)},
-        {"key": "type", "label": "Document Type", "field": "doc_type_code",
-         "options": ["WO", "JC"],
-         "format_func": lambda value: {"All": "All", "WO": "Work Orders", "JC": "Job Card"}.get(value, str(value)),
-         "default": "All"},
-        {"key": "priority", "label": "Priority", "field": "priority"},
-    ]
-    if ROLE not in MAINT:
-        filters.insert(1, {
-            "key": "department", "label": "Executing Department", "field": "exec_dept",
-        })
-
-    view = apply_table_controls(
-        st, view, tracking_columns, key="work_order_tracking",
-        filters=filters,
-        sort_options=["date_desc", "date_asc", "priority", "progress_asc", "doc_asc"],
-        default_sort="date_desc",
-        date_key="doc_date",
-        search_placeholder="Search number, description, or equipment...",
-        show_sort=True,
+    render_work_order_tracking(
+        st=st, db=db, role=ROLE, maintenance_departments=MAINT,
+        fmt_status=fmt_status, fmt_category=fmt_cat, with_equipment=with_equip,
+        apply_table_controls=apply_table_controls, record_browser=record_browser,
+        table_height=_h, job_readonly=_job_readonly, job_editable=_job_editable,
     )
-    st.caption(f"{len(view)} records")
 
-    sel, detail = record_browser(
-        view, tracking_columns, "work_order_tracking", title="Work Order & Job Card List",
-        height=_h(len(view), 520),
-        progress="Progress %" if "progress" in tracking_columns else None,
-        filter_rows=False,
-        panel_height=900,
-        table_height=800,
-    )
-    if sel:
-        with detail:
-            job = db.get_job(sel["doc_no"])
-            if not job:
-                st.warning("The selected record could not be loaded.")
-            elif job.get("doc_type") == "WO":
-                if ROLE == "PLN":
-                    _job_readonly(job)
-                else:
-                    _job_editable(job)
-            else:
-                if ROLE == "PLN":
-                    _job_readonly(job)
-                else:
-                    _job_editable(job)
-    
+
 def page_production_home():
     render_production_home(
         st=st, db=db, date=date, dept=ROLE,
