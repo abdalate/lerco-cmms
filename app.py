@@ -30,6 +30,7 @@ from ui.pages.inspection_dashboard import render_inspection_dashboard
 from ui.pages.inspection_daily import render_inspection_daily
 from ui.pages.maintenance_home import render_maintenance_home
 from ui.pages.daily_work_hours import render_daily_work_hours
+from ui.pages.maintenance_daily_report import render_maintenance_daily_report
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -3387,57 +3388,12 @@ def page_sr():
 
 
 def page_daily():
-    st.header("Daily Report")
-    c1, c2 = st.columns(2)
-    dept = ROLE if ROLE in MAINT else seg("Department", MAINT, "dly_dept", db.dept_en)
-    d = c2.date_input("Report Date", date.today())
-
-    mp = db.get_manpower(d, dept)
-    st.subheader("Manpower (Headcount)")
-    st.dataframe(pd.DataFrame([{MP_LABELS[k]: mp.get(k, 0) for k in db.MANPOWER_FIELDS}]),
-                 hide_index=True, width="stretch")
-    st.caption("Manpower and work hours are entered on the Daily Work Hours page.")
-
-    capacity = db.get_daily_labor_capacity(d, dept)
-    st.subheader("Available Daily Work Hours")
-    render_kpi_cards(st, [
-        ("Technicians Available", f"{capacity['capacity']:g} h", f"{capacity['technicians']} technicians × {capacity['shift_hours']:g} h", "", "people"),
-        ("Contractors Available", f"{capacity['contractor_capacity']:g} h", f"{capacity['contractors']} contractors × {capacity['shift_hours']:g} h", "", "people"),
-        ("Supervisor Operational Capacity", f"{capacity['supervisor_capacity']:g} h", f"{capacity['supervisors']} supervisors × {capacity['shift_hours']:g} h/shift", "", "people"),
-    ])
-    st.caption("Supervisor hours are administrative capacity and are not included in technician execution capacity.")
-
-    rows = db.daily_report(dept, d)
-    st.subheader(f"Jobs — {db.dept_en(dept)} on {d.isoformat()}")
-    view = [dict(r, cat_pm="*" if r["category"] == "PM" else "",
-                 cat_cm="*" if r["category"] == "CM" else "",
-                 cat_pd="*" if r["category"] == "PD" else "") for r in rows]
-    show_df(view, {"doc_no": "W.O & J.C", "equip": "Equipment / Tag", "description": "Description",
-                   "status": "Status", "start_date": "Started", "end_date": "End Date",
-                   "progress": "Progress %", "spv": "SPV", "tech": "TECH", "ot": "OV.T",
-                   "cont": "CONT", "cat_pm": "PM", "cat_cm": "CM", "cat_pd": "PD",
-                   "remarks": "Notes"})
-    spv_total = sum((r["spv"] or 0) for r in rows)
-    tech_total = sum((r["tech"] or 0) for r in rows)
-    ot_total = sum((r["ot"] or 0) for r in rows)
-    cont_total = sum((r["cont"] or 0) for r in rows)
-    total = spv_total + tech_total + ot_total + cont_total
-    st.subheader("Consumed Man-Hours Breakdown")
-    render_kpi_cards(st, [
-        ("Supervisor Limit", f"{capacity['supervisor_limit']:g} h", f"{capacity['supervisors']} supervisors × {capacity['supervisor_hours_per_day']:g} h/day", "", "people"),
-        ("Supervisor Used", f"{spv_total:g} h", "Supervisor hours in this daily report", "", "hours"),
-        ("Supervisor Remaining", f"{capacity['supervisor_remaining']:g} h", "Supervisor allowance remaining for the selected date", "", "hours"),
-        ("Technician Hours", f"{tech_total:g} h", "Technician execution hours in this daily report", "", "hours"),
-        ("Overtime Hours", f"{ot_total:g} h", "Overtime hours in this daily report", "", "hours"),
-        ("Contractor Hours", f"{cont_total:g} h", "Contractor hours in this daily report", "", "people"),
-        ("Total Hours", f"{total:g} h", "Combined man-hours for the selected date", "", "hours"),
-    ])
-    xlsx = report.build_daily_xlsx(dept, d, rows, mp)
-    st.download_button("Download Report (Excel)", xlsx,
-                       file_name=f"Daily_Report_{db.dept_en(dept)}_{d.isoformat()}.xlsx",
-                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                       type="primary")
-
+    render_maintenance_daily_report(
+        st=st, pd=pd, date=date, db=db, role=ROLE, maint_depts=MAINT,
+        select_department=seg, manpower_labels=MP_LABELS,
+        render_kpi_cards=render_kpi_cards,
+        report_builder=report.build_daily_xlsx, show_df=show_df,
+    )
 
 def page_planning_settings():
     st.subheader("Planning Settings")
