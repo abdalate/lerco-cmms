@@ -31,6 +31,7 @@ from ui.pages.inspection_daily import render_inspection_daily
 from ui.pages.maintenance_home import render_maintenance_home
 from ui.pages.daily_work_hours import render_daily_work_hours
 from ui.pages.maintenance_daily_report import render_maintenance_daily_report
+from ui.pages.planning_settings import render_planning_settings
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -3396,25 +3397,7 @@ def page_daily():
     )
 
 def page_planning_settings():
-    st.subheader("Planning Settings")
-    st.caption("Includes the continuous Work Order suspension alert threshold, reporting targets, manpower settings, and Job Card automatic closure.")
-    with st.form("planning_settings_form", border=False):
-        cur = {x["key"]: x for x in db.settings_all()}
-        vals = {k: st.text_input(x["label"], value=str(x["value"]), key=f"planning_set_{k}")
-                for k, x in cur.items()}
-        if st.form_submit_button("Save Settings", type="primary"):
-            errs, n = [], 0
-            for k, v in vals.items():
-                if v.strip() != str(cur[k]["value"]):
-                    try:
-                        db.set_setting(k, v, ROLE)
-                        n += 1
-                    except ValueError as e:
-                        errs.append(f"{cur[k]['label']}: {e}")
-            for e in errs:
-                st.error(e)
-            if n and not errs:
-                done(f"{n} setting(s) saved")
+    render_planning_settings(st=st, db=db, role=ROLE, done=done)
 
 # ----------------------------------------------------------------------------
 # Master Data
