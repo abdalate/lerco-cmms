@@ -2136,13 +2136,13 @@ def _sent_reports(wr_no):
 
 def page_my_requests(read_only=False):
     render_my_requests(
-        st=st, db=db, role=ROLE, maintenance_departments=MAINT,
-        dlg_wr=dlg_wr, dlg_jc=dlg_jc, executor_label=ex_label,
-        apply_table_controls=apply_table_controls, table_height=_h,
+        st=st, db=db, ROLE=ROLE, MAINT=MAINT,
+        dlg_wr=dlg_wr, dlg_jc=dlg_jc, ex_label=ex_label,
+        apply_table_controls=apply_table_controls, _h=_h,
         record_browser=record_browser,
-        render_record_details=_render_my_request_record, stepper=stepper,
+        _render_my_request_record=_render_my_request_record, stepper=stepper,
         rerun_current_page=rerun_current_page, show_timeline=show_timeline,
-        sent_reports=_sent_reports, read_only=read_only,
+        _sent_reports=_sent_reports, read_only=read_only,
     )
 def _render_planning_home_details(item):
     """Show only supplementary information already not visible in the queue table."""
