@@ -1,10 +1,30 @@
 """Planning daily report page."""
 
+def _limit_report_dates(works, selected_day):
+    """Remove date values later than the selected report day throughout the hierarchy."""
+    date_fields = {"doc_date", "start_date", "end_date", "done_date",
+                   "accepted_date", "submitted_at"}
+    def visit(value):
+        if isinstance(value, dict):
+            for key, item in list(value.items()):
+                if key in date_fields and item:
+                    day = str(item)[:10]
+                    if day > selected_day:
+                        value[key] = None
+                elif isinstance(item, (dict, list)):
+                    visit(item)
+        elif isinstance(value, list):
+            for item in value:
+                visit(item)
+    visit(works)
+    return works
+
+
 def render_planning_daily_report(*, st, date, cached_report, excel_builder, render_kpi_cards,
                                  hierarchy_rows, table_height, pd):
     h = st.columns([3, 3, 3])
     d = h[0].date_input("Report Date", date.today())
-    works = cached_report(d)
+    works = _limit_report_dates(cached_report(d), d.isoformat())
     xlsx = excel_builder(d, works)
     h[2].write("")
     h[2].download_button("⬇️ Download Report (Excel)", xlsx,
