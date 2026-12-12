@@ -2797,6 +2797,7 @@ def page_sr():
         fmt_prio=fmt_prio, fmt_status=fmt_status, record_browser=record_browser,
         _h=_h, priority_badge=priority_badge, ltr=ltr, seg=seg, show_df=show_df,
         rerun_current_page=rerun_current_page, _dept_user=_dept_user,
+        show_timeline=show_timeline,
     )
 
 def page_daily():
