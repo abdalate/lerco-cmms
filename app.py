@@ -5040,7 +5040,8 @@ elif ROLE == "INSP":
             ("daily", "📄 Daily Report", page_inspection_daily),
             ("monthly", "📅 Monthly Report", page_monthly)]
 else:
-    MENU = [("home", "🏠 Work Orders & Today's Hours", page_maint_home),
+    MENU = [("home", "🏠 Work Orders", page_maint_home),
+            ("hours", "⏱️ Daily Work Hours", page_hours),
             ("dash", "📈 Department Dashboard", page_department_dashboard),
             ("track", "🧰 Work Order", page_tracking),
             ("my", "📨 My Requests", page_my_requests),
