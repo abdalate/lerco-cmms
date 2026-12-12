@@ -99,9 +99,9 @@ def render_daily_work_hours(
     edited_hours = pd.concat(
         [wo_edited[list(hcols)], jc_edited[list(hcols)]], ignore_index=True)
     spv_total = number_value(edited_hours["SPV"].sum())
-    tech_total = _num(edited_hours["TECH"].sum())
-    ot_total = _num(edited_hours["OV.T"].sum())
-    cont_total = _num(edited_hours["CONT"].sum())
+    tech_total = number_value(edited_hours["TECH"].sum())
+    ot_total = number_value(edited_hours["OV.T"].sum())
+    cont_total = number_value(edited_hours["CONT"].sum())
     total = spv_total + tech_total + ot_total + cont_total
     render_kpi_cards(st, [
         ("Supervisor Hours", f"{spv_total:g} h", "Supervisor hours recorded for this date", "", "people"),
@@ -121,19 +121,19 @@ def render_daily_work_hours(
                 new, old = edited.iloc[i], original.iloc[i]
                 job = new["No."]
                 try:
-                    hours = [_num(new[c]) for c in hcols]
-                    if hours != [_num(old[c]) for c in hcols]:
+                    hours = [number_value(new[c]) for c in hcols]
+                    if hours != [number_value(old[c]) for c in hcols]:
                         db.set_daily_labor(job, d, int(hours[0]), *hours[1:],
-                                            actor=actor_name, actor_dept=ROLE)
+                                            actor=actor_name, actor_dept=role)
                         saved += 1
                     if is_wo:
                         if sum(hours[1:]) > 0 and new["Status"] == db.STATUS["P"]:
                             warns.append(f"{job}: Hours were recorded for a job that is still Pending")
                         if (new["Status"] != old["Status"]
-                                or int(_num(new["Progress %"])) != int(old["Progress %"])
+                                or int(number_value(new["Progress %"])) != int(old["Progress %"])
                                 or (new["Notes"] or "") != (old["Notes"] or "")):
                             db.set_job_status(job, code_of[new["Status"]],
-                                              int(_num(new["Progress %"])),
+                                              int(number_value(new["Progress %"])),
                                               new["Notes"] or None, d, actor=role)
                             saved += 1
                 except ValueError as e:
@@ -146,7 +146,7 @@ def render_daily_work_hours(
             st.session_state["hrs_v"] = st.session_state.get("hrs_v", 0) + 1
         if saved and not errors and not warns:
             st.success("Saved")
-            rerun_current_page()
+            rerun_page()
         elif saved and not errors:
             st.success("Saved")
         elif not saved and not errors:
