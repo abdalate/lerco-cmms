@@ -3,7 +3,7 @@
 
 def render_maintenance_daily_report(
     *, st, pd, date, db, role, maint_depts, select_department,
-    manpower_labels, render_kpi_cards, report_builder,
+    manpower_labels, render_kpi_cards, report_builder, show_df,
 ):
     st.header("Daily Report")
     c1, c2 = st.columns(2)
@@ -40,17 +40,14 @@ def render_maintenance_daily_report(
              cat_pd="*" if r["category"] == "PD" else "")
         for r in rows
     ]
-    st.dataframe(
-        pd.DataFrame(view).rename(columns={
-            "doc_no": "W.O & J.C", "equip": "Equipment / Tag",
-            "description": "Description", "status": "Status",
-            "start_date": "Started", "end_date": "End Date",
-            "progress": "Progress %", "spv": "SPV", "tech": "TECH",
-            "ot": "OV.T", "cont": "CONT", "cat_pm": "PM", "cat_cm": "CM",
-            "cat_pd": "PD", "remarks": "Notes",
-        }),
-        hide_index=True, width="stretch"
-    )
+    show_df(view, {
+        "doc_no": "W.O & J.C", "equip": "Equipment / Tag",
+        "description": "Description", "status": "Status",
+        "start_date": "Started", "end_date": "End Date",
+        "progress": "Progress %", "spv": "SPV", "tech": "TECH",
+        "ot": "OV.T", "cont": "CONT", "cat_pm": "PM", "cat_cm": "CM",
+        "cat_pd": "PD", "remarks": "Notes"
+    })
     spv_total = sum((r["spv"] or 0) for r in rows)
     tech_total = sum((r["tech"] or 0) for r in rows)
     ot_total = sum((r["ot"] or 0) for r in rows)
