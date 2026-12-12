@@ -37,6 +37,7 @@ from ui.pages.maintenance_plan import render_maintenance_plan
 from ui.pages.planning_daily_report import render_planning_daily_report
 from ui.pages.work_order_tracking import render_work_order_tracking
 from ui.pages.other_work_request import render_other_work_request
+from ui.pages.technical_inspection import render_technical_inspection
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -3996,34 +3997,11 @@ def _tir_detail(tir, read_only=False):
 
 
 def page_tir(read_only=False):
-    st.subheader("Technical Inspection")
-    if ROLE == "PLN":
-        st.caption("Inspection Requests are issued from Work Request Review. Inspection studies each request and sends "
-                   "its requirements; Planning issues the documents, then reviews the report and sends it to the requester.")
-    role_ = ROLE if ROLE in ("PLN", "INSP") else "PLN"
-    rows = db.list_tirs()
-    for r in rows:
-        r["view"] = db.tir_view(r["stage"], role_)
-    cnt = {k: sum(1 for r in rows if r["view"] == k) for k in db.TIR_VIEWS}
-    default = "ACT" if cnt["ACT"] else "WAIT"
-    flt = st.segmented_control("View", list(db.TIR_VIEWS), default=default, key=f"tir_flt_{ROLE}",
-                               format_func=lambda k: f"{db.TIR_VIEWS[k]} ({cnt[k]})",
-                               label_visibility="collapsed") or default
-    shown = [r for r in rows if r["view"] == flt]
-    sel, detail = record_browser(
-        shown,
-        {"doc_no": "No.", "doc_date": "Date", "wr_no": "Work Request",
-         "equip": "Equipment", "types_ar": "Inspection Types", "stage_ar": "Stage",
-         "notes": "Notes", "priority": "Priority"},
-        f"tir_{flt}", title="Technical Inspection Request List", height=_h(len(shown), 500),
-        panel_height=1100, table_height=1000)
-    if sel:
-        with detail:
-            selected_tir = db.get_tir(sel["doc_no"])
-            if selected_tir:
-                _tir_detail(selected_tir, read_only=read_only)
-            else:
-                st.warning("The selected Inspection Request could not be loaded.")
+    render_technical_inspection(
+        st=st, role=ROLE, db=db, record_browser=record_browser,
+        table_height=_h, render_inspection_detail=_tir_detail,
+        read_only=read_only,
+    )
 
     # ----------------------------------------------------------------------------
     # Annual Overhaul & Preventive Maintenance Plan
