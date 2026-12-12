@@ -1148,30 +1148,72 @@ def dlg_group():
                 st.error(str(e))
 
 
-@st.dialog("Link Work Requests to Work Group", width="large")
+@st.dialog("Manage Work Request Links", width="large")
 def dlg_link(group_no):
-    st.markdown(f"Work Group: **{group_no}** — select a Work Request from the table:")
-    rows = db.query("SELECT doc_no, doc_date, requesting_dept, description, notes, status, group_no"
-                    " FROM work_requests ORDER BY doc_date DESC, doc_no DESC")
+    st.markdown(f"Work Group: **{group_no}**")
+    rows = db.query(
+        "SELECT doc_no, doc_date, requesting_dept, description, notes, status, group_no "
+        "FROM work_requests ORDER BY doc_date DESC, doc_no DESC"
+    )
     for r in rows:
         r["requesting_dept"] = db.dept_en(r["requesting_dept"])
         r["status"] = db.WR_STATUS.get(r["status"], r["status"])
-    sel = table_pick(rows, {"doc_no": "No.", "doc_date": "Date", "requesting_dept": "Requester",
-                            "description": "Description", "notes": "Notes", "status": "Status",
-                            "group_no": "Work Group"}, "lnk_tbl", height=300)
-    if sel:
-        if sel.get("notes"):
-            st.info(f"Notes: {sel['notes']}")
-        c1, c2 = st.columns(2)
-        if sel["group_no"] != group_no and c1.button(f"🔗 Link {sel['doc_no']}", type="primary"):
+
+    linked = [r for r in rows if r.get("group_no") == group_no]
+    unlinked = [r for r in rows if not r.get("group_no")]
+
+    st.markdown("### Currently linked Work Requests")
+    if linked:
+        labels = {
+            r["doc_no"]: f'{r["doc_no"]} | {r.get("requesting_dept") or "—"} | {r.get("description") or "—"}'
+            for r in linked
+        }
+        selected_unlink = st.selectbox(
+            "Select a linked Work Request to remove from this Work Group",
+            options=list(labels),
+            format_func=lambda value: labels[value],
+            key=f"wg_unlink_select_{group_no}",
+        )
+        selected_row = next(r for r in linked if r["doc_no"] == selected_unlink)
+        if selected_row.get("notes"):
+            st.caption(f'Notes: {selected_row["notes"]}')
+        if st.button(
+            f"✂️ Unlink {selected_unlink}",
+            type="secondary",
+            key=f"wg_unlink_btn_{group_no}",
+        ):
             try:
-                db.link_to_group(sel["doc_no"], group_no, ROLE)
-                done(f"Linked {sel['doc_no']} to {group_no}")
+                db.link_to_group(selected_unlink, None, ROLE)
+                done(f"Unlinked {selected_unlink} from {group_no}")
             except ValueError as e:
                 st.error(str(e))
-        if sel["group_no"] == group_no and c2.button("✂️ Unlink"):
-            db.link_to_group(sel["doc_no"], None, ROLE)
-            done(f"Unlinked {sel['doc_no']}")
+    else:
+        st.info("No Work Requests are currently linked to this Work Group.")
+
+    st.divider()
+    st.markdown("### Link an unassigned Work Request")
+    if unlinked:
+        sel = table_pick(
+            unlinked,
+            {"doc_no": "No.", "doc_date": "Date", "requesting_dept": "Requester",
+             "description": "Description", "notes": "Notes", "status": "Status"},
+            f"wg_link_tbl_{group_no}", height=260,
+        )
+        if sel:
+            if sel.get("notes"):
+                st.info(f'Notes: {sel["notes"]}')
+            if st.button(
+                f"🔗 Link {sel['doc_no']}",
+                type="primary",
+                key=f"wg_link_btn_{group_no}",
+            ):
+                try:
+                    db.link_to_group(sel["doc_no"], group_no, ROLE)
+                    done(f"Linked {sel['doc_no']} to {group_no}")
+                except ValueError as e:
+                    st.error(str(e))
+    else:
+        st.info("There are no unassigned Work Requests available to link.")
 
 
 @st.dialog("Issue Technical Inspection Request (TIR)", width="large")
