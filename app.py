@@ -32,6 +32,7 @@ from ui.pages.maintenance_home import render_maintenance_home
 from ui.pages.daily_work_hours import render_daily_work_hours
 from ui.pages.maintenance_daily_report import render_maintenance_daily_report
 from ui.pages.planning_settings import render_planning_settings
+from ui.pages.monthly_report import render_monthly_report
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -4643,60 +4644,13 @@ def _mseries(dept, y, m, ver, day):
 
 
 def page_monthly():
-    st.subheader("Monthly Report")
-    today = date.today()
-    c = st.columns([2, 2, 6])
-    year = int(c[0].number_input("Year", min_value=2024, max_value=2100, value=today.year, step=1, key="mr_year"))
-    month = int(c[1].number_input("Month", min_value=1, max_value=12, value=today.month, step=1, key="mr_month"))
-    if ROLE == "PLN":
-        dept = c[2].segmented_control("Report for", ["PLN"] + MAINT + PROD + ["INSP"], default="PLN",
-                                      format_func=db.dept_en, key="mr_dept") or "PLN"
-    else:
-        dept = ROLE
-    ver, day = db.data_version(), today.isoformat()
-    rep = _mrep(dept, year, month, ver, day)
-    series = _mseries(dept, year, month, ver, day)
-    idx = rep["index"]
-    st.markdown(f"### {db.dept_en(dept)} — {rep['label']}")
-    for n_ in rep["notes"]:
-        st.warning(n_)
-    # Internal improvement index (never a ranking between departments).
-    kpi_col, chart_col = st.columns([2, 5], gap="medium")
-    render_kpi_cards(st, [
-        ("Improvement Index", "—" if idx["value"] is None else f"{idx['value']:g}",
-         "Internal comparison against this department's previous months" +
-         (f" · {idx['band']}" if idx["band"] else ""), "", "check"),
-    ], columns=1)
-    pts = [(lab, v) for lab, v in series if v is not None]
-    if len(pts) > 1:
-        chart_col.line_chart(pd.DataFrame({"Improvement index": [v for _, v in pts]}, index=[lab for lab, _ in pts]),
-                             height=150)
-    if idx["components"]:
-        df = pd.DataFrame([{"Component": c_["label"], "Result": str(c_["raw"]),
-                            "Score": c_["score"], "Weight %": c_["weight"]} for c_ in idx["components"]])
-        st.dataframe(_show_blank(df), hide_index=True, width="stretch",
-                     column_config={"Score": st.column_config.ProgressColumn(min_value=0, max_value=100,
-                                                                            format="%d")})
-        if idx["weak"]:
-            st.info("Where to improve this month: " + " · ".join(idx["weak"]))
-        if idx["missing"]:
-            st.caption("Not calculated (no data): " + ", ".join(idx["missing"]))
-    for sec in rep["sections"]:
-        st.markdown(f"**{sec['title']}**")
-        if sec["metrics"]:
-            show_df([{"Item": a, "Value": "" if b is None else str(b)} for a, b in sec["metrics"]],
-                    height=_h(len(sec["metrics"]), 260))
-        if sec["table"]:
-            show_df([{c_: ("" if x is None else str(x)) for c_, x in zip(sec["table"]["cols"], r)}
-                     for r in sec["table"]["rows"]], height=_h(len(sec["table"]["rows"]), 260))
-        if sec.get("note"):
-            st.caption(sec["note"])
-    st.caption("Improvement index = weighted average of the components above (each scored 0–100); components "
-               "without data are left out. It is an internal indicator for improving against the department's own "
-               "history — not a ranking. Targets are set by Planning in Master Data › Report Settings.")
-    st.download_button("⬇️ Download Report (Excel)", report.build_monthly_xlsx(rep, series),
-                       file_name=f"Monthly_{dept}_{year}-{month:02d}.xlsx", key=f"mrx_{dept}_{year}_{month}",
-                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    render_monthly_report(
+        st=st, pd=pd, date=date, role=ROLE, planning_departments=MAINT,
+        production_departments=PROD, db=db, monthly_report=_mrep,
+        monthly_index_series=_mseries, report_builder=report.build_monthly_xlsx,
+        render_kpi_cards=render_kpi_cards, show_df=show_df,
+        table_height=_h, show_blank=_show_blank,
+    )
 
 
 @st.cache_data(show_spinner=False, max_entries=32)
