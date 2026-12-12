@@ -33,6 +33,7 @@ from ui.pages.daily_work_hours import render_daily_work_hours
 from ui.pages.maintenance_daily_report import render_maintenance_daily_report
 from ui.pages.planning_settings import render_planning_settings
 from ui.pages.monthly_report import render_monthly_report
+from ui.pages.maintenance_plan import render_maintenance_plan
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -4581,53 +4582,12 @@ def _pm_items_tab(year, prod, dept, ptype):
                     st.caption("No plan decisions have been recorded for this item.")
     
 def page_pm_plan():
-    is_pln = ROLE == "PLN"
-    st.subheader("Annual Overhaul & Preventive Maintenance Plan")
-    c = st.columns([2, 3, 3, 4])
-    year = int(c[0].number_input("Year", min_value=2024, max_value=2100,
-                                 value=date.today().year, step=1, key="pm_year"))
-    if ROLE in PROD:
-        prod = ROLE
-        c[1].markdown(f"**Production Department:** {db.dept_label(ROLE)}")
-    else:
-        prod = c[1].segmented_control("Production Department", PROD, default="REF", format_func=db.dept_en,
-                                      key="pm_prod") or "REF"
-    if ROLE in MAINT:
-        dept = ROLE
-        c[2].markdown(f"**Maintenance Department:** {db.dept_label(ROLE)}")
-    else:
-        dept = c[2].segmented_control("Executing Party", MAINT + ["OTH"], default="M",
-                                      format_func=db.plan_dept_en, key="pm_dept") or "M"
-    ptype = c[3].segmented_control("Plan Type", list(db.PLAN_TYPES), default="OVERHAUL",
-                                   format_func=lambda x: db.PLAN_TYPES[x],
-                                   key="pm_type") or "OVERHAUL"
-    if is_pln:
-        t1, t5, t4, t2, t3 = st.tabs(["📅 Annual Schedule", "📋 Items", "📌 Due Items Tracking",
-                                      "⬇️ Template", "⬆️ Import Plan"])
-        with t1:
-            _pm_grid_view(year, prod, dept, ptype)
-        with t5:
-            _pm_items_tab(year, prod, dept, ptype)
-        with t4:
-            _pm_follow_tab()
-        with t2:
-            _pm_template_tab()
-        with t3:
-            _pm_import_tab()
-    elif ROLE in PROD:
-        t0, t1, t5 = st.tabs(["📌 Due This Month", "📅 Annual Schedule", "📋 Items"])
-        with t0:
-            _pm_due_tab(ROLE)
-        with t1:
-            _pm_grid_view(year, prod, dept, ptype)
-        with t5:
-            _pm_items_tab(year, prod, dept, ptype)
-    else:
-        t1, t5 = st.tabs(["📅 Annual Schedule", "📋 Items"])
-        with t1:
-            _pm_grid_view(year, prod, dept, ptype)
-        with t5:
-            _pm_items_tab(year, prod, dept, ptype)
+    render_maintenance_plan(
+        st=st, date=date, role=ROLE, production_departments=PROD,
+        maintenance_departments=MAINT, db=db, grid_view=_pm_grid_view,
+        items_tab=_pm_items_tab, follow_tab=_pm_follow_tab,
+        template_tab=_pm_template_tab, import_tab=_pm_import_tab, due_tab=_pm_due_tab,
+    )
 
 
 # ----------------------------------------------------------------------------
