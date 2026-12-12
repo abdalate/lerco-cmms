@@ -36,6 +36,7 @@ from ui.pages.monthly_report import render_monthly_report
 from ui.pages.maintenance_plan import render_maintenance_plan
 from ui.pages.planning_daily_report import render_planning_daily_report
 from ui.pages.work_order_tracking import render_work_order_tracking
+from ui.pages.other_work_request import render_other_work_request
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -2693,12 +2694,7 @@ def page_planning_home():
         render_details=_render_planning_home_details
     )
 def page_other_wr():
-    """Planning issues a standard Work Request on behalf of an external requester."""
-    st.subheader("Other — External Work Request")
-    st.caption("Use this page to register a maintenance request received from a department or entity outside the system. "
-               "The request follows the standard Work Request review and conversion workflow.")
-    if st.button("Issue Work Request", type="primary", key="issue_external_wr"):
-        dlg_wr(external=True)
+    render_other_work_request(st=st, issue_work_request=dlg_wr)
 
 
 REVIEW_VIEWS = {"pending": ("Pending Review", ("NEW", "STUDY")),
