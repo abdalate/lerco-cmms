@@ -35,6 +35,7 @@ from ui.pages.planning_settings import render_planning_settings
 from ui.pages.monthly_report import render_monthly_report
 from ui.pages.maintenance_plan import render_maintenance_plan
 from ui.pages.planning_daily_report import render_planning_daily_report
+from ui.pages.work_order_tracking import render_work_order_tracking
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
