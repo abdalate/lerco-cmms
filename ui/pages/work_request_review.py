@@ -23,14 +23,14 @@ def render_work_request_review(
     st.caption("Browse requests by status, then select a request to view its details and available actions.")
     cnt = {k: db.query("SELECT COUNT(*) n FROM work_requests WHERE status IN (%s)" %
                        ",".join("?" * len(v[1])), v[1])[0]["n"] for k, v in REVIEW_VIEWS.items()}
-    
+
     all_statuses = tuple(dict.fromkeys(code for _, codes in REVIEW_VIEWS.values() for code in codes))
     wrs = db.query("SELECT * FROM work_requests WHERE status IN (%s) ORDER BY doc_date DESC,"
                    " doc_no DESC" % ",".join("?" * len(all_statuses)), all_statuses)
     if not wrs:
         st.success("No Work Requests recorded.")
         return
-    
+
     rows = with_equip([dict(w, req=(w.get("requesting_entity") or db.dept_en(w["requesting_dept"])),
                             src=("External" if w["requesting_dept"] == "OTH" else
                                  "Maintenance" if w["requesting_dept"] in MAINT else "Production"),
@@ -42,13 +42,13 @@ def render_work_request_review(
     rename = {"doc_no": "No.", "doc_date": "Date", "req": "Requester",
               "st_ar": "Status", "ex": "Executor", "equip": "Equipment",
               "description": "Description", "notes": "Notes", "prio": "Priority"}
-    
+
     # عند طلب العودة إلى عرض الجدول , نمسح اختيار الصف قبل إنشاء الجدول مجدداً.
     if st.session_state.pop("_rev_force_list", False):
         for state_key in list(st.session_state.keys()):
             if str(state_key).startswith("rev_pick_"):
                 del st.session_state[state_key]
-    
+
     filtered = apply_table_controls(
         st, rows, rename, key="work_request_review",
         filters=[
@@ -73,7 +73,7 @@ def render_work_request_review(
     )
     if not filtered:
         return
-    
+
     # تُحفظ حالة اختيار الصف بواسطة Streamlit؛ وجود اختيار سابق يفعّل عرض التفاصيل.
     table_key = f"rev_pick_{len(filtered)}"
     selection_state = st.session_state.get(table_key, {})
@@ -86,13 +86,13 @@ def render_work_request_review(
         except (AttributeError, TypeError):
             selected_indexes = []
     selected = filtered[selected_indexes[0]] if selected_indexes and selected_indexes[0] < len(filtered) else None
-    
+
     def render_request_table():
         df = pd.DataFrame(filtered)
         df = _show_blank(df[[c for c in rename if c in df.columns]].rename(columns=rename))
         st.dataframe(style_priority_df(df), hide_index=True, width="stretch", height=RECORD_BROWSER_TABLE_HEIGHT,
                      on_select="rerun", selection_mode="single-row", key=table_key)
-    
+
     if selected is None:
         # العرض الأولي: الجدول بكامل عرض الصفحة.
         with st.container(border=True, height=RECORD_BROWSER_PANEL_HEIGHT):
@@ -100,7 +100,7 @@ def render_work_request_review(
             st.caption(f"Requests in current view: {len(filtered)} — Select a row to view details and actions.")
             render_request_table()
         return
-    
+
     # بعد اختيار طلب: تصغير الجدول وإظهار التفاصيل بجانبه.
     left, right = st.columns([1, 1], gap="medium")
     with left:
@@ -115,7 +115,7 @@ def render_work_request_review(
             if close.button("↩ Hide Details", key="rev_hide_details", use_container_width=True):
                 st.session_state["_rev_force_list"] = True
                 rerun_current_page()
-    
+
             w = selected
             requester = (
                 w.get("requesting_entity")
@@ -128,7 +128,7 @@ def render_work_request_review(
                 (info[0]["step"], info[0]["stage"])
                 if info else db.wr_stage(w)
             )
-    
+
             jobs, srs = db.wr_children(w["doc_no"])
             tirs = db.tir_children(w["doc_no"])
             pinfo = db.plan_wr_info(w["doc_no"]) if w.get("plan_ref") else None
@@ -144,7 +144,7 @@ def render_work_request_review(
                 )
                 if w.get("group_no") else []
             )
-    
+
             # Document Header
             st.markdown("**Document Header**")
             header_cols = st.columns(3)
@@ -157,7 +157,7 @@ def render_work_request_review(
                 with col:
                     st.caption(label)
                     st.markdown(f"**{value}**")
-    
+
             # Basic Information
             st.markdown("**Basic Information**")
             basic_left, basic_right = st.columns(2)
@@ -177,10 +177,10 @@ def render_work_request_review(
                 st.write(w.get("cost_center") or "—")
             st.caption("Work Description")
             st.write(w.get("description") or "No description recorded.")
-    
+
             with st.expander("Full Details", expanded=False):
                 _render_my_request_record("Work Request Details", w)
-    
+
                 if pinfo:
                     st.markdown("**Annual Plan Link Details**")
                     plan_details = [
@@ -203,7 +203,7 @@ def render_work_request_review(
                             with col:
                                 st.caption(label)
                                 st.write(value if value not in (None, "") else "—")
-    
+
                 if w.get("parent_job"):
                     st.caption("Parent Work Order")
                     st.write(w["parent_job"])
@@ -213,7 +213,7 @@ def render_work_request_review(
                 if w.get("src_jc"):
                     st.caption("Source Job Card")
                     st.write(w["src_jc"])
-    
+
                 if history:
                     st.markdown(f"**Previous Work on Same Equipment ({len(history)})**")
                     show_df(
@@ -224,11 +224,11 @@ def render_work_request_review(
                          for item in history],
                         height=_h(len(history), 180),
                     )
-    
+
             status_tab, documents_tab, timeline_tab = st.tabs(
                 ["Status", "Related Documents", "Activity Timeline"]
             )
-    
+
             with status_tab:
                 st.markdown("**Current Status**")
                 status_col, stage_col = st.columns(2)
@@ -239,7 +239,7 @@ def render_work_request_review(
                     st.caption("Workflow Stage")
                     st.markdown(f"**{stage_label or '—'}**")
                 stepper(stage_no)
-    
+
                 if w.get("status") == "REJECTED":
                     st.error(
                         "Work Request rejected: "
@@ -250,7 +250,7 @@ def render_work_request_review(
                         "Work Request is fully completed, accepted, and closed. "
                         "No further changes or documents can be issued."
                     )
-    
+
                 # Planning Actions — retain the existing role, status and closure rules.
                 st.markdown("**Planning Actions**")
                 w_closed = db.is_wr_closed(w["doc_no"])
@@ -279,7 +279,7 @@ def render_work_request_review(
                         type="secondary", key=f"mktir_{w['doc_no']}", use_container_width=True,
                     ):
                         dlg_tir(w)
-    
+
                     if w.get("status") in ("NEW", "STUDY"):
                         review_cols = st.columns(2)
                         if w.get("status") == "NEW" and review_cols[0].button(
@@ -296,11 +296,11 @@ def render_work_request_review(
                             use_container_width=True,
                         ):
                             dlg_reject(w["doc_no"])
-    
+
             with documents_tab:
                 st.markdown("**Related Documents**")
                 displayed = False
-    
+
                 if w.get("group_no"):
                     st.markdown("**Work Groups**")
                     st.write(
@@ -308,7 +308,7 @@ def render_work_request_review(
                         + (f" — {group_rows[0]['title']}" if group_rows else "")
                     )
                     displayed = True
-    
+
                 if w.get("src_jc"):
                     st.markdown("**Source Job Card**")
                     st.write(w["src_jc"])
@@ -321,7 +321,7 @@ def render_work_request_review(
                     st.markdown("**Source Inspection Report**")
                     st.write(w["src_tir"])
                     displayed = True
-    
+
                 work_order_rows = [
                     job for job in jobs if job.get("doc_type") == "WO"
                 ]
@@ -336,7 +336,7 @@ def render_work_request_review(
                         height=_h(len(work_order_rows), 220),
                     )
                     displayed = True
-    
+
                 if srs:
                     st.markdown("**Service Requests**")
                     show_df(
@@ -352,7 +352,7 @@ def render_work_request_review(
                         height=_h(len(srs), 220),
                     )
                     displayed = True
-    
+
                 if tirs:
                     st.markdown("**Inspection Requests**")
                     show_df(
@@ -365,9 +365,9 @@ def render_work_request_review(
                         height=_h(len(tirs), 220),
                     )
                     displayed = True
-    
+
                 if not displayed:
                     st.caption("No related documents have been issued for this Work Request.")
-    
+
             with timeline_tab:
                 show_timeline(w["doc_no"])
