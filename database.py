@@ -2736,6 +2736,7 @@ def _wr_docs(upto=None, today=None):
             "end_date": j["end_date"], "mh_today": job_hrs.get(j["doc_no"], 0) or 0,
             "remarks": j["remarks"] or "",
             "closed": j["status"] == "C" and bool(j["accepted_date"]),
+            "accepted_date": j.get("accepted_date"), "auto_closed_at": j.get("auto_closed_at"),
             "done_date": j["end_date"] if j["status"] == "C" else None})
     for s in query("SELECT * FROM service_requests WHERE wr_no IS NOT NULL"
                    + cond + " ORDER BY doc_no", par):
@@ -2748,7 +2749,7 @@ def _wr_docs(upto=None, today=None):
             "est_hours": s["est_hours"], "start_date": s["from_date"],
             "end_date": s["to_date"] if s["status"] == "C" and s.get("accepted_date") else None,
             "mh_today": sr_hrs.get(s["doc_no"], 0) or 0, "remarks": s["remarks"] or "",
-            "closed": bool(s.get("accepted_date")),
+            "closed": bool(s.get("accepted_date")), "accepted_date": s.get("accepted_date"),
             "done_date": s.get("accepted_date") if s["status"] == "C" else None})
     for t in query("SELECT * FROM inspection_reports WHERE wr_no IS NOT NULL"
                    + cond + " ORDER BY doc_no", par):
@@ -2883,9 +2884,11 @@ def _apply_daily_historical_state(docs, report_day, events):
             if row.get("end_date") and row["end_date"] > report_day:
                 row["end_date"] = None
             if row["kind"] == "WO":
-                row["closed"] = row["status"] == "C"
+                accepted = row.get("accepted_date") or row.get("auto_closed_at")
+                row["closed"] = row["status"] == "C" and bool(accepted) and accepted[:10] <= report_day
             elif row["kind"] == "SR":
-                row["closed"] = row["status"] == "C" and bool(row.get("accepted"))
+                accepted = row.get("accepted_date")
+                row["closed"] = row["status"] == "C" and bool(accepted) and accepted[:10] <= report_day
             elif row["kind"] == "TIR":
                 row["closed"] = row["status"] == "C"
     return docs
