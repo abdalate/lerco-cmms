@@ -55,6 +55,7 @@ from ui.pages.annual_plan_dashboard_helpers import create_annual_plan_dashboard_
 from ui.pages.activity_timeline_helpers import create_activity_timeline_helpers
 from ui.pages.equipment_helpers import create_equipment_helpers
 from ui.pages.table_helpers import create_table_helpers
+from ui.pages.common_helpers import create_common_helpers
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -215,9 +216,18 @@ if _signout_clicked:
     st.rerun()
 
 
-def fmt_status(c): return db.STATUS.get(c, c)
-def fmt_cat(c): return db.CATEGORY.get(c, c) if c else "Unclassified"
-def fmt_prio(c): return db.PRIORITY.get(c, c)
+COMMON_HELPERS = create_common_helpers(st=st, pd=pd, db=db)
+fmt_status = COMMON_HELPERS["fmt_status"]
+fmt_cat = COMMON_HELPERS["fmt_cat"]
+fmt_prio = COMMON_HELPERS["fmt_prio"]
+ltr = COMMON_HELPERS["ltr"]
+priority_badge = COMMON_HELPERS["priority_badge"]
+ex_label = COMMON_HELPERS["ex_label"]
+_h = COMMON_HELPERS["table_height"]
+with_equip = COMMON_HELPERS["with_equip"]
+rerun_current_page = COMMON_HELPERS["rerun_current_page"]
+done = COMMON_HELPERS["done"]
+phone_is_valid = COMMON_HELPERS["phone_is_valid"]
 
 
 @st.cache_data(show_spinner=False, max_entries=8)
@@ -231,71 +241,9 @@ def _cached_planning_home_view_model(data_version, day):
 
 
 
-def priority_badge(value):
-    """Return a compact label using the approved priority palette."""
-    priority = str(fmt_prio(value) or "—")
-    palette = {
-        "Emergency": ("#FF4C4C", "#FFFFFF"),
-        "Urgent": ("#FFFF4C", "#493800"),
-        "Shutdown": ("#FDBA55", "#56300B"),
-        "Normal": ("#FFFFFF", "#354A39"),
-    }
-    if priority not in palette:
-        return priority
-    background, foreground = palette[priority]
-    return (f'<span style="display:inline-block;padding:3px 10px;border-radius:7px;'
-            f'background:{background};color:{foreground};font-weight:800;'
-            f'border:1px solid #D7E2CF;">{priority}</span>')
 NEED_LABELS = {"": "", "WO": "Work Order (Maintenance)", "SR": "Service Request",
            "BOTH": "Work Order + Service Request"}
 
-
-def ex_label(code, short=False):
-    if not code:
-        return "Not specified"
-    return db.dept_en(code) if short else db.dept_label(code)
-
-
-def _h(n, mx=330):
-    """Set table height based on row count, with a maximum to avoid page scrollbars."""
-    return int(min(42 + 35 * max(n, 1), mx))
-
-
-def with_equip(rows):
-    """Add a display column for equipment: Tag No. or name with location."""
-    for r in rows:
-        r["equip"] = db.equipment_label(r.get("tag_no"), r.get("equipment_name"),
-                                        r.get("location"))
-    return rows
-
-
-def rerun_current_page():
-    """Rerun after an action without resetting the selected department page."""
-    role = st.session_state.get("role", "PLN")
-    menu_key = f"menu_{role}"
-    st.session_state["_return_menu_role"] = role
-    st.session_state["_return_menu"] = st.session_state.get(menu_key)
-    st.rerun()
-
-
-def done(msg):
-    """Close the dialog and display a brief notification after rerunning."""
-    st.session_state["_flash"] = msg
-    rerun_current_page()
-
-
-def phone_is_valid(value):
-    """Phone/contact field accepts digits only; an empty optional value is valid."""
-    value = (value or "").strip()
-    return not value or value.isdigit()
-
-def rerun_current_page():
-    """Rerun after an action without resetting the selected department page."""
-    role = st.session_state.get("role", "PLN")
-    menu_key = f"menu_{role}"
-    st.session_state["_return_menu_role"] = role
-    st.session_state["_return_menu"] = st.session_state.get(menu_key)
-    st.rerun()
 
 
 RECORD_BROWSER_PANEL_HEIGHT = 900
