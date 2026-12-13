@@ -1,0 +1,448 @@
+﻿
+    # ----------------------------------------------------------------------------
+    # Annual Overhaul & Preventive Maintenance Plan
+    # طھظڈط¹طھظ…ط¯ ظپظٹ ط§ط¬طھظ…ط§ط¹ ظ†ظ‡ط§ظٹط© Year ط®ط§ط±ط¬ ط§ظ„ظ…ظ†ط¸ظˆظ…ط© , ط«ظ… ظٹظڈظ†ط²ظژظ‘ظ„ ظ‚ط§ظ„ط¨ Excel ظپط§ط±ط؛ ظ„ظƒظ„ ظ‚ط³ظ… ط¥ظ†طھط§ط¬طŒ
+    # ظٹط¹ط¨ظ‘ط¦ظ‡ ط§ظ„طھط®ط·ظٹط· (ظ…ط¹ط¯ط§طھ أ— ط´ظ‡ظˆط± ط¨ط¹ظ„ط§ظ…ط© X) ظˆظٹط³طھظˆط±ط¯ظ‡ ظ‡ظ†ط§. ط¨ط¹ط¯ ط§ظ„ط§ط³طھظٹط±ط§ط¯ طھظڈظ‚ظپظ„ ط§ظ„ط®ط·ط©.
+    # ----------------------------------------------------------------------------
+def _pm_type_table(year, prod, dept, ptype, etype, hdr, idx):
+    grid = cdb("plan_grid", year, prod, dept, ptype, etype)
+    counts = {m: sum(1 for g in grid if m in g["months"]) for m in range(1, 13)}
+    render_kpi_cards(st, [
+        ("Equipment", len(grid), "Equipment included in this plan category", "", "equipment"),
+        ("Items (Equipment أ— Month)", sum(counts.values()), "Total scheduled equipment-month entries", "", "request"),
+        ("No Work Request Issued", sum(1 for g in grid for i in g["months"].values() if i["status"] == "PLANNED"), "Planned entries without an issued work request", "", "alert"),
+    ])
+    st.caption("Number of equipment items planned per month")
+    st.dataframe(pd.DataFrame([{db.MONTHS_EN[m - 1]: n for m, n in counts.items()}]),
+                 hide_index=True, width="stretch")
+    rows = []
+    for g in grid:
+        r = {"tag": g["tag"], "loc": g["location"], "notes": g["notes"],
+             "shared": ", ".join(db.plan_dept_en(d) for d in g["shared"])}
+        for m in range(1, 13):
+            r[f"m{m}"] = g["months"][m]["symbol"] if m in g["months"] else ""
+        rows.append(r)
+    cols = {"tag": "Tag No", "loc": "Location",
+            **{f"m{m}": db.MONTHS_EN[m - 1] for m in range(1, 13)},
+            "shared": "Shared With", "notes": "Notes"}
+    plan_table_height = min(42 + 35 * max(len(rows), 1), 1250) if ROLE in MAINT else _h(len(rows), 480)
+    if ROLE in MAINT:
+        with st.container(border=True, height=1350):
+            st.markdown("**Annual Maintenance Schedule â€” Equipment List**")
+            st.caption(f"{len(rows)} equipment records آ· Monthly plan status")
+            show_df(rows, cols, plan_table_height)
+            xlsx = report.build_plan_grid_xlsx(year, prod, dept, ptype, etype, hdr, grid)
+            st.download_button("â¬‡ï¸ڈ Download Table (Excel)", xlsx, key=f"pmx_{prod}_{dept}_{ptype}_{idx}",
+                               file_name=f"Plan_{year}_{prod}_{dept}_{ptype}_{idx + 1}.xlsx",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    else:
+        show_df(rows, cols, plan_table_height)
+        xlsx = report.build_plan_grid_xlsx(year, prod, dept, ptype, etype, hdr, grid)
+        st.download_button("â¬‡ï¸ڈ Download Table (Excel)", xlsx, key=f"pmx_{prod}_{dept}_{ptype}_{idx}",
+                           file_name=f"Plan_{year}_{prod}_{dept}_{ptype}_{idx + 1}.xlsx",
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+def _pm_grid_view(year, prod, dept, ptype):
+    hdr = db.plan_header(year, prod)
+    if not hdr:
+        st.info("No approved plan exists for this operating department and year."
+                + (" Import the plan from the Import Plan tab." if ROLE == "PLN" else ""))
+        return
+    st.caption(f"ًں”’ Approved Plan â€” Approval Meeting: {ltr(hdr['approved_on'])} آ· "
+               f"Minutes No.: {hdr['minutes_no'] or 'â€”'} آ· Last Import: {ltr(hdr['imported_at'])}")
+    types = db.plan_types_present(year, prod, dept, ptype)
+    if not types:
+        st.info("No items for this department and plan type.")
+        return
+    st.caption("ًںں¦ Planned آ· ًں“¨ Work Request Sent آ· ًں“‹ Work Order Issued آ· ًں”§ In Progress آ· âœ… Completed آ· â›” Rejected آ· "
+               "ًںں¥ Overdue, awaiting Planning decision آ· ًںں§ Overdue, retained by Planning decision")
+    for i, (tab, et) in enumerate(zip(st.tabs([t or "Other" for t in types]), types)):
+        with tab:
+            _pm_type_table(year, prod, dept, ptype, et, hdr, i)
+
+
+def _pm_template_tab():
+    st.caption("After plan approval: enter equipment types (up to five per template), "
+               "download a template for each Production department, complete it, then upload it through Import Plan. "
+               "If there are more than five types, download additional templates.")
+    c = st.columns([2, 4, 2])
+    year = int(c[0].number_input("Plan Year", min_value=2024, max_value=2100,
+                                 value=date.today().year + 1, step=1, key="plt_year"))
+    with c[1]:
+        prod = seg("Production Department (Operating)", PROD, "plt_prod", db.dept_label)
+    part = int(c[2].number_input("Template Number", min_value=1, max_value=9, value=1, step=1,
+                                 key="plt_part"))
+    known = db.plan_known_types()
+    picked = st.multiselect("Previously Used Types (Quick Select)", known, key="plt_known") \
+        if known else []
+    st.markdown(f"**Equipment Types for this Template** (up to {report.MAX_TYPES}) â€” "
+                "e.g. Pumps, Safety Valves, Control Valves, Electric Motors")
+    cols = st.columns(report.MAX_TYPES)
+    typed = [cols[i].text_input(f"Type {i + 1}", key=f"plt_t{i}") for i in range(report.MAX_TYPES)]
+    names, err = [], None
+    for raw in list(picked) + [t for t in typed if t.strip()]:
+        try:
+            n = report.clean_sheet_name(raw)
+        except ValueError as e:
+            err = str(e)
+            break
+        if n.lower() not in (x.lower() for x in names):
+            names.append(n)
+    if err:
+        st.error(err)
+    elif not names:
+        st.info("Enter at least one equipment type to download the template.")
+    elif len(names) > report.MAX_TYPES:
+        st.error(f"Each template supports up to {report.MAX_TYPES} types â€” you selected {len(names)}. "
+                 "Put the remaining types in another template.")
+    else:
+        st.download_button(
+            f"â¬‡ï¸ڈ Download Template ({len(names)} sheets)", report.build_plan_template_xlsx(
+                year, prod, names, part),
+            file_name=f"Maintenance_Plan_Template_{prod}_{year}_part{part}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            type="primary")
+        st.caption("Sheets: " + " | ".join(names))
+    st.caption("Each sheet has one row per equipment and plan type: Tag No., Location, Plan Type (Overhaul or PM), "
+               "mark X under each executing department (M / E / I), or Other for equipment maintained by external companies "
+               "(enter the company name in Notes), mark X in the planned months, then add notes. "
+               "The year and Production department are embedded in the template.")
+
+
+def _pm_import_tab():
+    up = st.file_uploader("Plan File (completed template)", type=["xlsx"], key="pli_file")
+    if not up:
+        st.caption("Upload the completed template to preview it before saving. Upload each template separately; "
+                   "uploading one template does not affect other templates in the same plan.")
+        return
+    try:
+        parsed = report.parse_plan_xlsx(up.getvalue())
+    except ValueError as e:
+        st.error(str(e))
+        return
+    year, prod = parsed["year"], parsed["prod_dept"]
+    if prod not in PROD:
+        st.error("The Production department recorded in the template is invalid.")
+        return
+    types_txt = ", ".join(parsed["sheets"]) or "â€”"
+    st.markdown(f"**Year:** {year}  آ·  **Production Department:** {db.dept_label(prod)}  آ·  "
+                f"**Template No.:** {parsed['part'] or 'â€”'}  آ·  **Types:** {types_txt}")
+    prev = db.plan_preview(year, prod, parsed["sheets"])
+    if parsed["issues"]:
+        with st.expander(f"âڑ ï¸ڈ {len(parsed['issues'])} file issue(s) (these rows will not be imported)",
+                         expanded=True):
+            for i in parsed["issues"]:
+                st.write("â€¢ " + i)
+    if not prev:
+        st.error("No valid items to import from this file.")
+        return
+    n = {k: sum(1 for p in prev if p["status"] == k) for k in ("MATCH", "SIMILAR", "NEW")}
+    render_kpi_cards(st, [
+        ("Rows", len(prev), "Rows validated from the uploaded plan", "", "request"),
+        ("Registered Equipment", n["MATCH"], "Rows matched to registered equipment", "", "check"),
+        ("Tag Similar to Registered", n["SIMILAR"], "Rows requiring review against similar tags", "gold", "alert"),
+        ("New Equipment", n["NEW"], "Rows identified as new equipment", "", "equipment"),
+    ])
+    links = {}
+    sim = [p for p in prev if p["status"] == "SIMILAR"]
+    if sim:
+        st.markdown("**Tag similar to registered equipment â€” choose:**")
+        for p in sim:
+            links[p["key"]] = st.radio(
+                f'{p["eq_type"]} â€” Row {p["row"]}: "{p["tag"]}"',
+                ["LINK", "NEW"], horizontal=True, key=f"pli_{p['key']}",
+                format_func=lambda x, p=p: (f"Link to registered equipment {p['match_tag']}" if x == "LINK"
+                                            else f"Add {p['tag']} as new equipment"))
+    for p in prev:
+        if p["warn"]:
+            st.warning(f"{p['tag']}: {p['warn']}")
+    ar = {"MATCH": "Registered", "SIMILAR": "Similar", "NEW": "New"}
+    show_df([dict(p, plan_ar=db.PLAN_TYPES[p["ptype"]].split(" (")[0],
+                  dep="+".join(p["depts"]), st_ar=ar[p["status"]],
+                  mon=", ".join(db.MONTHS_EN[x - 1] for x in p["months"])) for p in prev],
+            {"eq_type": "Equipment Type", "row": "Row", "tag": "Tag No", "n_tags": "Item Equipment",
+             "location": "Location", "plan_ar": "Plan", "dep": "Executing Party", "mon": "Months",
+             "st_ar": "Equipment in System", "notes": "Notes"}, _h(len(prev), 420))
+    old = db.plan_header(year, prod)
+    if old:
+        st.warning(f"A plan for {year} already exists for this department (last imported {old['imported_at']}). This import will replace "
+                   "only the items for equipment types in this file that have not yet generated a Work Request. "
+                   "Other template types and items with issued requests will remain unchanged.")
+    c = st.columns(2)
+    when = c[0].date_input("Approval Meeting Date", value=None, key="pli_date")
+    minutes = c[1].text_input("Minutes No. (optional)", key="pli_minutes")
+    if st.button("âœ… Import & Approve Plan", type="primary", key="pli_ok"):
+        try:
+            res = db.plan_import(year, prod, prev, links, when, minutes or None, actor=ROLE)
+            done(f"Plan approved {year} for {db.dept_en(prod)}: {res['items']} item(s) "
+                 f"({', '.join(res['types'])})"
+                 + (f" and {res['new_equipment']} new equipment" if res["new_equipment"] else ""))
+        except ValueError as e:
+            st.error(str(e))
+
+
+def pick_multi(rows, rename, key, height=None):
+    """Table for selecting multiple rows; returns the selected rows."""
+    if not rows:
+        st.info("No data available.")
+        return []
+    rows, rename = add_priority_column(rows, rename)
+    rows = filter_bar(rows, rename)
+    if not rows:
+        return []
+    df = _show_blank(pd.DataFrame(rows)[[c for c in rename if c in rows[0]]].rename(columns=rename))
+    ev = st.dataframe(df, hide_index=True, width="stretch", height=height or _h(len(df), 420),
+                      on_select="rerun", selection_mode="multi-row", key=f"{key}_{len(rows)}")
+    return [rows[i] for i in ev.selection.rows if i < len(rows)]
+
+
+def _due_rows(items):
+    out = []
+    for it in items:
+        if it["state"] == "SENT":
+            state = f"Submitted {it['wr_no']} {db.PM_SYMBOL[it['status']]}"
+        elif it["state"] == "OVERDUE":
+            state = f"Overdue by {it['late']} month(s)"
+        else:
+            state = "Due"
+        if it.get("rejected_wr"):
+            state += f" (rejected {it['rejected_wr']} â€” resubmit)"
+        if it.get("unexec"):
+            state += " آ· ًںں§ Retained by Planning decision" if it.get("decision") == "KEPT" \
+                else " آ· ًںں¥ Overdue â€” awaiting decision"
+        out.append(dict(it, month_ar=f"{db.MONTHS_EN[it['month'] - 1]} {it['year']}",
+                        plan_ar=db.PLAN_TYPES[it["plan_type"]].split(" (")[0],
+                        tags_s=", ".join(it["tags"]), depts_s=" + ".join(
+                            db.plan_dept_en(x) for x in it["depts"]), state_ar=state,
+                        loc_s=", ".join(it["locations"])))
+    return out
+
+
+DUE_COLS = {"code": "Item Code", "month_ar": "Month", "eq_type": "Equipment Type", "tags_s": "Equipment",
+            "loc_s": "Location", "plan_ar": "Plan", "depts_s": "Executing Party",
+            "state_ar": "Status", "reason": "Retention Reason", "notes": "Notes"}
+
+
+def _pm_due_tab(prod):
+    """Production Department: plan items become due on the first day of each month; submit one Work Request per item."""
+    st.caption("Annual Plan items due this month (from the first day). Select the items, then submit Work Request(s) "
+               "for each item. Planning will then issue the required Work Orders and Service Requests.")
+    items = cdb("plan_due_items", prod)
+    n_due = sum(1 for i in items if i["state"] != "SENT")
+    opts = {"DUE": f"Not submitted ({n_due})", "SENT": f"Request Submitted ({len(items) - n_due})",
+            "ALL": f"All ({len(items)})"}
+    flt = st.segmented_control("View", list(opts), default="DUE", key=f"pmd_flt_{prod}",
+                               format_func=opts.get, label_visibility="collapsed") or "DUE"
+    shown = [i for i in items if flt == "ALL" or (flt == "SENT") == (i["state"] == "SENT")]
+    sel = pick_multi(_due_rows(shown), DUE_COLS, f"pmd_{prod}_{flt}")
+    todo = [r for r in sel if r["state"] != "SENT"]
+    if ROLE == prod:
+        note = st.text_input("Note to Planning (optional â€” added to each request)", key=f"pmd_note_{prod}")
+        if st.button(f"ًں“¨ Submit Work Request(s) for Selected Items ({len(todo)})", type="primary",
+                     disabled=not todo, key=f"pmd_send_{prod}"):
+            ok, errs = [], []
+            for r in todo:
+                try:
+                    ok.append(db.plan_send_wr(r["ref"], ROLE, note or None))
+                except ValueError as e:
+                    errs.append(f"{r['tags_s']}: {e}")
+            for e in errs:
+                st.error(e)
+            if ok:
+                done(f"Submitted {len(ok)} Work Request(s) to Planning: {', '.join(ok)}"
+                     + (f" â€” failed: {len(errs)}" if errs else ""))
+    else:
+        st.caption("Only the operating Production department is authorized to submit these requests.")
+
+
+def _pm_follow_tab():
+    """Planning: monitor items and record decisions for overdue items (retain in the plan with a reason). No documents are issued before a Production request."""
+    st.caption("Planning does not issue a Work Order, Service Request, or Inspection until Work Request(s) are received from the Production department "
+               "(through Work Request Review). An overdue incomplete item remains in the plan, "
+               "and Planning records the reason for retaining it.")
+    for p in PROD:
+        its = cdb("plan_due_items", p)
+        render_kpi_cards(st, [
+            (f"{db.dept_en(p)} â€” Work Request not submitted", sum(1 for i in its if i["state"] in ("DUE", "OVERDUE")), "Due plan items without a submitted work request", "", "request"),
+            ("Overdue (month elapsed)", sum(1 for i in its if i["state"] == "OVERDUE"), "Items past their planned month and still incomplete", "", "alert"),
+            ("Overdue â€” Unexecuted", sum(1 for i in its if i["unexec"]), "Items still unexecuted after their planned month", "gold", "alert"),
+            ("Request Submitted", sum(1 for i in its if i["state"] == "SENT"), "Plan items with a work request submitted", "", "check"),
+        ])
+    un = [dict(r, prod_s=db.dept_en(r["prod_dept"])) for r in _due_rows(
+        [i for p in PROD for i in cdb("plan_due_items", p) if i["unexec"]])]
+    if not un:
+        st.success("No overdue items.")
+        return
+    waiting = sum(1 for r in un if r.get("decision") != "KEPT")
+    st.markdown(f"**Overdue Incomplete Items ({len(un)}) â€” Awaiting Planning Decision:  {waiting}**")
+    sel = pick_multi(un, {"prod_s": "Production", **DUE_COLS}, "pmf", _h(len(un), 360))
+    with st.form("pmf_form", clear_on_submit=True, border=False):
+        reason = st.text_input("Retention Reason (required), e.g. shutdown unavailable, awaiting spare parts...")
+        if st.form_submit_button(f"ًں“‌ Retain Selected Items with Reason ({len(sel)})", type="primary"):
+            if not sel:
+                st.error("Select at least one item from the table.")
+            elif not reason.strip():
+                st.error("Retention reason is required.")
+            else:
+                errs, ok = [], 0
+                for r in sel:
+                    try:
+                        db.plan_keep(r["code"], reason, ROLE)
+                        ok += 1
+                    except ValueError as e:
+                        errs.append(f"{r['tags_s']}: {e}")
+                for e in errs:
+                    st.error(e)
+                if ok:
+                    done(f"Retention reason recorded for {ok} plan item(s)")
+
+
+def _pm_items_tab(year, prod, dept, ptype):
+    """Plan items by code: search by equipment or code to find the item and all its documents."""
+    st.caption("Each plan item (template row أ— month) has a permanent code shown in the Work Request description and all documents issued against it. "
+               "Search by Tag No. to find the equipment plan items and all related documents, including items shared by multiple equipment tags.")
+    items = cdb("plan_items_list", year, prod, dept, ptype)
+    if not items:
+        st.info("No items exist for this department and plan type in this year.")
+        return
+    rows = [dict(it, month_ar=db.MONTHS_EN[it["month"] - 1], tags_s=", ".join(it["tags"]),
+                 plan_ar=db.PLAN_TYPES[it["plan_type"]].split(" (")[0],
+                 depts_s=" + ".join(db.plan_dept_en(x) for x in it["depts"]),
+                 wr=it["wr_no"] or "â€”", loc_s=", ".join(it["locations"]),
+                 state=((("ًںں§ " if it["decision"] == "KEPT" else "ًںں¥ ") + "Overdue â€” ")
+                        if it["unexec"] else f"{db.PM_SYMBOL[it['status']]} ")
+                       + db.PM_STATUS_AR[it["status"]])
+            for it in items]
+    sel, detail = record_browser(rows, {"code": "Item Code", "month_ar": "Month", "eq_type": "Equipment Type",
+                                        "tags_s": "Equipment", "loc_s": "Location", "plan_ar": "Plan",
+                                        "depts_s": "Executing Party", "wr": "Work Request", "state": "Status",
+                                        "reason": "Retention Reason", "notes": "Notes"},
+                                 f"pmi_{year}_{prod}_{dept}_{ptype}", title="Annual Plan Items",
+                                 height=_h(len(rows), 380),
+                                 panel_height=1200 if ROLE in MAINT else 900,
+                                 table_height=1100 if ROLE in MAINT else 800)
+    if sel and sel["code"]:
+        with detail:
+            # Document-style header for the selected Annual Plan item.
+            st.markdown("**Document Header**")
+            header_cols = st.columns(3)
+            for col, label, value in (
+                (header_cols[0], "Plan Item Code", sel.get("code") or "â€”"),
+                (header_cols[1], "Planned Month", sel.get("month_ar") or "â€”"),
+                (header_cols[2], "Plan Year", sel.get("year") or "â€”"),
+            ):
+                with col:
+                    st.caption(label)
+                    st.markdown(f"**{value}**")
+
+            st.markdown("**Basic Information**")
+            left, right = st.columns(2)
+            with left:
+                st.caption("Equipment Type")
+                st.write(sel.get("eq_type") or "â€”")
+                st.caption("Equipment Tags")
+                st.write(sel.get("tags_s") or "â€”")
+                st.caption("Location")
+                st.write(sel.get("loc_s") or "â€”")
+            with right:
+                st.caption("Production Department")
+                st.write(db.dept_en(sel.get("prod_dept")) or "â€”")
+                st.caption("Executing Departments")
+                st.write(sel.get("depts_s") or "â€”")
+                st.caption("Plan Type")
+                st.write(sel.get("plan_ar") or "â€”")
+
+            with st.expander("Full Details", expanded=False):
+                full_details = [
+                    ("Plan Item Code", sel.get("code")),
+                    ("Production Department", db.dept_en(sel.get("prod_dept"))),
+                    ("Year", sel.get("year")),
+                    ("Month", sel.get("month_ar")),
+                    ("Equipment Type", sel.get("eq_type")),
+                    ("Equipment Tags", sel.get("tags_s")),
+                    ("Locations", sel.get("loc_s")),
+                    ("Plan Type", sel.get("plan_ar")),
+                    ("Executing Departments", sel.get("depts_s")),
+                    ("Work Request", sel.get("wr") if sel.get("wr") != "â€”" else None),
+                    ("Decision", sel.get("decision")),
+                    ("Retention Reason", sel.get("reason")),
+                    ("Notes", sel.get("notes")),
+                ]
+                for start in range(0, len(full_details), 2):
+                    cols = st.columns(2)
+                    for col, (label, value) in zip(cols, full_details[start:start + 2]):
+                        with col:
+                            st.caption(label)
+                            st.write(value if value not in (None, "") else "â€”")
+
+            status_tab, documents_tab, history_tab = st.tabs(
+                ["Status", "Related Documents", "Plan History"]
+            )
+            with status_tab:
+                st.markdown("**Current Status**")
+                status_label = db.PM_STATUS_AR.get(
+                    sel.get("status"), sel.get("status") or "â€”"
+                )
+                status_col, decision_col = st.columns(2)
+                with status_col:
+                    st.caption("Plan Item Status")
+                    st.markdown(f"**{status_label}**")
+                    st.caption("Schedule State")
+                    st.write(sel.get("state") or "â€”")
+                with decision_col:
+                    st.caption("Planning Decision")
+                    st.write(sel.get("decision") or "No retention decision")
+                    st.caption("Work Request")
+                    st.write(sel.get("wr") if sel.get("wr") != "â€”" else "Not submitted")
+                if sel.get("unexec"):
+                    if sel.get("decision") == "KEPT":
+                        st.info("This overdue item was retained in the approved plan.")
+                    else:
+                        st.warning("This item is overdue and is awaiting a Planning retention decision.")
+                    if sel.get("reason"):
+                        st.markdown("**Retention Reason**")
+                        st.write(sel["reason"])
+                elif sel.get("status") == "C":
+                    st.success("All linked work for this plan item is complete.")
+                if sel.get("notes"):
+                    st.markdown("**Plan Notes**")
+                    st.write(sel["notes"])
+
+            with documents_tab:
+                docs = db.plan_code_docs(sel["code"])
+                if docs:
+                    docs = sorted(
+                        docs,
+                        key=lambda row: (row.get("doc_date") or "", row.get("doc_no") or ""),
+                    )
+                    show_df(
+                        docs,
+                        {"kind": "Type", "doc_no": "No.", "doc_date": "Date",
+                         "status_ar": "Status", "progress": "Progress %",
+                         "description": "Description"},
+                        _h(len(docs), 300),
+                    )
+                else:
+                    st.caption("No related documents have been issued for this item.")
+
+            with history_tab:
+                history = db.plan_events(sel["code"])
+                if history:
+                    history_rows = [{
+                        "Date / Time": event.get("ts") or "â€”",
+                        "Recorded By": db.dept_en(event.get("actor")) or event.get("actor") or "â€”",
+                        "Decision": "Retained in Annual Plan",
+                        "Reason": event.get("note") or "â€”",
+                    } for event in history]
+                    show_df(history_rows, None, _h(len(history_rows), 300))
+                else:
+                    st.caption("No plan decisions have been recorded for this item.")
+    
+def page_pm_plan():
+    render_maintenance_plan(
+        st=st, date=date, role=ROLE, production_departments=PROD,
+        maintenance_departments=MAINT, db=db, grid_view=_pm_grid_view,
+        items_tab=_pm_items_tab, follow_tab=_pm_follow_tab,
+        template_tab=_pm_template_tab, import_tab=_pm_import_tab, due_tab=_pm_due_tab,
+    )
