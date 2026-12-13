@@ -3,7 +3,7 @@
 
 def create_maintenance_page_renderers(
     *,
-    st, db, pd, date, role, maint_depts, manpower_labels,
+    st, db, pd, date, role, dept_user, maint_depts, manpower_labels,
     render_maintenance_home, render_daily_work_hours,
     render_maintenance_daily_report, render_service_requests,
     render_planning_settings, render_kpi_cards, job_rows,
@@ -36,7 +36,7 @@ def create_maintenance_page_renderers(
             st=st, db=db, ROLE=role, date=date, with_equip=with_equip,
             fmt_prio=fmt_prio, fmt_status=fmt_status, record_browser=record_browser,
             _h=table_height, priority_badge=priority_badge, ltr=ltr, seg=seg, show_df=show_df,
-            rerun_current_page=rerun_page, _dept_user=None,
+            rerun_current_page=rerun_page, _dept_user=dept_user,
             show_timeline=show_timeline,
         )
 
