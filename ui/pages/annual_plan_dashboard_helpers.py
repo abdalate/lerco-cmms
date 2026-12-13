@@ -47,7 +47,7 @@ def create_annual_plan_dashboard_helpers(*, st, date, db, PROD, render_kpi_cards
             "Status": db.PM_STATUS_AR.get(item.get("status"), item.get("status") or "—"),
             "Overdue": "Yes" if item["month"] < today.month and item.get("status") != "C" else "No",
         } for item in items]
-        show_df(detail_rows, height=_h(len(detail_rows), 360))
+        show_df(detail_rows, height=table_height(len(detail_rows), 360))
 
     return {
         "annual_plan_dashboard_rows": _annual_plan_dashboard_rows,
