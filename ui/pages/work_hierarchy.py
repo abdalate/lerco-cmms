@@ -1,0 +1,49 @@
+"""Shared hierarchical row builder for work group and planning reports."""
+
+
+def create_work_hierarchy_helpers(*, db, fmt_status):
+    """Build shared work hierarchy callbacks from application services."""
+
+    def _wr_label(w):
+        """Work Request status: before conversion it reflects the request itself; after conversion it reflects all issued documents."""
+        if w["wr_status"] in ("NEW", "STUDY", "REJECTED"):
+            return db.WR_STATUS.get(w["wr_status"], w["wr_status"])
+        return fmt_status(w["status"])
+    
+    
+    def hier_rows(works, hours=True):
+        """Hierarchical table rows: Work Group ← Work Request(s) ← (Work Order / Service Request / Inspection Request)."""
+        flat = []
+    
+        def row(pad, kind, key, desc, notes, equip, party, status, prog, mh, st_, en_):
+            r = {"No.": pad + key, "Description": desc, "Equipment": equip or "",
+                 "Department": party, "Status": status, "Progress %": prog,
+                 "Started": st_ or "—", "End Date": en_ or "—"}
+            if hours:
+                r["Today's Hours"] = mh
+            r["Notes"] = notes or ""
+            flat.append(r)
+    
+        def wr_rows(w, wpad, cpad):
+            party = db.dept_en(w["requesting_dept"]) + (
+                f" → {db.dept_en(w['exec_dept'])}" if w["exec_dept"] else "")
+            row(wpad, "WR", w["key"], w["title"], w.get("notes"), w["equip"], party, _wr_label(w),
+                w["progress"], w["mh_today"], w["start_date"], w["end_date"])
+            for c in w["children"]:
+                row(cpad, c["kind"], c["doc_no"], c["description"], c.get("notes"), "", c["party"],
+                    fmt_status(c["status"]), c["progress"], c["mh_today"],
+                    c["start_date"], c["end_date"])
+    
+        for w in works:
+            if w["kind"] == "WG":
+                row("", "WG", w["key"], w["title"], w.get("notes") or w.get("remarks"), w["equip"],
+                    db.dept_en(w["requesting_dept"]) if w["requesting_dept"] else "",
+                    fmt_status(w["status"]), w["progress"], w["mh_today"],
+                    w["start_date"], w["end_date"])
+                for x in w["wrs"]:
+                    wr_rows(x, "   └ ", "        └ ")
+            else:
+                wr_rows(w, "", "   └ ")
+        return flat
+
+    return hier_rows
