@@ -415,7 +415,7 @@ REQUEST_PAGE_RENDERERS = create_request_page_renderers(
     record_table_height=RECORD_BROWSER_TABLE_HEIGHT,
     record_panel_height=RECORD_BROWSER_PANEL_HEIGHT, rerun_page=rerun_current_page,
     render_request_record=_render_my_request_record, sent_reports=_sent_reports,
-    table=show_df, table_height=_h, stepper=stepper,
+    record_browser=record_browser, show_df=show_df, table_height=_h, stepper=stepper,
     priority_badge=priority_badge, show_timeline=show_timeline,
 )
 page_my_requests = REQUEST_PAGE_RENDERERS["page_my_requests"]
