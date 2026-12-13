@@ -298,7 +298,7 @@ def rerun_current_page():
 
 
 TABLE_HELPERS = create_table_helpers(
-    st=st, pd=pd, _show_blank=_show_blank, fmt_prio=fmt_prio,
+    st=st, pd=pd, _show_blank=_show_blank, fmt_prio=fmt_prio, _h=_h,
     rerun_current_page=rerun_current_page,
 )
 style_priority_df = TABLE_HELPERS["style_priority_df"]
