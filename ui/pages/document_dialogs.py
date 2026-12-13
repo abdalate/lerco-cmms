@@ -4,7 +4,7 @@
 def create_document_dialogs(
     *,
     st, pd, db, date, ROLE, PROD, MAINT, seg, fmt_prio, fmt_cat,
-    equip_inputs, register_equipment_master_values, phone_is_valid,
+    equip_inputs, _master_select, register_equipment_master_values, phone_is_valid,
     done, tir_form, dept_user,
 ):
     """Create document dialogs with app services supplied explicitly."""
