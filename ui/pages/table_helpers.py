@@ -219,13 +219,6 @@ def create_table_helpers(*, st, pd, _show_blank, fmt_prio, rerun_current_page):
         st.caption("👈 " + txt)
     
     
-    def rerun_current_page():
-        """Rerun after an action without resetting the selected department page."""
-        role = st.session_state.get("role", "PLN")
-        menu_key = f"menu_{role}"
-        st.session_state["_return_menu_role"] = role
-        st.session_state["_return_menu"] = st.session_state.get(menu_key)
-        st.rerun()
 
     return {
         "style_priority_df": style_priority_df,
