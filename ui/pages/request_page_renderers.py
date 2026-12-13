@@ -10,7 +10,7 @@ def create_request_page_renderers(
     with_equipment, executor_label, priority_label, status_label,
     apply_table_controls, pd, show_blank, priority_frame,
     record_table_height, record_panel_height, rerun_page,
-    render_request_record, table, table_height, stepper,
+    render_request_record, sent_reports, table, table_height, stepper,
     priority_badge, show_timeline,
 ):
     """Build request-related page adapters with explicit dependencies."""
