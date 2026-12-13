@@ -58,6 +58,7 @@ from ui.pages.table_helpers import create_table_helpers
 from ui.pages.common_helpers import create_common_helpers
 from ui.pages.runtime_helpers import create_runtime_helpers
 from ui.pages.menu_helpers import build_department_menu
+from ui.pages.maintenance_page_renderers import create_maintenance_page_renderers
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -400,51 +401,34 @@ def page_wr_review():
 # الصيانة (M / E / I): Work Orders + Today's Hours
 # ----------------------------------------------------------------------------
 
-def page_maint_home():
-    render_maintenance_home(
-        st=st, db=db, date=date, dept=ROLE,
-        render_kpi_cards=render_kpi_cards, job_rows=job_rows,
-        apply_table_controls=apply_table_controls, record_browser=record_browser,
-        table_height=_h, job_readonly=_job_readonly,
-    )
-
-
-# ----------------------------------------------------------------------------
 MP_LABELS = {"approved": "Approved", "supervisors": "Available Supervisors",
              "technicians": "Available Technicians", "leave_n": "Leave", "absent": "Absent",
              "sick": "Sick", "in_train": "Internal Training", "ex_train": "External Training",
              "shift_rest": "Shift Rest", "other": "Other", "contract": "Contracts"}
 
 
-def page_hours(embedded=False):
-    render_daily_work_hours(
-        st=st, db=db, pd=pd, date=date, role=ROLE, maint_depts=MAINT,
-        select_department=seg, manpower_labels=MP_LABELS,
-        number_value=_num, status_label=fmt_status,
-        render_kpi_cards=render_kpi_cards, rerun_page=rerun_current_page,
-        actor_name=_dept_user["display_name"], embedded=embedded,
-    )
-
-
-def page_sr():
-    render_service_requests(
-        st=st, db=db, ROLE=ROLE, date=date, with_equip=with_equip,
-        fmt_prio=fmt_prio, fmt_status=fmt_status, record_browser=record_browser,
-        _h=_h, priority_badge=priority_badge, ltr=ltr, seg=seg, show_df=show_df,
-        rerun_current_page=rerun_current_page, _dept_user=_dept_user,
-        show_timeline=show_timeline,
-    )
-
-def page_daily():
-    render_maintenance_daily_report(
-        st=st, pd=pd, date=date, db=db, role=ROLE, maint_depts=MAINT,
-        select_department=seg, manpower_labels=MP_LABELS,
-        render_kpi_cards=render_kpi_cards,
-        report_builder=report.build_daily_xlsx, show_df=show_df,
-    )
-
-def page_planning_settings():
-    render_planning_settings(st=st, db=db, role=ROLE, done=done)
+MAINTENANCE_PAGE_RENDERERS = create_maintenance_page_renderers(
+    st=st, db=db, pd=pd, date=date, role=ROLE, dept_user=_dept_user,
+    maint_depts=MAINT, manpower_labels=MP_LABELS,
+    render_maintenance_home=render_maintenance_home,
+    render_daily_work_hours=render_daily_work_hours,
+    render_maintenance_daily_report=render_maintenance_daily_report,
+    render_service_requests=render_service_requests,
+    render_planning_settings=render_planning_settings,
+    render_kpi_cards=render_kpi_cards, job_rows=job_rows,
+    apply_table_controls=apply_table_controls, record_browser=record_browser,
+    table_height=_h, job_readonly=_job_readonly, select_department=seg,
+    number_value=_num, status_label=fmt_status, rerun_page=rerun_current_page,
+    actor_name=_dept_user["display_name"], fmt_prio=fmt_prio, fmt_status=fmt_status,
+    with_equip=with_equip, priority_badge=priority_badge, ltr=ltr, seg=seg,
+    show_df=show_df, show_timeline=show_timeline,
+    report_builder=report.build_daily_xlsx, done=done,
+)
+page_maint_home = MAINTENANCE_PAGE_RENDERERS["page_maint_home"]
+page_hours = MAINTENANCE_PAGE_RENDERERS["page_hours"]
+page_sr = MAINTENANCE_PAGE_RENDERERS["page_sr"]
+page_daily = MAINTENANCE_PAGE_RENDERERS["page_daily"]
+page_planning_settings = MAINTENANCE_PAGE_RENDERERS["page_planning_settings"]
 
 # ----------------------------------------------------------------------------
 # Master Data
