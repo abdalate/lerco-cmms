@@ -52,6 +52,7 @@ from ui.pages.admin_helpers import create_admin_helpers
 from ui.pages.document_dialogs import create_document_dialogs
 from ui.pages.annual_plan_dashboard_helpers import create_annual_plan_dashboard_helpers
 from ui.pages.activity_timeline_helpers import create_activity_timeline_helpers
+from ui.pages.equipment_helpers import create_equipment_helpers
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -500,65 +501,12 @@ def phone_is_valid(value):
     return not value or value.isdigit()
 
 
-def _master_select(category, label, current, key):
-    """Choose an existing shared value or type a new one without leaving the form."""
-    rows = db.list_master_data(category)
-    values = [r["value"] for r in rows]
-    current = (current or "").strip()
-    if current and current not in values:
-        values.append(current)
-    c1, c2 = st.columns([3, 2])
-    selected = c1.selectbox(
-        label, [""] + sorted(values, key=str.casefold),
-        index=(sorted([""] + values, key=str.casefold).index(current)
-               if current in values else 0),
-        key=f"{key}_select", placeholder="Search or select…")
-    typed = c2.text_input(f"Add new {label}", key=f"{key}_new",
-                          placeholder="Type a new value…").strip()
-    if typed and selected and typed.casefold() != selected.casefold():
-        st.warning(f"New value will be used: {typed}")
-    return typed or selected
-
-
-def equip_inputs(base, key="equipment"):
-    """Equipment identification from shared searchable catalogs with in-form entry."""
-    c1, c2 = st.columns([3, 2])
-    tag_values = [r["value"] for r in db.list_master_data("TAG")]
-    current_tag = (base.get("tag_no") or "").strip()
-    if current_tag and current_tag not in tag_values:
-        tag_values.append(current_tag)
-    tag_selected = c1.selectbox(
-        "Equipment Tag No. (if available)",
-        [""] + sorted(tag_values, key=str.casefold),
-        index=(sorted([""] + tag_values, key=str.casefold).index(current_tag)
-               if current_tag in tag_values else 0),
-        key=f"{key}_tag", placeholder="Search or select Tag No.")
-    tag_typed = c2.text_input("Add new Tag No.", key=f"{key}_tag_new",
-                              placeholder="Type a new Tag No.…").strip()
-    tag = tag_typed or tag_selected
-    name = _master_select("EQUIPMENT_NAME", "Equipment Name",
-                          base.get("name") or base.get("equipment_name"),
-                          f"{key}_name")
-    loc = _master_select("LOCATION", "Location / Zone", base.get("location"),
-                         f"{key}_location")
-    return tag or "", name or "", loc or ""
-
-
-def _register_equipment_master_values(tag, name, location):
-    """Publish newly entered equipment identifiers to the shared catalog."""
-    actor = _dept_user["username"]
-    for category, value in (("TAG", tag), ("EQUIPMENT_NAME", name), ("LOCATION", location)):
-        value = (value or "").strip()
-        if not value:
-            continue
-        existing = [r for r in db.list_master_data(category, include_inactive=True)
-                    if r["value"].casefold() == value.casefold()]
-        if existing:
-            if not existing[0]["active"]:
-                raise ValueError(f"{category} '{value}' is inactive; contact the administrator.")
-            continue
-        db.add_master_data(category, value, actor, ROLE)
-
+EQUIPMENT_HELPERS = create_equipment_helpers(
+    st=st, db=db, dept_user=_dept_user, role=ROLE,
+)
+_master_select = EQUIPMENT_HELPERS["master_select"]
+equip_inputs = EQUIPMENT_HELPERS["equipment_inputs"]
+_register_equipment_master_values = EQUIPMENT_HELPERS["register_equipment_master_values"]
 
 ACTIVITY_TIMELINE_HELPERS = create_activity_timeline_helpers(st=st, db=db)
 EVENT_AR = ACTIVITY_TIMELINE_HELPERS["event_labels"]
