@@ -28,7 +28,7 @@ def build_department_menu(*, role, production_departments, pages):
                 ("dash", "📈 Inspection Dashboard", pages["inspection_dashboard"]),
                 ("daily", "📄 Daily Report", pages["inspection_daily_report"]),
                 ("monthly", "📅 Monthly Report", pages["monthly_report"])]
-    return [("home", "🏠 Work Orders", pages["maintenance_home"]),
+    return [("home", "🏠 Home", pages["maintenance_home"]),
             ("hours", "⏱️ Daily Work Hours", pages["daily_work_hours"]),
             ("dash", "📈 Department Dashboard", pages["department_dashboard"]),
             ("track", "🧰 Work Order", pages["work_order_tracking"]),
