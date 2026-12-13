@@ -181,3 +181,138 @@ def render_work_groups(
 
         with timeline_tab:
             show_timeline(no, 400)
+
+
+def create_work_group_dialogs(
+    *,
+    st,
+    db,
+    date,
+    ROLE,
+    PROD,
+    seg,
+    equip_inputs,
+    register_equipment_master_values,
+    done,
+    table_pick,
+):
+    """Create the Work Group dialogs with dependencies supplied by the app."""
+
+    @st.dialog("New Work Group", width="large")
+    def dlg_group():
+        free = db.query(
+            "SELECT doc_no, description FROM work_requests WHERE group_no IS NULL"
+            " AND status!='REJECTED' ORDER BY doc_date DESC, doc_no DESC"
+        )
+        names = {
+            w["doc_no"]: f"{w['doc_no']} — {(w['description'] or '')[:45]}"
+            for w in free
+        }
+        with st.form("wg_form", border=False):
+            c1, c2 = st.columns(2)
+            issue_date = c1.date_input("Issue Date", value=date.today(), disabled=True)
+            title = c2.text_input("Work Title")
+            req = seg(
+                "Requesting Department", [""] + PROD, "wg_req",
+                lambda x: "—" if not x else db.dept_en(x),
+            )
+            tag, ename, loc = equip_inputs({}, "equip_group")
+            notes = st.text_area(
+                "Notes", height=75, key="wg_notes",
+                help="Optional notes about this combined job.",
+            )
+            wrs = st.multiselect(
+                "Link Work Requests (WR)", list(names), format_func=names.get,
+                help="Only the Work Request is linked; its Work Orders, Services, and Inspections appear "
+                     "under the Work Group automatically.",
+            )
+            if st.form_submit_button("Create", type="primary"):
+                try:
+                    register_equipment_master_values(tag, ename, loc)
+                    no = db.create_group(
+                        issue_date, title, req or None, tag, ename, loc,
+                        actor=ROLE, wr_nos=wrs, notes=notes,
+                    )
+                    done(
+                        f"Created — {no}"
+                        + (f" and linked {len(wrs)} Work Request(s)" if wrs else "")
+                    )
+                except ValueError as exc:
+                    st.error(str(exc))
+
+    @st.dialog("Manage Work Request Links", width="large")
+    def dlg_link(group_no):
+        st.markdown(f"Work Group: **{group_no}**")
+        rows = db.query(
+            "SELECT doc_no, doc_date, requesting_dept, description, notes, status, group_no "
+            "FROM work_requests ORDER BY doc_date DESC, doc_no DESC"
+        )
+        for row in rows:
+            row["requesting_dept"] = db.dept_en(row["requesting_dept"])
+            row["status"] = db.WR_STATUS.get(row["status"], row["status"])
+
+        linked = [row for row in rows if row.get("group_no") == group_no]
+        unlinked = [row for row in rows if not row.get("group_no")]
+
+        st.markdown("### Currently linked Work Requests")
+        if linked:
+            labels = {
+                row["doc_no"]: (
+                    f'{row["doc_no"]} | {row.get("requesting_dept") or "—"} | '
+                    f'{row.get("description") or "—"}'
+                )
+                for row in linked
+            }
+            selected_unlink = st.selectbox(
+                "Select a linked Work Request to remove from this Work Group",
+                options=list(labels),
+                format_func=lambda value: labels[value],
+                key=f"wg_unlink_select_{group_no}",
+            )
+            selected_row = next(
+                row for row in linked if row["doc_no"] == selected_unlink
+            )
+            if selected_row.get("notes"):
+                st.caption(f'Notes: {selected_row["notes"]}')
+            if st.button(
+                f"✂️ Unlink {selected_unlink}",
+                type="secondary",
+                key=f"wg_unlink_btn_{group_no}",
+            ):
+                try:
+                    db.link_to_group(selected_unlink, None, ROLE)
+                    done(f"Unlinked {selected_unlink} from {group_no}")
+                except ValueError as exc:
+                    st.error(str(exc))
+        else:
+            st.info("No Work Requests are currently linked to this Work Group.")
+
+        st.divider()
+        st.markdown("### Link an unassigned Work Request")
+        if unlinked:
+            selected = table_pick(
+                unlinked,
+                {
+                    "doc_no": "No.", "doc_date": "Date",
+                    "requesting_dept": "Requester", "description": "Description",
+                    "notes": "Notes", "status": "Status",
+                },
+                f"wg_link_tbl_{group_no}", height=260,
+            )
+            if selected:
+                if selected.get("notes"):
+                    st.info(f'Notes: {selected["notes"]}')
+                if st.button(
+                    f"🔗 Link {selected['doc_no']}",
+                    type="primary",
+                    key=f"wg_link_btn_{group_no}",
+                ):
+                    try:
+                        db.link_to_group(selected["doc_no"], group_no, ROLE)
+                        done(f"Linked {selected['doc_no']} to {group_no}")
+                    except ValueError as exc:
+                        st.error(str(exc))
+        else:
+            st.info("There are no unassigned Work Requests available to link.")
+
+    return dlg_group, dlg_link
