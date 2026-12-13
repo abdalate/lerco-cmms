@@ -25,6 +25,7 @@ from services.planning import build_planning_view_model
 from ui.pages.production_dashboard import render_production_dashboard
 from ui.pages.production_home import render_production_home
 from ui.pages.planning_dashboard import render_planning_dashboard
+from ui.planning import render_planning_home
 from ui.pages.department_dashboard import render_department_dashboard
 from ui.pages.inspection_home import render_inspection_home
 from ui.pages.inspection_dashboard import render_inspection_dashboard
