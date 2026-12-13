@@ -559,31 +559,25 @@ def page_pm_plan():
 
 
 # ----------------------------------------------------------------------------
-# Page adapters for Production, Inspection, and Work Order tracking
+# Production, Inspection, and Work Order page adapters
 # ----------------------------------------------------------------------------
-def page_production_home():
-    render_production_home(
-        st=st, db=db, date=date, dept=ROLE,
-        render_kpi_cards=render_kpi_cards,
-        render_my_requests=lambda read_only=False: page_my_requests(read_only=read_only),
-    )
+from ui.pages.operational_page_renderers import create_operational_page_renderers
 
-
-def page_inspection_home():
-    render_inspection_home(
-        st=st, db=db, date=date, render_kpi_cards=render_kpi_cards,
-        render_inspection_page=lambda read_only=False: page_tir(read_only=read_only),
-    )
-
-
-def page_tracking():
-    render_work_order_tracking(
-        st=st, db=db, role=ROLE, maintenance_departments=MAINT,
-        fmt_status=fmt_status, fmt_category=fmt_cat,
-        with_equipment=with_equip, apply_table_controls=apply_table_controls,
-        record_browser=record_browser, table_height=_h,
-        job_readonly=_job_readonly, job_editable=_job_editable,
-    )
+OPERATIONAL_PAGE_RENDERERS = create_operational_page_renderers(
+    st=st, db=db, date=date, role=ROLE, maintenance_departments=MAINT,
+    render_production_home=render_production_home,
+    render_inspection_home=render_inspection_home,
+    render_work_order_tracking=render_work_order_tracking,
+    render_kpi_cards=render_kpi_cards,
+    render_my_requests=lambda read_only=False: page_my_requests(read_only=read_only),
+    render_inspection_page=lambda read_only=False: page_tir(read_only=read_only),
+    fmt_status=fmt_status, fmt_category=fmt_cat, with_equipment=with_equip,
+    apply_table_controls=apply_table_controls, record_browser=record_browser,
+    table_height=_h, job_readonly=_job_readonly, job_editable=_job_editable,
+)
+page_production_home = OPERATIONAL_PAGE_RENDERERS["page_production_home"]
+page_inspection_home = OPERATIONAL_PAGE_RENDERERS["page_inspection_home"]
+page_tracking = OPERATIONAL_PAGE_RENDERERS["page_tracking"]
 
 
 # ----------------------------------------------------------------------------
