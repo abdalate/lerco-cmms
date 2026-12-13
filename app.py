@@ -556,14 +556,16 @@ def _register_equipment_master_values(tag, name, location):
         if existing:
             if not existing[0]["active"]:
                 raise ValueError(f"{category} '{value}' is inactive; contact the administrator.")
+            continue
+        db.add_master_data(category, value, actor, ROLE)
+
+
 ACTIVITY_TIMELINE_HELPERS = create_activity_timeline_helpers(st=st, db=db)
 EVENT_AR = ACTIVITY_TIMELINE_HELPERS["event_labels"]
 EVENT_CATEGORY = ACTIVITY_TIMELINE_HELPERS["event_categories"]
 stepper = ACTIVITY_TIMELINE_HELPERS["stepper"]
 show_timeline = ACTIVITY_TIMELINE_HELPERS["show_timeline"]
-show_timeline_section = ACTIVITY_TIMELINE_HELPERS["show_timeline_section"]th st.expander(title, expanded=expanded):
-        show_timeline(doc_no, height)
-
+show_timeline_section = ACTIVITY_TIMELINE_HELPERS["show_timeline_section"]
 
 JOB_COLS = {"doc_no": "No.", "doc_type": "Type", "doc_date": "Date", "equip": "Equipment",
             "description": "Description", "category": "Maintenance", "priority": "Priority",
