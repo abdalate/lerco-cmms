@@ -736,6 +736,7 @@ def job_rows(jobs):
 DOCUMENT_DIALOGS = create_document_dialogs(
     st=st, pd=pd, db=db, date=date, ROLE=ROLE, PROD=PROD, MAINT=MAINT,
     seg=seg, fmt_prio=fmt_prio, fmt_cat=fmt_cat, equip_inputs=equip_inputs,
+    _master_select=_master_select,
     register_equipment_master_values=_register_equipment_master_values,
     phone_is_valid=phone_is_valid, done=done, tir_form=tir_form,
     dept_user=_dept_user,
