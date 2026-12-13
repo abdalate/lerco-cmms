@@ -34,6 +34,7 @@ from ui.pages.maintenance_daily_report import render_maintenance_daily_report
 from ui.pages.planning_settings import render_planning_settings
 from ui.pages.monthly_report import render_monthly_report
 from ui.pages.maintenance_plan import render_maintenance_plan
+from ui.pages.maintenance_plan_helpers import create_maintenance_plan_helpers
 from ui.pages.planning_daily_report import render_planning_daily_report
 from ui.pages.work_order_tracking import render_work_order_tracking
 from ui.pages.other_work_request import render_other_work_request
@@ -3429,6 +3430,20 @@ def _pm_items_tab(year, prod, dept, ptype):
                 else:
                     st.caption("No plan decisions have been recorded for this item.")
     
+_pm_plan_callbacks = create_maintenance_plan_helpers(
+    st=st, pd=pd, db=db, report=report, date=date, ROLE=ROLE, PROD=PROD, MAINT=MAINT,
+    cdb=cdb, render_kpi_cards=render_kpi_cards, show_df=show_df, _h=_h, ltr=ltr, seg=seg, done=done,
+    add_priority_column=add_priority_column, filter_bar=filter_bar,
+    _show_blank=_show_blank, record_browser=record_browser,
+)
+_pm_grid_view = _pm_plan_callbacks["grid_view"]
+_pm_items_tab = _pm_plan_callbacks["items_tab"]
+_pm_follow_tab = _pm_plan_callbacks["follow_tab"]
+_pm_template_tab = _pm_plan_callbacks["template_tab"]
+_pm_import_tab = _pm_plan_callbacks["import_tab"]
+_pm_due_tab = _pm_plan_callbacks["due_tab"]
+
+
 def page_pm_plan():
     render_maintenance_plan(
         st=st, date=date, role=ROLE, production_departments=PROD,
