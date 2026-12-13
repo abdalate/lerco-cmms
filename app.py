@@ -14,7 +14,7 @@ import report
 import monthly
 import tir_form
 from ui.charts import render_bar_chart, render_completion_bar, render_line_chart
-from ui.planning import render_planning_home
+from ui.pages.planning_home_page_renderer import create_planning_home_page_renderer
 from ui.kpi import render_kpi_cards
 from ui.header import render_lerco_brand
 from ui.navigation import render_navigation
@@ -356,18 +356,11 @@ _job_readonly, _job_editable = create_job_detail_helpers(
 )
 
 
-# ----------------------------------------------------------------------------
-@st.fragment
-def page_planning_home():
-    """Render Planning home in isolation; widget changes rerun this fragment only."""
-    current_version = db.data_version()
-    current_day = date.today().isoformat()
-    view_model = _cached_planning_home_view_model(
-        current_version, current_day
-    )
-    render_planning_home(
-        st=st, pd=pd, view_model=view_model,
-    )
+page_planning_home = create_planning_home_page_renderer(
+    st=st, pd=pd, db=db, date=date,
+    cached_view_model=_cached_planning_home_view_model,
+    render_planning_home=render_planning_home,
+)
 # الصيانة (M / E / I): Work Orders + Today's Hours
 # ----------------------------------------------------------------------------
 
