@@ -56,6 +56,7 @@ from ui.pages.activity_timeline_helpers import create_activity_timeline_helpers
 from ui.pages.equipment_helpers import create_equipment_helpers
 from ui.pages.table_helpers import create_table_helpers
 from ui.pages.common_helpers import create_common_helpers
+from ui.pages.runtime_helpers import create_runtime_helpers
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -93,21 +94,6 @@ MAINT = db.dept_codes("MAINTENANCE")
 def ltr(x):
     """Return a value without RTL isolation; the interface is left-to-right."""
     return str(x)
-
-
-def _show_blank(df):
-    """Replace empty values (None) with an em dash in displayed tables."""
-    for c in df.columns:
-        if not pd.api.types.is_numeric_dtype(df[c]):
-            df[c] = df[c].astype(object).where(df[c].notna(), "—").replace("", "—")
-    return df
-
-
-def seg(label, options, key, fmt=str, default=None):
-    """Direct selection using buttons instead of a dropdown."""
-    d = default if default in options else options[0]
-    v = st.segmented_control(label, options, format_func=fmt, default=d, key=key)
-    return v or d
 
 
 # ----------------------------------------------------------------------------
@@ -229,6 +215,14 @@ rerun_current_page = COMMON_HELPERS["rerun_current_page"]
 done = COMMON_HELPERS["done"]
 phone_is_valid = COMMON_HELPERS["phone_is_valid"]
 
+RUNTIME_HELPERS = create_runtime_helpers(
+    st=st, pd=pd, with_equip=with_equip, fmt_cat=fmt_cat, fmt_prio=fmt_prio,
+)
+_show_blank = RUNTIME_HELPERS["show_blank"]
+seg = RUNTIME_HELPERS["seg"]
+_num = RUNTIME_HELPERS["number_value"]
+job_rows = RUNTIME_HELPERS["job_rows"]
+
 
 @st.cache_data(show_spinner=False, max_entries=8)
 def _cached_planning_home_view_model(data_version, day):
@@ -279,14 +273,6 @@ show_timeline_section = ACTIVITY_TIMELINE_HELPERS["show_timeline_section"]
 JOB_COLS = {"doc_no": "No.", "doc_type": "Type", "doc_date": "Date", "equip": "Equipment",
             "description": "Description", "category": "Maintenance", "priority": "Priority",
             "stage": "Stage", "progress": "Progress %", "age": "Age (days)"}
-
-
-def job_rows(jobs):
-    out = with_equip([dict(j) for j in jobs])
-    for j in out:
-        j["category"] = fmt_cat(j["category"] if j.get("cat_set", 1) else None)
-        j["priority"] = fmt_prio(j["priority"])
-    return out
 
 
 # ============================================================================
@@ -482,10 +468,6 @@ MP_LABELS = {"approved": "Approved", "supervisors": "Available Supervisors",
              "technicians": "Available Technicians", "leave_n": "Leave", "absent": "Absent",
              "sick": "Sick", "in_train": "Internal Training", "ex_train": "External Training",
              "shift_rest": "Shift Rest", "other": "Other", "contract": "Contracts"}
-
-
-def _num(x):
-    return 0.0 if x is None or pd.isna(x) else float(x)
 
 
 def page_hours(embedded=False):
