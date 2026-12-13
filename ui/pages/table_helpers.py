@@ -1,6 +1,6 @@
 """Shared table formatting, filtering, and record-browser helpers."""
 
-def create_table_helpers(*, st, pd, _show_blank, fmt_prio, rerun_current_page):
+def create_table_helpers(*, st, pd, _show_blank, fmt_prio, _h, rerun_current_page):
     """Build table helpers while keeping their existing call signatures."""
     _FSEQ = {}
     MAX_ROWS = 300
