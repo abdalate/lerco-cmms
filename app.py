@@ -45,6 +45,7 @@ from ui.pages.work_hierarchy import create_work_hierarchy_helpers
 from ui.pages.work_request_review import render_work_request_review
 from ui.pages.service_requests import render_service_requests
 from ui.pages.my_requests import render_my_requests
+from ui.pages.my_requests_helpers import create_my_request_helpers
 from ui.pages.job_details import create_job_detail_helpers
 from ui.pages.master_data import render_master_data
 
@@ -1521,52 +1522,14 @@ def page_production_dashboard():
         show_df=show_df, table_height=_h, fmt_status=fmt_status,
     )
 
-MY_REQUEST_DETAIL_LABELS = {
-    "doc_no": "Document Number", "doc_date": "Issue Date", "requesting_dept": "Requesting Department",
-    "requesting_entity": "Requesting Entity", "exec_dept": "Executing Department", "tag_no": "Tag No.",
-    "equipment_name": "Equipment Name", "location": "Location", "description": "Description",
-    "priority": "Priority", "contact": "Contact / Phone", "status": "Status",
-    "linked_wo": "Linked Work Order", "linked_sr": "Linked Service Request", "parent_job": "Parent Job",
-    "need": "Requested Assistance", "plan_ref": "Plan Reference", "plan_code": "Plan Code",
-    "legacy_no": "Legacy Reference", "submitted_at": "Submitted At", "reviewed_at": "Reviewed At",
-    "reject_reason": "Rejection Reason", "group_no": "Work Group", "src_tir": "Source Inspection",
-    "src_jc": "Source Job Card", "cost_center": "Cost Center", "materials": "Materials",
-    "special_equip": "Special Equipment", "notes": "Notes", "created_at": "Created At",
-    "doc_type": "Document Type", "wr_no": "Related Work Request", "category": "Maintenance Category",
-    "est_hours": "Estimated Hours", "planning_note": "Planning Notes", "need_crane": "Crane Required",
-    "need_forklift": "Forklift Required", "need_scaffold": "Scaffolding Required",
-    "need_transport": "Transport Required", "stock_checked": "Theoretical Stock Check",
-    "start_date": "Start Date", "end_date": "End Date", "completed_at": "Completed At",
-    "progress": "Progress %", "remarks": "Remarks", "accepted_date": "Accepted Date",
-    "accepted_by": "Accepted By", "auto_closed_at": "Administrative Close Date",
-    "cat_set": "Maintenance Category Confirmed", "close_reason": "Closure Reason",
-    "close_note": "Closure Notes", "updated_at": "Last Updated",
-    "service_type": "Service Type", "from_date": "From Date", "to_date": "To Date",
-    "executor": "External Executor", "accepted_date": "Accepted Date",
-}
-
-def _my_request_detail_value(key, value):
-    if value is None or value == "":
-        return "—"
-    if key in ("requesting_dept", "exec_dept") and value:
-        return db.dept_en(value)
-    if key == "status":
-        return db.WR_STATUS.get(value, fmt_status(value) if value in db.STATUS else value)
-    if key == "priority":
-        return str(value)
-    if key == "category":
-        return fmt_cat(value)
-    if key == "need":
-        return NEED_LABELS.get(value, value)
-    if key == "close_reason":
-        return db.JC_CLOSE_REASONS.get(value, value)
-    if key in ("need_crane", "need_forklift", "need_scaffold", "need_transport",
-               "stock_checked", "cat_set"):
-        return "Yes" if bool(value) else "No"
-    if isinstance(value, (dict, list, tuple)):
-        return str(value)
-    return str(value)
-
+MY_REQUEST_HELPERS = create_my_request_helpers(
+    st=st, db=db, fmt_status=fmt_status, fmt_cat=fmt_cat, NEED_LABELS=NEED_LABELS,
+)
+MY_REQUEST_DETAIL_LABELS = MY_REQUEST_HELPERS["detail_labels"]
+_my_request_detail_value = MY_REQUEST_HELPERS["detail_value"]
+_render_my_request_record = MY_REQUEST_HELPERS["render_record"]
+_render_my_request_summary = MY_REQUEST_HELPERS["render_summary"]
+_sent_reports = MY_REQUEST_HELPERS["sent_reports"]
 
 _job_readonly, _job_editable = create_job_detail_helpers(
     st=st, db=db, tir_form=tir_form, ROLE=ROLE, MAINT=MAINT, done=done,
@@ -1578,69 +1541,6 @@ _job_readonly, _job_editable = create_job_detail_helpers(
     rerun_current_page=rerun_current_page, dlg_labor=dlg_labor,
     dlg_spare=dlg_spare, dlg_wr=dlg_wr,
 )
-
-def _render_my_request_record(title, record):
-    """Display every stored field for a selected My Requests record."""
-    if not record:
-        st.caption("No additional record details are available.")
-        return
-    st.markdown(f"**{title}**")
-    entries = list(record.items())
-    for start in range(0, len(entries), 2):
-        cols = st.columns(2)
-        for col, (key, value) in zip(cols, entries[start:start + 2]):
-            label = MY_REQUEST_DETAIL_LABELS.get(
-                key, key.replace("_", " ").strip().title()
-            )
-            with col:
-                st.caption(label)
-                st.write(_my_request_detail_value(key, value))
-
-def _render_my_request_summary(record):
-    """Show concise Work Request information in My Requests without expanding every DB field."""
-    if not record:
-        st.caption("No additional request details are available.")
-        return
-    st.markdown("**Request Details**")
-    preferred = (
-        "doc_no", "doc_date", "tag_no", "equipment_name", "location",
-        "description", "requesting_dept", "requester_name", "priority",
-        "need", "required_by", "notes",
-    )
-    entries = [(key, record.get(key)) for key in preferred
-               if key in record and record.get(key) not in (None, "")]
-    for start in range(0, len(entries), 2):
-        cols = st.columns(2)
-        for col, (key, value) in zip(cols, entries[start:start + 2]):
-            label = MY_REQUEST_DETAIL_LABELS.get(
-                key, key.replace("_", " ").strip().title()
-            )
-            with col:
-                st.caption(label)
-                st.write(_my_request_detail_value(key, value))
-
-
-def _sent_reports(wr_no):
-    """Show inspection reports that Planning has formally sent to this Work Request's requester."""
-    reports = db.tir_sent_for_wr(wr_no)
-    if not reports:
-        return
-    with st.expander(f"Inspection Reports Sent to Requester ({len(reports)})", expanded=False):
-        for report in reports:
-            title = f"{report['doc_no']} — Sent {report.get('sent_at') or '—'}"
-            with st.expander(title, expanded=False):
-                st.caption(
-                    f"Sent by: {report.get('sent_by') or '—'} · "
-                    f"Inspection: {report.get('types_ar') or report.get('scope_ar') or '—'}"
-                )
-                st.markdown("**Findings**")
-                st.write(report.get("findings") or "—")
-                st.markdown("**Recommendations**")
-                st.write(report.get("recommendations") or "No recommendations recorded.")
-                if report.get("sent_with_recs"):
-                    st.info("This report was sent with recommendations.")
-                else:
-                    st.caption("This report was sent without recommendations.")
 
 
 def page_my_requests(read_only=False):
