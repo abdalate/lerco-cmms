@@ -51,7 +51,6 @@ from ui.pages.master_data import render_master_data
 from ui.pages.admin_helpers import create_admin_helpers
 from ui.pages.document_dialogs import create_document_dialogs
 from ui.pages.annual_plan_dashboard_helpers import create_annual_plan_dashboard_helpers
-from ui.pages.planning_home_helpers import create_planning_home_helpers
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -876,8 +875,6 @@ def page_my_requests(read_only=False):
         rerun_current_page=rerun_current_page, show_timeline=show_timeline,
         _sent_reports=_sent_reports, read_only=read_only,
     )
-PLANNING_HOME_HELPERS = create_planning_home_helpers(st=st)
-_render_planning_home_details = PLANNING_HOME_HELPERS["render_planning_home_details"]
 
 # ----------------------------------------------------------------------------
 def _render_planning_queue_details(item):
@@ -1106,7 +1103,6 @@ def page_planning_home():
     )
     render_planning_home(
         st=st, pd=pd, view_model=view_model,
-        render_details=_render_planning_home_details
     )
 def page_other_wr():
     render_other_work_request(st=st, issue_work_request=dlg_wr)
