@@ -288,6 +288,15 @@ def phone_is_valid(value):
     value = (value or "").strip()
     return not value or value.isdigit()
 
+def rerun_current_page():
+    """Rerun after an action without resetting the selected department page."""
+    role = st.session_state.get("role", "PLN")
+    menu_key = f"menu_{role}"
+    st.session_state["_return_menu_role"] = role
+    st.session_state["_return_menu"] = st.session_state.get(menu_key)
+    st.rerun()
+
+
 TABLE_HELPERS = create_table_helpers(
     st=st, pd=pd, _show_blank=_show_blank, fmt_prio=fmt_prio,
     rerun_current_page=rerun_current_page,
