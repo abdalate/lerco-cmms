@@ -57,6 +57,7 @@ from ui.pages.equipment_helpers import create_equipment_helpers
 from ui.pages.table_helpers import create_table_helpers
 from ui.pages.common_helpers import create_common_helpers
 from ui.pages.runtime_helpers import create_runtime_helpers
+from ui.pages.menu_helpers import build_department_menu
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -657,40 +658,34 @@ def _badges(role, data_version, day):
     return build_navigation_badges(db=db, role=role, production_departments=PROD)
 
 
-if ROLE in PROD:
-    MENU = [("home", "🏠 Home", page_production_home),
-            ("my", "📊 My Requests", page_my_requests),
-            ("dash", "📈 Department Dashboard", page_production_dashboard),
-            ("pm", "🗓️ Maintenance Plan", page_pm_plan),
-            ("monthly", "📅 Monthly Report", page_monthly)]
-elif ROLE == "PLN":
-    MENU = [("home", "🏠 Home", page_planning_home),
-            ("other", "Other", page_other_wr),
-            ("review", "🔎 Work Request Review", page_wr_review),
-            ("sr", "🚧 Service Requests", page_sr),
-            ("track", "🧰 Work Order", page_tracking),
-            ("groups", "🧩 Work Groups", page_groups),
-            ("pm", "🗓️ Maintenance Plans", page_pm_plan),
-            ("tir", "🔬 Technical Inspection", page_tir),
-            ("daily", "📄 Daily Report", page_planning_daily),
-            ("monthly", "📅 Monthly Report", page_monthly),
-            ("settings", "⚙️ Planning Settings", page_planning_settings),
-            ("dash", "📈 Overview Dashboard", page_dashboard)]
-elif ROLE == "INSP":
-    MENU = [("home", "🏠 Home", page_inspection_home),
-            ("tir", "🔬 Technical Inspection Reports", page_tir),
-            ("dash", "📈 Inspection Dashboard", page_inspection_dashboard),
-            ("daily", "📄 Daily Report", page_inspection_daily),
-            ("monthly", "📅 Monthly Report", page_monthly)]
-else:
-    MENU = [("home", "🏠 Work Orders", page_maint_home),
-            ("hours", "⏱️ Daily Work Hours", page_hours),
-            ("dash", "📈 Department Dashboard", page_department_dashboard),
-            ("track", "🧰 Work Order", page_tracking),
-            ("my", "📨 My Requests", page_my_requests),
-            ("pm", "🗓️ Maintenance Plan", page_pm_plan),
-            ("daily", "📄 Daily Report", page_daily),
-            ("monthly", "📅 Monthly Report", page_monthly)]
+MENU = build_department_menu(
+    role=ROLE,
+    production_departments=PROD,
+    pages={
+        "production_home": page_production_home,
+        "my_requests": page_my_requests,
+        "production_dashboard": page_production_dashboard,
+        "maintenance_plan": page_pm_plan,
+        "monthly_report": page_monthly,
+        "planning_home": page_planning_home,
+        "other_work_request": page_other_wr,
+        "work_request_review": page_wr_review,
+        "service_requests": page_sr,
+        "work_order_tracking": page_tracking,
+        "work_groups": page_groups,
+        "technical_inspection": page_tir,
+        "planning_daily_report": page_planning_daily,
+        "planning_settings": page_planning_settings,
+        "planning_dashboard": page_dashboard,
+        "inspection_home": page_inspection_home,
+        "inspection_dashboard": page_inspection_dashboard,
+        "inspection_daily_report": page_inspection_daily,
+        "maintenance_home": page_maint_home,
+        "daily_work_hours": page_hours,
+        "department_dashboard": page_department_dashboard,
+        "maintenance_daily_report": page_daily,
+    },
+)
 
 # Administrator functions are available only from the dedicated administrator sign-in screen.
 # Never expose the administrator page in a department user's navigation menu.
