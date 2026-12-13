@@ -497,20 +497,19 @@ dlg_group, dlg_link = create_work_group_dialogs(
 
 
 
-def page_groups():
-    render_work_groups(
-        st=st, db=db, cdb=cdb, fmt_status=fmt_status,
-        record_browser=record_browser, _h=_h,
-        dlg_group=dlg_group, dlg_link=dlg_link,
-        hier_rows=hier_rows, show_df=show_df,
-        show_timeline=show_timeline,
-    )
-def page_planning_daily():
-    render_planning_daily_report(
-        st=st, date=date, cached_report=lambda selected_day: cdb("planning_daily_report", selected_day),
-        excel_builder=report.build_planning_daily_xlsx, render_kpi_cards=render_kpi_cards,
-        hierarchy_rows=hier_rows, table_height=_h, pd=pd,
-    )
+from ui.pages.work_management_page_renderers import create_work_management_page_renderers
+
+WORK_MANAGEMENT_PAGE_RENDERERS = create_work_management_page_renderers(
+    st=st, db=db, cdb=cdb, date=date, pd=pd, hierarchy_rows=hier_rows,
+    render_work_groups=render_work_groups,
+    render_planning_daily_report=render_planning_daily_report,
+    fmt_status=fmt_status, record_browser=record_browser, table_height=_h,
+    group_dialog=dlg_group, link_dialog=dlg_link, show_df=show_df,
+    show_timeline=show_timeline, excel_builder=report.build_planning_daily_xlsx,
+    render_kpi_cards=render_kpi_cards,
+)
+page_groups = WORK_MANAGEMENT_PAGE_RENDERERS["page_groups"]
+page_planning_daily = WORK_MANAGEMENT_PAGE_RENDERERS["page_planning_daily"]
 
 
 # ----------------------------------------------------------------------------
