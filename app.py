@@ -605,24 +605,16 @@ def page_tracking():
 # ----------------------------------------------------------------------------
 # القوائم حسب الدور (تنقل علوي مباشر)
 # ----------------------------------------------------------------------------
-@st.cache_data(show_spinner=False, max_entries=48)
-def _mrep(dept, y, m, ver, day):
-    return monthly.report(dept, y, m)
+from ui.pages.monthly_page_renderer import create_monthly_page_renderer
 
-
-@st.cache_data(show_spinner=False, max_entries=48)
-def _mseries(dept, y, m, ver, day):
-    return monthly.index_series(dept, y, m, 6)
-
-
-def page_monthly():
-    render_monthly_report(
-        st=st, pd=pd, date=date, role=ROLE, planning_departments=MAINT,
-        production_departments=PROD, db=db, monthly_report=_mrep,
-        monthly_index_series=_mseries, report_builder=report.build_monthly_xlsx,
-        render_kpi_cards=render_kpi_cards, show_df=show_df,
-        table_height=_h, show_blank=_show_blank,
-    )
+page_monthly = create_monthly_page_renderer(
+    st=st, pd=pd, date=date, role=ROLE,
+    planning_departments=MAINT, production_departments=PROD,
+    db=db, monthly=monthly, report=report,
+    render_monthly_report=render_monthly_report,
+    render_kpi_cards=render_kpi_cards, show_df=show_df,
+    table_height=_h, show_blank=_show_blank,
+)
 
 
 @st.cache_data(show_spinner=False, max_entries=32)
