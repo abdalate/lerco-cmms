@@ -18,6 +18,7 @@ from ui.planning import render_planning_home
 from ui.kpi import render_kpi_cards
 from ui.header import render_lerco_brand
 from ui.navigation import render_navigation
+from ui.pages.navigation_helpers import build_navigation_badges
 from ui.theme import apply_global_theme
 from ui.filters import apply_table_controls
 from services.planning import build_planning_view_model
@@ -723,15 +724,7 @@ def page_monthly():
 @st.cache_data(show_spinner=False, max_entries=32)
 def _badges(role, data_version, day):
     """Cache navigation counts until a database change or a new day."""
-    if role in PROD:
-        return {"my": db.awaiting_count(role)}
-    if role == "PLN":
-        return {"review": db.query("SELECT COUNT(*) n FROM work_requests WHERE status='NEW'")[0]["n"],
-                "sr": db.query("SELECT COUNT(*) n FROM service_requests WHERE status!='C'")[0]["n"],
-                "tir": db.tir_badge("PLN")}
-    if role == "INSP":
-        return {"tir": db.tir_badge("INSP")}
-    return {"home": db.new_wo_count(role), "my": db.awaiting_count(role)}
+    return build_navigation_badges(db=db, role=role, production_departments=PROD)
 
 
 if ROLE in PROD:
