@@ -51,6 +51,7 @@ from ui.pages.master_data import render_master_data
 from ui.pages.admin_helpers import create_admin_helpers
 from ui.pages.document_dialogs import create_document_dialogs
 from ui.pages.annual_plan_dashboard_helpers import create_annual_plan_dashboard_helpers
+from ui.pages.planning_home_helpers import create_planning_home_helpers
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -875,33 +876,8 @@ def page_my_requests(read_only=False):
         rerun_current_page=rerun_current_page, show_timeline=show_timeline,
         _sent_reports=_sent_reports, read_only=read_only,
     )
-def _render_planning_home_details(item):
-    """Show only supplementary information already not visible in the queue table."""
-    doc_type = item.get("type") or "Transaction"
-    st.caption("Additional information")
-    st.caption("Equipment / Location")
-    st.write(item.get("equipment") or "—")
-
-    st.caption("Work Description")
-    st.write(item.get("description") or "—")
-
-    if doc_type == "Work Order" and item.get("status") == "Suspended":
-        st.warning("Planning follow-up required: this Work Order has remained suspended beyond the configured threshold.")
-        pending_cols = st.columns(2)
-        with pending_cols[0]:
-            st.caption("Suspended Since")
-            st.write(item.get("pending_since") or "—")
-        with pending_cols[1]:
-            st.caption("Continuous Suspension")
-            st.write(f"{item.get('pending_days', 0)} days")
-        st.caption("Suspension Reason")
-        st.write(item.get("pending_reason") or "—")
-
-    if item.get("notes"):
-        st.caption("Additional Notes")
-        st.write(item.get("notes"))
-
-    st.caption("Read-only summary. Use the relevant Planning workspace to perform operational actions.")
+PLANNING_HOME_HELPERS = create_planning_home_helpers(st=st)
+_render_planning_home_details = PLANNING_HOME_HELPERS["render_planning_home_details"]
 
 # ----------------------------------------------------------------------------
 def _render_planning_queue_details(item):
