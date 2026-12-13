@@ -356,17 +356,6 @@ _job_readonly, _job_editable = create_job_detail_helpers(
 )
 
 
-def page_my_requests(read_only=False):
-    render_my_requests(
-        st=st, db=db, ROLE=ROLE, MAINT=MAINT,
-        dlg_wr=dlg_wr, dlg_jc=dlg_jc, ex_label=ex_label,
-        apply_table_controls=apply_table_controls, _h=_h,
-        record_browser=record_browser,
-        _render_my_request_record=_render_my_request_record, stepper=stepper,
-        rerun_current_page=rerun_current_page, show_timeline=show_timeline,
-        _sent_reports=_sent_reports, read_only=read_only,
-    )
-
 # ----------------------------------------------------------------------------
 @st.fragment
 def page_planning_home():
@@ -379,25 +368,6 @@ def page_planning_home():
     render_planning_home(
         st=st, pd=pd, view_model=view_model,
     )
-def page_other_wr():
-    render_other_work_request(st=st, issue_work_request=dlg_wr)
-
-
-def page_wr_review():
-    render_work_request_review(
-        st=st, db=db, ROLE=ROLE, MAINT=MAINT, NEED_LABELS=NEED_LABELS,
-        with_equip=with_equip, ex_label=ex_label, fmt_prio=fmt_prio,
-        fmt_status=fmt_status, apply_table_controls=apply_table_controls,
-        pd=pd, _show_blank=_show_blank, style_priority_df=style_priority_df,
-        RECORD_BROWSER_TABLE_HEIGHT=RECORD_BROWSER_TABLE_HEIGHT,
-        RECORD_BROWSER_PANEL_HEIGHT=RECORD_BROWSER_PANEL_HEIGHT,
-        rerun_current_page=rerun_current_page,
-        _render_my_request_record=_render_my_request_record,
-        show_df=show_df, _h=_h, stepper=stepper,
-        priority_badge=priority_badge, dlg_wo=dlg_wo, dlg_sr=dlg_sr,
-        dlg_tir=dlg_tir, dlg_reject=dlg_reject, show_timeline=show_timeline,
-    )
-
 # الصيانة (M / E / I): Work Orders + Today's Hours
 # ----------------------------------------------------------------------------
 
@@ -429,6 +399,28 @@ page_hours = MAINTENANCE_PAGE_RENDERERS["page_hours"]
 page_sr = MAINTENANCE_PAGE_RENDERERS["page_sr"]
 page_daily = MAINTENANCE_PAGE_RENDERERS["page_daily"]
 page_planning_settings = MAINTENANCE_PAGE_RENDERERS["page_planning_settings"]
+
+from ui.pages.request_page_renderers import create_request_page_renderers
+
+REQUEST_PAGE_RENDERERS = create_request_page_renderers(
+    st=st, db=db, role=ROLE, maintenance_departments=MAINT, need_labels=NEED_LABELS,
+    render_my_requests=render_my_requests, render_work_request_review=render_work_request_review,
+    render_other_work_request=render_other_work_request,
+    work_request_dialog=dlg_wr, job_card_dialog=dlg_jc,
+    service_request_dialog=dlg_sr, work_order_dialog=dlg_wo,
+    inspection_dialog=dlg_tir, reject_dialog=dlg_reject,
+    with_equipment=with_equip, executor_label=ex_label, priority_label=fmt_prio,
+    status_label=fmt_status, apply_table_controls=apply_table_controls, pd=pd,
+    show_blank=_show_blank, priority_frame=style_priority_df,
+    record_table_height=RECORD_BROWSER_TABLE_HEIGHT,
+    record_panel_height=RECORD_BROWSER_PANEL_HEIGHT, rerun_page=rerun_current_page,
+    render_request_record=_render_my_request_record, sent_reports=_sent_reports,
+    table=show_df, table_height=_h, stepper=stepper,
+    priority_badge=priority_badge, show_timeline=show_timeline,
+)
+page_my_requests = REQUEST_PAGE_RENDERERS["page_my_requests"]
+page_other_wr = REQUEST_PAGE_RENDERERS["page_other_wr"]
+page_wr_review = REQUEST_PAGE_RENDERERS["page_wr_review"]
 
 # ----------------------------------------------------------------------------
 # Master Data
