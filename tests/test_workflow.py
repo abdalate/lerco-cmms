@@ -397,8 +397,7 @@ def test_job_card_status_cannot_be_updated_after_issue_date(today):
 
 
 def test_workflow_status_updates_require_authorized_department(today):
-    wr = db.create_wr(today, "REF", "M", "Role protection", tag_no="AUTH-01", actor="REF")
-    wo = db.create_job("WO", today, "M", "Role protection", wr_no=wr,
+    wr = db.create_wr(today, "REF", "M", "Role protection", tag_no="AUTH-01", actor="REF")    wo = db.create_job("WO", today, "M", "Role protection", wr_no=wr,
                        actor="PLN", requesting_dept="REF", tag_no="AUTH-01")
 
     with pytest.raises(ValueError, match="assigned maintenance department"):
@@ -678,17 +677,22 @@ def test_service_labor_records_update_and_removal_are_distinct_events(today):
 
 
 def test_daily_job_labor_timeline_distinguishes_record_update_and_removal(today):
-    wr = db.create_wr(today, "REF", "M", "Daily labor timeline", tag_no="TL-LAB-01", actor="REF")
-    wo = db.create_job("WO", today, "M", "Daily labor timeline", wr_no=wr,
+    # Isolate this timeline test from labor-capacity records created by other tests.
+    work_day = today + timedelta(days=7003)
+    set_approved_headcount("M", 1)
+    db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=1)
+    wr = db.create_wr(work_day, "REF", "M", "Daily labor timeline",
+                      tag_no="TL-LAB-01", actor="REF")
+    wo = db.create_job("WO", work_day, "M", "Daily labor timeline", wr_no=wr,
                        actor="PLN", requesting_dept="REF", tag_no="TL-LAB-01")
 
     # An empty save with no previous row is not an activity.
-    db.set_daily_labor(wo, today, 0, 0, 0, 0, 0, actor_dept="M")
+    db.set_daily_labor(wo, work_day, 0, 0, 0, 0, 0, actor_dept="M")
     assert not [e for e in db.timeline(wo) if e["event"].startswith("LABOR_")]
 
-    db.set_daily_labor(wo, today, 2, 1, 4, 0, 0, actor_dept="M")
-    db.set_daily_labor(wo, today, 3, 2, 5, 0, 0, actor_dept="M")
-    db.set_daily_labor(wo, today, 0, 0, 0, 0, 0, actor_dept="M")
+    db.set_daily_labor(wo, work_day, 2, 1, 4, 0, 0, actor_dept="M")
+    db.set_daily_labor(wo, work_day, 3, 2, 5, 0, 0, actor_dept="M")
+    db.set_daily_labor(wo, work_day, 0, 0, 0, 0, 0, actor_dept="M")
 
     events = [e for e in db.timeline(wo) if e["event"].startswith("LABOR_")]
     assert [e["event"] for e in events] == [
@@ -797,8 +801,7 @@ def test_work_group_timeline_keeps_historical_members_after_unlink(today):
 def test_job_card_source_link_requires_matching_requesting_department(today):
     jc = db.create_job("JC", today, "M", "Follow-up", requesting_dept="REF",
                        actor="REF", tag_no="AUTH-JC-01")
-    db.close_job_planning(jc, "OTHER", "Requires planning", "M")
-    wr = db.create_wr(today, "REF", "M", "Follow-up", tag_no="AUTH-JC-01", actor="REF")
+    db.close_job_planning(jc, "OTHER", "Requires planning", "M")    wr = db.create_wr(today, "REF", "M", "Follow-up", tag_no="AUTH-JC-01", actor="REF")
     for actor in (None, "PLN", "OM", "M"):
         with pytest.raises(ValueError, match="original requesting department"):
             db.link_wr_to_jc(wr, jc, actor)
@@ -1197,7 +1200,6 @@ def test_set_daily_labor_enforces_technician_capacity_on_replacement(today):
     with pytest.raises(ValueError, match="Regular technician hours exceed daily capacity"):
         db.set_daily_labor(first, work_day, tech_hours=5, actor_dept="M")
     assert db.get_daily_labor_capacity(work_day, "M")["used"] == 4
-
 
 def test_set_daily_labor_enforces_contractor_capacity_on_replacement(today):
     work_day = today + timedelta(days=7001)
