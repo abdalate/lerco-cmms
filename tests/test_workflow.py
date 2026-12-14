@@ -143,7 +143,14 @@ def test_child_document_issuance_is_shown_once_in_related_timelines(today):
         assert (sr_issue[0]["doc_no"], sr_issue[0]["event"]) == (sr, "SR_ISSUED")
 
 
-def test_external_work_request_can_only_be_registered_by_planning(today):\n    with pytest.raises(ValueError, match="Only Planning"):\n        db.create_wr(today, "OTH", "M", "External work",\n                     requesting_entity="Administration", actor="REF",\n                     paper_request_no="ADM-1", paper_request_date=today)\n\ndef test_external_work_request_paper_reference_and_planning_acceptance(today):
+def test_external_work_request_can_only_be_registered_by_planning(today):
+    with pytest.raises(ValueError, match="Only Planning"):
+        db.create_wr(today, "OTH", "M", "External work",
+                     requesting_entity="Administration", actor="REF",
+                     paper_request_no="ADM-1", paper_request_date=today)
+
+
+def test_external_work_request_paper_reference_and_planning_acceptance(today):
     with pytest.raises(ValueError, match="Paper request number"):
         db.create_wr(today, "OTH", "M", "Repair office air conditioner",
                      requesting_entity="Administration", actor="PLN",
