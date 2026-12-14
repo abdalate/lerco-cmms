@@ -22,13 +22,13 @@ def render_work_request_review(
     st.markdown("## Work Request Review")
     st.caption("Browse requests by status, then select a request to view its details and available actions.")
     cnt = {k: db.query(
-        "SELECT COUNT(*) n FROM work_requests WHERE requesting_dept!='OTH' AND status IN (%s)" %
+        "SELECT COUNT(*) n FROM work_requests WHERE status IN (%s)" %
         ",".join("?" * len(v[1])), v[1]
     )[0]["n"] for k, v in REVIEW_VIEWS.items()}
 
     all_statuses = tuple(dict.fromkeys(code for _, codes in REVIEW_VIEWS.values() for code in codes))
     wrs = db.query(
-        "SELECT * FROM work_requests WHERE requesting_dept!='OTH' AND status IN (%s) "
+        "SELECT * FROM work_requests WHERE status IN (%s) "
         "ORDER BY doc_date DESC, doc_no DESC" % ",".join("?" * len(all_statuses)),
         all_statuses,
     )
@@ -44,9 +44,10 @@ def render_work_request_review(
                             prio=fmt_prio(w["priority"]),
                             status=w["status"],
                             st_ar=db.WR_STATUS.get(w["status"], w["status"])) for w in wrs])
-    rename = {"doc_no": "No.", "doc_date": "Date", "req": "Requester",
-              "st_ar": "Status", "ex": "Executor", "equip": "Equipment",
-              "description": "Description", "notes": "Notes", "prio": "Priority"}
+    rename = {"doc_no": "No.", "doc_date": "Date", "src": "Source",
+              "req": "Requester", "st_ar": "Status", "ex": "Executor",
+              "equip": "Equipment", "description": "Description",
+              "notes": "Notes", "prio": "Priority"}
 
     # عند طلب العودة إلى عرض الجدول , نمسح اختيار الصف قبل إنشاء الجدول مجدداً.
     if st.session_state.pop("_rev_force_list", False):
