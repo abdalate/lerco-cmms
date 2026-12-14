@@ -2084,8 +2084,8 @@ def set_department_work_schedule(dept, workdays, effective_from, admin_token):
         raise ValueError("Select valid weekdays")
     if any(day < 0 or day > 6 for day in selected):
         raise ValueError("Select valid weekdays")
-    if len(selected) == 7:
-        raise ValueError("Select at least one weekly rest day")
+    if len(selected) == 0 or len(selected) == 7:
+        raise ValueError("Select at least one working day and one weekly rest day")
     names = dict(WORK_WEEKDAYS)
     new_value = ", ".join(names[d] for d in selected) or "No working days"
     with tx() as conn:
