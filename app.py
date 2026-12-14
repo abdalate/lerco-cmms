@@ -36,12 +36,10 @@ from ui.pages.maintenance_daily_report import render_maintenance_daily_report
 from ui.pages.planning_settings import render_planning_settings
 from ui.pages.monthly_report import render_monthly_report
 from ui.pages.maintenance_plan import render_maintenance_plan
-from ui.pages.maintenance_plan_helpers import create_maintenance_plan_helpers
 from ui.pages.planning_daily_report import render_planning_daily_report
 from ui.pages.work_order_tracking import render_work_order_tracking
 from ui.pages.other_work_request import render_other_work_request
 from ui.pages.technical_inspection import render_technical_inspection
-from ui.pages.technical_inspection_helpers import create_technical_inspection_helpers
 from ui.pages.work_groups import render_work_groups, create_work_group_dialogs
 from ui.pages.work_hierarchy import create_work_hierarchy_helpers
 from ui.pages.work_request_review import render_work_request_review
@@ -52,6 +50,7 @@ from ui.pages.job_details import create_job_detail_helpers
 from ui.pages.master_data import render_master_data
 from ui.pages.admin_helpers import create_admin_helpers
 from ui.pages.admin_page_renderers import create_admin_page_renderers
+from ui.pages.specialized_page_renderers import create_specialized_page_renderers
 from ui.pages.document_dialogs import create_document_dialogs
 from ui.pages.annual_plan_dashboard_helpers import create_annual_plan_dashboard_helpers
 from ui.pages.activity_timeline_helpers import create_activity_timeline_helpers
@@ -402,48 +401,23 @@ page_planning_daily = WORK_MANAGEMENT_PAGE_RENDERERS["page_planning_daily"]
 
 
 # ----------------------------------------------------------------------------
-# صفحة التفتيش الفني TIR
-# التخطيط: يُصدر طلبات التفتيش / التفتيش: يرفع النتائج وRecommendations
+# Technical Inspection and Annual Plan page adapters
 # ----------------------------------------------------------------------------
-_tir_detail = create_technical_inspection_helpers(
-    st=st, tir_form=tir_form, db=db, priority_badge=priority_badge, fmt_prio=fmt_prio, ROLE=ROLE,
-    rerun_current_page=rerun_current_page, show_df=show_df, _h=_h, dlg_tir_study=dlg_tir_study,
-    dlg_wo=dlg_wo, dlg_sr=dlg_sr, dlg_tir_submit=dlg_tir_submit, done=done, show_timeline=show_timeline,
+SPECIALIZED_PAGE_RENDERERS = create_specialized_page_renderers(
+    st=st, pd=pd, db=db, report=report, date=date, role=ROLE,
+    production_departments=PROD, maintenance_departments=MAINT,
+    render_technical_inspection=render_technical_inspection,
+    render_maintenance_plan=render_maintenance_plan,
+    tir_form=tir_form, priority_badge=priority_badge, fmt_prio=fmt_prio,
+    rerun_current_page=rerun_current_page, show_df=show_df,
+    table_height=_h, dlg_tir_study=dlg_tir_study, dlg_wo=dlg_wo,
+    dlg_sr=dlg_sr, dlg_tir_submit=dlg_tir_submit, done=done,
+    show_timeline=show_timeline, cdb=cdb, render_kpi_cards=render_kpi_cards,
+    ltr=ltr, seg=seg, add_priority_column=add_priority_column,
+    filter_bar=filter_bar, show_blank=_show_blank, record_browser=record_browser,
 )
-
-def page_tir(read_only=False):
-    render_technical_inspection(
-        st=st, role=ROLE, db=db, record_browser=record_browser,
-        table_height=_h, render_inspection_detail=_tir_detail,
-        read_only=read_only,
-    )
-
-    # ----------------------------------------------------------------------------
-    # Annual Overhaul & Preventive Maintenance Plan
-    # تُعتمد في اجتماع نهاية Year خارج المنظومة , ثم يُنزَّل قالب Excel فارغ لكل قسم إنتاج،
-    # يعبّئه التخطيط (معدات × شهور بعلامة X) ويستورده هنا. بعد الاستيراد تُقفل الخطة.
-    # ----------------------------------------------------------------------------
-_pm_plan_callbacks = create_maintenance_plan_helpers(
-    st=st, pd=pd, db=db, report=report, date=date, ROLE=ROLE, PROD=PROD, MAINT=MAINT,
-    cdb=cdb, render_kpi_cards=render_kpi_cards, show_df=show_df, _h=_h, ltr=ltr, seg=seg, done=done,
-    add_priority_column=add_priority_column, filter_bar=filter_bar,
-    _show_blank=_show_blank, record_browser=record_browser,
-)
-_pm_grid_view = _pm_plan_callbacks["grid_view"]
-_pm_items_tab = _pm_plan_callbacks["items_tab"]
-_pm_follow_tab = _pm_plan_callbacks["follow_tab"]
-_pm_template_tab = _pm_plan_callbacks["template_tab"]
-_pm_import_tab = _pm_plan_callbacks["import_tab"]
-_pm_due_tab = _pm_plan_callbacks["due_tab"]
-
-
-def page_pm_plan():
-    render_maintenance_plan(
-        st=st, date=date, role=ROLE, production_departments=PROD,
-        maintenance_departments=MAINT, db=db, grid_view=_pm_grid_view,
-        items_tab=_pm_items_tab, follow_tab=_pm_follow_tab,
-        template_tab=_pm_template_tab, import_tab=_pm_import_tab, due_tab=_pm_due_tab,
-    )
+page_tir = SPECIALIZED_PAGE_RENDERERS["page_tir"]
+page_pm_plan = SPECIALIZED_PAGE_RENDERERS["page_pm_plan"]
 
 
 # ----------------------------------------------------------------------------
