@@ -1270,3 +1270,116 @@ def test_set_daily_labor_enforces_supervisor_capacity_on_replacement(today):
     with pytest.raises(ValueError, match="Supervisor hours exceed the daily limit"):
         db.set_daily_labor(first, work_day, spv_hours=5, actor_dept="M")
     assert db.get_daily_labor_capacity(work_day, "M")["supervisor_used"] == 7
+
+def test_external_work_request_records_required_paper_reference(today):
+    with pytest.raises(ValueError, match="Paper request number is required"):
+        db.create_wr(
+            today, "OTH", "E", "Repair administration lighting",
+            tag_no="EXT-LIGHT-MISSING-NO", actor="PLN",
+            requesting_entity="Administration", paper_request_date=today,
+        )
+
+    with pytest.raises(ValueError, match="Paper request date is required"):
+        db.create_wr(
+            today, "OTH", "E", "Repair administration lighting",
+            tag_no="EXT-LIGHT-MISSING-DATE", actor="PLN",
+            requesting_entity="Administration", legacy_no="ADM-REQ-17",
+        )
+
+    wr = db.create_wr(
+        today, "OTH", "E", "Repair administration lighting",
+        tag_no="EXT-LIGHT-01", actor="PLN",
+        requesting_entity="Administration", legacy_no="ADM-REQ-18",
+        paper_request_date=today,
+    )
+    saved = db.query(
+        "SELECT requesting_dept, requesting_entity, legacy_no, paper_request_date "
+        "FROM work_requests WHERE doc_no=?", (wr,)
+    )[0]
+    assert saved["requesting_dept"] == "OTH"
+    assert saved["requesting_entity"] == "Administration"
+    assert saved["legacy_no"] == "ADM-REQ-18"
+    assert saved["paper_request_date"] == today.isoformat()
+
+
+def test_planning_can_accept_or_return_external_work_order(today):
+    wr = db.create_wr(
+        today, "OTH", "E", "Repair external office lighting",
+        tag_no="EXT-LIGHT-02", actor="PLN",
+        requesting_entity="Administration", legacy_no="ADM-REQ-19",
+        paper_request_date=today,
+    )
+    wo = db.create_job(
+        "WO", today, "E", "Repair external office lighting",
+        wr_no=wr, actor="PLN", tag_no="EXT-LIGHT-02",
+    )
+    assert db.get_job(wo)["requesting_dept"] == "OTH"
+
+    db.set_stock_checked(wo, True, actor="E")
+    db.set_job_status(wo, "O", 40, actor="E")
+    db.set_job_status(
+        wo, "C", 100, remarks="Work completed for requester review", actor="E"
+    )
+
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.accept_job(wo, "REF", True)
+
+    db.accept_job(wo, "PLN", False, "Part of the lighting area remains incomplete")
+    returned = db.get_job(wo)
+    assert returned["status"] == "O"
+    assert any(
+        event["event"] == "JOB_RETURNED"
+        and event["note"] == "Part of the lighting area remains incomplete"
+        and event["actor"] == "PLN"
+        for event in db.timeline(wo)
+    )
+
+    db.set_job_status(
+        wo, "C", 100, remarks="Remaining lighting completed", actor="E"
+    )
+    db.accept_job(wo, "PLN", True)
+    accepted = db.get_job(wo)
+    assert accepted["accepted_by"] == "PLN"
+    assert accepted["accepted_date"]
+
+
+def test_planning_can_accept_or_return_external_service_request(today):
+    wr = db.create_wr(
+        today, "OTH", "I", "Calibrate external measurement equipment",
+        tag_no="EXT-INSTR-01", actor="PLN",
+        requesting_entity="Quality Department", legacy_no="QAD-REQ-04",
+        paper_request_date=today,
+    )
+    sr = db.create_sr(
+        today, "OTHER", "Calibration support", "OTH",
+        wr_no=wr, actor="PLN", executor="Calibration Contractor",
+        tag_no="EXT-INSTR-01",
+    )
+    db.set_sr_status(
+        sr, "C", remarks="Calibration completed for requester review", actor="PLN"
+    )
+
+    db.accept_sr(sr, "PLN", False, "Calibration certificate is missing")
+    returned = db.query(
+        "SELECT status, accepted_date FROM service_requests WHERE doc_no=?", (sr,)
+    )[0]
+    assert returned["status"] == "O"
+    assert returned["accepted_date"] is None
+    assert any(
+        event["event"] == "SR_RETURNED"
+        and event["note"] == "Calibration certificate is missing"
+        and event["actor"] == "PLN"
+        for event in db.timeline(sr)
+    )
+
+    db.set_sr_status(
+        sr, "C", remarks="Calibration certificate received", actor="PLN"
+    )
+    db.accept_sr(sr, "PLN", True)
+    accepted = db.query(
+        "SELECT accepted_by, accepted_date FROM service_requests WHERE doc_no=?",
+        (sr,),
+    )[0]
+    assert accepted["accepted_by"] == "PLN"
+    assert accepted["accepted_date"]
+
