@@ -1340,6 +1340,8 @@ def test_planning_can_accept_or_return_external_work_order(today):
 
     with pytest.raises(ValueError, match="Only the requesting department"):
         db.accept_job(wo, "REF", True)
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.accept_job(wo, "OTH", True)
 
     db.accept_job(wo, "PLN", False, "Part of the lighting area remains incomplete")
     returned = db.get_job(wo)
@@ -1375,6 +1377,9 @@ def test_planning_can_accept_or_return_external_service_request(today):
     db.set_sr_status(
         sr, "C", remarks="Calibration completed for requester review", actor="PLN"
     )
+
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.accept_sr(sr, "OTH", True)
 
     db.accept_sr(sr, "PLN", False, "Calibration certificate is missing")
     returned = db.query(
