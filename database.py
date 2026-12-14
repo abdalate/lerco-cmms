@@ -1333,6 +1333,39 @@ def _validate_daily_contract_hours(conn, job_no, work_date, new_cont_hours,
         )
 
 
+def _validate_daily_supervisor_hours(conn, job_no, work_date, new_spv_hours,
+                                        replacing=False):
+    """Validate supervisor hours against the department's configured daily limit."""
+    job = conn.execute("SELECT exec_dept FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
+    if not job:
+        raise ValueError("Document does not exist")
+    dept = job["exec_dept"]
+    day = _iso(work_date)
+    totals = conn.execute(
+        """SELECT COALESCE(SUM(l.spv_hours), 0) AS used,
+                  COALESCE(SUM(CASE WHEN l.job_no=? THEN l.spv_hours ELSE 0 END), 0) AS current_job
+           FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+           WHERE j.exec_dept=? AND l.work_date=?""",
+        (job_no, dept, day)).fetchone()
+    used = float(totals["used"] or 0)
+    if replacing:
+        used -= float(totals["current_job"] or 0)
+    manpower = conn.execute(
+        "SELECT supervisors FROM manpower_daily WHERE report_date=? AND dept=?",
+        (day, dept)).fetchone()
+    supervisors = int(manpower["supervisors"] or 0) if manpower else 0
+    supervisor_daily_limit = float(get_setting("supervisor_hours_per_day"))
+    supervisor_limit = supervisors * supervisor_daily_limit
+    proposed = used + float(new_spv_hours or 0)
+    if proposed > supervisor_limit:
+        raise ValueError(
+            f"Supervisor hours exceed the daily limit for {dept} on {day}: "
+            f"{proposed:g} h recorded / {supervisor_limit:g} h available "
+            f"({supervisors} supervisors × {supervisor_daily_limit:g} h). "
+            "Save the supervisor attendance before recording supervisor hours."
+        )
+
+
 def get_daily_labor_capacity(report_date, dept):
     """Available and consumed daily hours for technicians, contractors and supervisors."""
     day = _iso(report_date)
@@ -1394,28 +1427,7 @@ def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
         _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
         _validate_daily_contract_hours(conn, job_no, work_date, cont_hours, replacing=True)
         day = _iso(work_date)
-        supervisor_totals = conn.execute(
-            """SELECT COALESCE(SUM(l.spv_hours), 0) AS used,
-                      COALESCE(SUM(CASE WHEN l.job_no=? THEN l.spv_hours ELSE 0 END), 0) AS current_job
-               FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
-               WHERE j.exec_dept=? AND l.work_date=?""",
-            (job_no, job["exec_dept"], day)).fetchone()
-        supervisor_used = float(supervisor_totals["used"] or 0)
-        supervisor_used -= float(supervisor_totals["current_job"] or 0)
-        manpower = conn.execute(
-            "SELECT supervisors FROM manpower_daily WHERE report_date=? AND dept=?",
-            (day, job["exec_dept"])).fetchone()
-        supervisors = int(manpower["supervisors"] or 0) if manpower else 0
-        supervisor_daily_limit = float(get_setting("supervisor_hours_per_day"))
-        supervisor_limit = supervisors * supervisor_daily_limit
-        proposed_supervisor_hours = supervisor_used + float(spv_hours or 0)
-        if proposed_supervisor_hours > supervisor_limit:
-            raise ValueError(
-                f"Supervisor hours exceed the daily limit for {job['exec_dept']} on {day}: "
-                f"{proposed_supervisor_hours:g} h recorded / {supervisor_limit:g} h available "
-                f"({supervisors} supervisors × {supervisor_daily_limit:g} h). "
-                "Save the supervisor attendance before recording supervisor hours."
-            )
+        _validate_daily_supervisor_hours(conn, job_no, work_date, spv_hours, replacing=True)
         # One daily labor row exists per job/date. Treat a changed resubmission as
         # an update, and do not create another event when the saved values are identical.
         day = _iso(work_date)
@@ -1468,6 +1480,9 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
         if job["doc_type"] == "JC" and float(cont_hours or 0) > 0:
             raise ValueError("Contractor hours cannot be recorded against a Job Card. Raise a Work Request for a Work Order and Service Request.")
         day = _iso(work_date)
+        _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
+        _validate_daily_contract_hours(conn, job_no, work_date, cont_hours, replacing=True)
+        _validate_daily_supervisor_hours(conn, job_no, work_date, spv_hours, replacing=True)
         previous = conn.execute(
             "SELECT workers,spv_hours,tech_hours,ot_hours,cont_hours,note FROM labor_log "
             "WHERE job_no=? AND work_date=?", (job_no, day)).fetchone()
