@@ -83,7 +83,7 @@ def render_other_work_request(*, st, db, role, issue_work_request):
         st.dataframe([{
             "Work Order": job["doc_no"],
             "Executing Department": db.dept_en(job.get("exec_dept")),
-            "Status": db.JOB_STATUS.get(job.get("status"), job.get("status")),
+            "Status": db.STATUS.get(job.get("status"), job.get("status")),
             "Progress %": 100 if job.get("status") == "C" else job.get("progress") or 0,
             "Acceptance": (
                 "Accepted" if job.get("accepted_date") else
