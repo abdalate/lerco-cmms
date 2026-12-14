@@ -60,6 +60,7 @@ from ui.pages.common_helpers import create_common_helpers
 from ui.pages.runtime_helpers import create_runtime_helpers
 from ui.pages.menu_helpers import build_department_menu
 from ui.pages.maintenance_page_renderers import create_maintenance_page_renderers
+from ui.authentication import resolve_department_user
 
 st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
                    initial_sidebar_state="collapsed")
@@ -109,86 +110,17 @@ _render_admin_operations = ADMIN_HELPERS["render_admin_operations"]
 _admin_session = ADMIN_HELPERS["admin_session"]
 
 
+_dept_user = resolve_department_user(
+    st=st,
+    db=db,
+    render_lerco_brand=render_lerco_brand,
+    admin_session=_admin_session,
+    render_department_user_admin=_render_department_user_admin,
+    render_master_data_admin=_render_master_data_admin,
+    render_admin_operations=_render_admin_operations,
+)
 _dept_token = st.session_state.get("department_token")
-_dept_user = db.department_user_session(_dept_token) if _dept_token else None
 
-# Repair any mixed session left by an earlier application version or browser state.
-# A valid department session always takes precedence and revokes administrator access.
-if _dept_user:
-    stale_admin_token = st.session_state.pop("admin_token", None)
-    if stale_admin_token:
-        db.admin_logout(stale_admin_token)
-
-if not _dept_user:
-    st.session_state.pop("department_token", None)
-    _dept_token = None
-    _admin_token = _admin_session()
-    render_lerco_brand(st)
-
-
-    admin_count = db.query("SELECT COUNT(*) AS n FROM admin_accounts")[0]["n"]
-    if not admin_count:
-        with st.container(border=True):
-            st.warning("First-time setup: create the system administrator account.")
-            with st.form("first_admin_setup_form"):
-                setup_user = st.text_input("Administrator Username")
-                setup_pass = st.text_input("Administrator Password (12+ characters)", type="password")
-                setup_confirm = st.text_input("Confirm Administrator Password", type="password")
-                setup_submit = st.form_submit_button("Create Administrator", type="primary")
-            if setup_submit:
-                if setup_pass != setup_confirm:
-                    st.error("Passwords do not match.")
-                else:
-                    try:
-                        db.create_admin_account(setup_user, setup_pass)
-                        st.success("Administrator created. Sign in below.")
-                        st.rerun()
-                    except ValueError as exc:
-                        st.error(str(exc))
-
-    if _admin_token:
-        with st.container(border=True):
-            st.success("Administrator session is active.")
-            _render_department_user_admin(_admin_token)
-            _render_master_data_admin(_admin_token)
-            _render_admin_operations(_admin_token)
-            if st.button("Administrator Sign Out", key="admin_login_screen_signout"):
-                db.admin_logout(_admin_token)
-                st.session_state.pop("admin_token", None)
-                st.rerun()
-    else:
-        st.markdown('<div class="login-top-space"></div>', unsafe_allow_html=True)
-        _left, _login_col, _right = st.columns([1.15, 1.0, 1.15], gap="large")
-        with _login_col:
-            with st.container(border=True):
-                login_type = st.segmented_control(
-                    "Account Type", ["Department", "Administrator"],
-                    default="Department", key="unified_login_type",
-                    format_func=lambda v: "Department" if v == "Department" else "Administrator"
-                )
-                with st.form("unified_login_form"):
-                    login_user = st.text_input("Username", key="unified_login_user")
-                    login_pass = st.text_input("Password", type="password", key="unified_login_pass")
-                    login_submit = st.form_submit_button("Sign In", type="primary", use_container_width=True)
-            if login_submit:
-                if login_type == "Administrator":
-                    token = db.admin_login(login_user, login_pass)
-                    if token:
-                        st.session_state["admin_token"] = token
-                        st.rerun()
-                    else:
-                        st.error("Invalid administrator username or password.")
-                else:
-                    token = db.department_user_login(login_user, login_pass)
-                    if token:
-                        old_admin_token = st.session_state.pop("admin_token", None)
-                        if old_admin_token:
-                            db.admin_logout(old_admin_token)
-                        st.session_state["department_token"] = token
-                        st.rerun()
-                    else:
-                        st.error("Invalid username or password, or the account is disabled.")
-    st.stop()
 
 ROLE = _dept_user["dept"]
 db.set_event_actor_identity(_dept_user.get("display_name"), ROLE)
