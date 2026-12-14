@@ -558,6 +558,14 @@ def _migrate_admin(conn):
     CREATE TABLE IF NOT EXISTS department_approvals(
         dept TEXT PRIMARY KEY, approved INTEGER NOT NULL CHECK(approved >= 0),
         updated_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS department_work_calendar(
+        dept TEXT NOT NULL, weekday INTEGER NOT NULL CHECK(weekday BETWEEN 0 AND 6),
+        is_workday INTEGER NOT NULL CHECK(is_workday IN (0,1)),
+        effective_from TEXT NOT NULL, updated_by TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (dept, weekday, effective_from));
+    CREATE INDEX IF NOT EXISTS ix_work_calendar_effective
+        ON department_work_calendar(dept, effective_from);
     CREATE TABLE IF NOT EXISTS admin_audit_log(
         id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL,
         action TEXT NOT NULL, dept TEXT, old_value TEXT, new_value TEXT,
@@ -2032,6 +2040,79 @@ def set_department_approved(dept, approved, admin_token):
 def admin_audit_log(limit=100):
     return query("SELECT created_at, username, action, dept, old_value, new_value "
                  "FROM admin_audit_log ORDER BY id DESC LIMIT ?", (int(limit),))
+
+
+WORK_WEEKDAYS = [
+    (0, "Monday"), (1, "Tuesday"), (2, "Wednesday"),
+    (3, "Thursday"), (4, "Friday"), (5, "Saturday"), (6, "Sunday"),
+]
+
+
+def get_department_work_schedule(dept, as_of=None):
+    """Return the department's weekly workdays effective on the requested date."""
+    if dept not in dept_codes("MAINTENANCE"):
+        raise ValueError("Select a valid maintenance department")
+    day = _iso(as_of or NOW_FN().date())
+    rows = query(
+        "SELECT effective_from FROM department_work_calendar "
+        "WHERE dept=? AND effective_from<=? ORDER BY effective_from DESC LIMIT 1",
+        (dept, day))
+    if not rows:
+        return {"dept": dept, "effective_from": None, "workdays": list(range(7)),
+                "rest_days": []}
+    effective = rows[0]["effective_from"]
+    configured = query(
+        "SELECT weekday,is_workday FROM department_work_calendar "
+        "WHERE dept=? AND effective_from=? ORDER BY weekday", (dept, effective))
+    workdays = [int(r["weekday"]) for r in configured if int(r["is_workday"])]
+    return {"dept": dept, "effective_from": effective, "workdays": workdays,
+            "rest_days": [d for d in range(7) if d not in workdays]}
+
+
+def set_department_work_schedule(dept, workdays, effective_from, admin_token):
+    """Save an effective-dated weekly schedule; prior schedules remain intact."""
+    if dept not in dept_codes("MAINTENANCE"):
+        raise ValueError("Select a valid maintenance department")
+    try:
+        effective = _iso(effective_from)
+        date.fromisoformat(effective)
+    except (TypeError, ValueError):
+        raise ValueError("Enter a valid effective date")
+    try:
+        selected = sorted({int(day) for day in workdays})
+    except (TypeError, ValueError):
+        raise ValueError("Select valid weekdays")
+    if any(day < 0 or day > 6 for day in selected):
+        raise ValueError("Select valid weekdays")
+    if len(selected) == 7:
+        raise ValueError("Select at least one weekly rest day")
+    names = dict(WORK_WEEKDAYS)
+    new_value = ", ".join(names[d] for d in selected) or "No working days"
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        old_rows = conn.execute(
+            "SELECT weekday,is_workday FROM department_work_calendar "
+            "WHERE dept=? AND effective_from=? ORDER BY weekday",
+            (dept, effective)).fetchall()
+        old_value = (", ".join(names[r["weekday"]] for r in old_rows
+                               if int(r["is_workday"])) if old_rows else "No schedule at this effective date")
+        for weekday, _ in WORK_WEEKDAYS:
+            conn.execute(
+                "INSERT INTO department_work_calendar"
+                "(dept,weekday,is_workday,effective_from,updated_by,updated_at) "
+                "VALUES(?,?,?,?,?,?) ON CONFLICT(dept,weekday,effective_from) DO UPDATE SET "
+                "is_workday=excluded.is_workday,updated_by=excluded.updated_by,"
+                "updated_at=excluded.updated_at",
+                (dept, weekday, 1 if weekday in selected else 0, effective,
+                 admin["username"], NOW_FN().strftime("%Y-%m-%d %H:%M:%S")))
+        if old_value != new_value:
+            conn.execute(
+                "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) "
+                "VALUES(?,?,?,?,?)",
+                (admin["username"], "DEPARTMENT_WORK_SCHEDULE_CHANGED", dept,
+                 f"{effective}: {old_value}", f"{effective}: {new_value}"))
 
 
 def create_department_user(admin_token, username, password, dept, display_name):
