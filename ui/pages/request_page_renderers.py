@@ -27,7 +27,8 @@ def create_request_page_renderers(
         )
 
     def page_other_wr():
-        render_other_work_request(st=st, issue_work_request=work_request_dialog)
+        render_other_work_request(st=st, db=db, role=role,
+                                  issue_work_request=work_request_dialog)
 
     def page_wr_review():
         render_work_request_review(
