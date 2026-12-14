@@ -1406,7 +1406,7 @@ def test_planning_can_accept_or_return_external_service_request(today):
     assert accepted["accepted_date"]
 
 @pytest.mark.parametrize(
-    "request,jobs,service_requests,inspections,expected",
+    "external_request,jobs,service_requests,inspections,expected",
     [
         ({"status": "NEW"}, [], [], [], "Pending Review"),
         ({"status": "STUDY"}, [], [], [], "Under Review"),
@@ -1431,9 +1431,9 @@ def test_planning_can_accept_or_return_external_service_request(today):
     ],
 )
 def test_external_work_status_summarizes_workflow(
-    request, jobs, service_requests, inspections, expected
+    external_request, jobs, service_requests, inspections, expected
 ):
     assert _external_work_status(
-        request, jobs, service_requests, inspections
+        external_request, jobs, service_requests, inspections
     ) == expected
 
