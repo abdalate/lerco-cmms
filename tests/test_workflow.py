@@ -178,8 +178,8 @@ def test_external_work_request_paper_reference_and_planning_acceptance(today):
                        wr_no=wr, actor="PLN", requesting_dept="OTH")
     db.set_stock_checked(wo, True, actor="M")
     db.set_job_status(wo, "O", 35, actor="M")
-    db.set_job_status(wo, "C", 100, actor="M")
-    with pytest.raises(ValueError, match="Only Planning"):
+    db.set_job_status(wo, "C", 100, remarks="Completed; no separate hours recorded", actor="M")
+    with pytest.raises(ValueError, match="Only Planning")
         db.accept_job(wo, "REF", True, "Requester confirmed by phone")
     with pytest.raises(ValueError, match="confirmation"):
         db.accept_job(wo, "PLN", True)
@@ -202,8 +202,8 @@ def test_external_work_order_can_be_returned_by_planning(today):
                        wr_no=wr, actor="PLN", requesting_dept="OTH")
     db.set_stock_checked(wo, True, actor="E")
     db.set_job_status(wo, "O", 50, actor="E")
-    db.set_job_status(wo, "C", 100, actor="E")
-    with pytest.raises(ValueError, match="Only Planning"):
+    db.set_job_status(wo, "C", 100, remarks="Completed; no separate hours recorded", actor="E")
+    with pytest.raises(ValueError, match="Only Planning")
         db.accept_job(wo, "REF", False, "Lighting still faulty")
     with pytest.raises(ValueError, match="reason"):
         db.accept_job(wo, "PLN", False, "")
