@@ -133,10 +133,10 @@ def test_legacy_equipment_and_executor_values_are_backfilled_to_shared_catalog()
 def test_department_work_schedule_is_department_specific_and_effective_dated():
     from datetime import date
     try:
-        db.create_admin_account("calendar_admin", "CalendarPassword2026")
+        db.create_admin_account("admin", "CorrectHorseBattery12")
     except ValueError:
         pass
-    token = db.admin_login("calendar_admin", "CalendarPassword2026")
+    token = db.admin_login("admin", "CorrectHorseBattery12")
     assert token
 
     # Before configuration, preserve legacy behavior: every weekday is a workday.
@@ -171,10 +171,10 @@ def test_department_work_schedule_requires_admin_and_valid_department():
     with pytest.raises(ValueError, match="maintenance department"):
         db.get_department_work_schedule("PLN", date.today())
     try:
-        db.create_admin_account("calendar_admin2", "CalendarPassword2026")
+        db.create_admin_account("admin", "CorrectHorseBattery12")
     except ValueError:
         pass
-    token = db.admin_login("calendar_admin2", "CalendarPassword2026")
+    token = db.admin_login("admin", "CorrectHorseBattery12")
     assert token
     with pytest.raises(ValueError, match="working day and one weekly rest day"):
         db.set_department_work_schedule("M", list(range(7)), date.today(), token)
