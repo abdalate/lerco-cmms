@@ -152,6 +152,7 @@ CREATE TABLE IF NOT EXISTS work_requests(
     legacy_no TEXT, submitted_at TEXT, reviewed_at TEXT, reject_reason TEXT,
     group_no TEXT, src_tir TEXT, src_jc TEXT,
     cost_center TEXT, materials TEXT, special_equip TEXT, notes TEXT,
+    paper_request_no TEXT, paper_request_date TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 
 -- بطاقات العمل السريع وأوامر العمل في جدول واحد (التقرير اليومي يعرضهما معاً)
@@ -457,7 +458,8 @@ def _migrate(conn):
                          ("work_requests", ["equipment_name", "location", "submitted_at",
                                             "reviewed_at", "reject_reason", "group_no", "linked_sr",
                                         "parent_job", "need", "plan_ref", "plan_code", "src_tir", "src_jc",
-                                        "cost_center", "materials", "special_equip", "requesting_entity"]),
+                                        "cost_center", "materials", "special_equip", "requesting_entity",
+                                            "paper_request_no", "paper_request_date"]),
                          ("service_requests", ["equipment_name", "location", "wr_no", "plan_code",
                               "executor", "accepted_date", "accepted_by", "priority"])):
         have = _cols(conn, table)
@@ -779,7 +781,8 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
               priority="Normal", contact=None, legacy_no=None,
               equipment_name=None, location=None, actor=None, parent_job=None,
               need=None, plan_ref=None, plan_code=None, cost_center=None, materials=None,
-              special_equip=None, requesting_entity=None, notes=None):
+              special_equip=None, requesting_entity=None, notes=None,
+              paper_request_no=None, paper_request_date=None):
     """طلب عمل من أي قسم في الشركة. الجهة المنفذة اختيارية (فارغة = غير محددة)،
     و need = المطلوب (نص يصف ما هو مطلوب).
     طلب الخدمة (SR) نفسه يصدره التخطيط وحده لأن الخدمات تأتي من خارج الشركة."""
@@ -787,10 +790,19 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
     maint = dept_codes("MAINTENANCE")
     exec_dept = exec_dept or ""
     requesting_entity = _clean(requesting_entity) or None
-    if requesting_dept == "OTH" and not requesting_entity:
-        raise ValueError("Requesting department / entity is required for Other requests")
-    if requesting_dept != "OTH":
+    if requesting_dept == "OTH":
+        if not requesting_entity:
+            raise ValueError("Requesting department / entity is required for Other requests")
+        if not (paper_request_no or "").strip():
+            raise ValueError("Paper request number is required for external requests")
+        if not paper_request_date:
+            raise ValueError("Paper request date is required for external requests")
+        paper_request_no = _clean(paper_request_no)
+        paper_request_date = _iso(paper_request_date)
+    else:
         requesting_entity = None
+        paper_request_no = None
+        paper_request_date = None
     if exec_dept:
         if exec_dept not in maint:
             raise ValueError("Executing department must be M, E, or I")
@@ -824,11 +836,12 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
         conn.execute(
             "INSERT INTO work_requests(doc_no,doc_date,requesting_dept,requesting_entity,exec_dept,"
             "tag_no,equipment_name,location,description,priority,contact,legacy_no,"
-            "parent_job,group_no,need,plan_ref,plan_code,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "parent_job,group_no,need,plan_ref,plan_code,notes,paper_request_no,paper_request_date) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (no, _iso(doc_date), requesting_dept, requesting_entity, exec_dept, tag_no or None,
              equipment_name, location, description.strip(), priority, contact, legacy_no,
              parent_job or None, group_no, need or None, plan_ref or None,
-             plan_code or None, _clean(notes) or None))
+             plan_code or None, _clean(notes) or None, paper_request_no, paper_request_date))
         if not plan_ref:     # طلب الخطة قد يضم عدة معدات: لا نعدّل بيانات المعدة المسجلة
             _upsert_equipment(conn, tag_no, equipment_name, location)
         conn.execute("UPDATE work_requests SET submitted_at=?, cost_center=?, materials=?,"
@@ -1159,7 +1172,13 @@ def accept_job(doc_no, actor=None, accept=True, note=None):
             raise ValueError("This job is already finally closed; it cannot be modified")
         if job["status"] != "C":
             raise ValueError("The job is not yet complete")
-        if not actor or actor != job["requesting_dept"]:
+        external_request = job["requesting_dept"] == "OTH"
+        if external_request:
+            if actor != "PLN":
+                raise ValueError("Only Planning can record acceptance or return for an external Work Order")
+            if accept and not (note or "").strip():
+                raise ValueError("Record how the external requester confirmed completion")
+        elif not actor or actor != job["requesting_dept"]:
             raise ValueError("Only the requesting department can accept or return this Work Order")
         who = actor
         if accept:
@@ -1190,7 +1209,8 @@ def auto_close_unaccepted_jobs(now=None):
     rows = query(
         "SELECT doc_no, end_date, completed_at FROM jobs WHERE status='C' "
         "AND accepted_date IS NULL AND auto_closed_at IS NULL "
-        "AND close_reason IS NULL AND end_date IS NOT NULL")
+        "AND close_reason IS NULL AND end_date IS NOT NULL "
+        "AND COALESCE(requesting_dept, '')<>'OTH'")
     due = []
     for r in rows:
         if r.get("completed_at"):
