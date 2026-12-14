@@ -7,7 +7,7 @@ from ui.pages.equipment_helpers import create_equipment_helpers
 from ui.pages.activity_timeline_helpers import create_activity_timeline_helpers
 
 
-def create_shared_page_helpers(*, st, pd, db, dept_user, role, maintenance_departments):
+def create_shared_page_helpers(*, st, pd, db, dept_user, role):
     """Build the existing shared helper groups with explicit application dependencies."""
     common = create_common_helpers(st=st, pd=pd, db=db)
 
