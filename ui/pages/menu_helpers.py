@@ -11,7 +11,7 @@ def build_department_menu(*, role, production_departments, pages):
                 ("monthly", "📅 Monthly Report", pages["monthly_report"])]
     if role == "PLN":
         return [("home", "🏠 Home", pages["planning_home"]),
-                ("other", "Other", pages["other_work_request"]),
+                ("other", "External Work", pages["other_work_request"]),
                 ("review", "🔎 Work Request Review", pages["work_request_review"]),
                 ("sr", "🚧 Service Requests", pages["service_requests"]),
                 ("track", "🧰 Work Order", pages["work_order_tracking"]),
