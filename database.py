@@ -149,7 +149,7 @@ CREATE TABLE IF NOT EXISTS work_requests(
     description TEXT NOT NULL, priority TEXT DEFAULT 'Normal',
     contact TEXT, status TEXT NOT NULL DEFAULT 'NEW', linked_wo TEXT, linked_sr TEXT,
     parent_job TEXT, need TEXT, plan_ref TEXT, plan_code TEXT,
-    legacy_no TEXT, submitted_at TEXT, reviewed_at TEXT, reject_reason TEXT,
+    legacy_no TEXT, paper_request_date TEXT, submitted_at TEXT, reviewed_at TEXT, reject_reason TEXT,
     group_no TEXT, src_tir TEXT, src_jc TEXT,
     cost_center TEXT, materials TEXT, special_equip TEXT, notes TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
@@ -457,7 +457,7 @@ def _migrate(conn):
                          ("work_requests", ["equipment_name", "location", "submitted_at",
                                             "reviewed_at", "reject_reason", "group_no", "linked_sr",
                                         "parent_job", "need", "plan_ref", "plan_code", "src_tir", "src_jc",
-                                        "cost_center", "materials", "special_equip", "requesting_entity"]),
+                                        "cost_center", "materials", "special_equip", "requesting_entity", "paper_request_date"]),
                          ("service_requests", ["equipment_name", "location", "wr_no", "plan_code",
                               "executor", "accepted_date", "accepted_by", "priority"])):
         have = _cols(conn, table)
@@ -779,7 +779,7 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
               priority="Normal", contact=None, legacy_no=None,
               equipment_name=None, location=None, actor=None, parent_job=None,
               need=None, plan_ref=None, plan_code=None, cost_center=None, materials=None,
-              special_equip=None, requesting_entity=None, notes=None):
+              special_equip=None, requesting_entity=None, notes=None, paper_request_date=None):
     """طلب عمل من أي قسم في الشركة. الجهة المنفذة اختيارية (فارغة = غير محددة)،
     و need = المطلوب (نص يصف ما هو مطلوب).
     طلب الخدمة (SR) نفسه يصدره التخطيط وحده لأن الخدمات تأتي من خارج الشركة."""
@@ -787,10 +787,24 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
     maint = dept_codes("MAINTENANCE")
     exec_dept = exec_dept or ""
     requesting_entity = _clean(requesting_entity) or None
-    if requesting_dept == "OTH" and not requesting_entity:
-        raise ValueError("Requesting department / entity is required for Other requests")
-    if requesting_dept != "OTH":
+    if requesting_dept == "OTH" and actor != "PLN":
+        raise ValueError("Only Planning can register external paper Work Requests")
+    if paper_request_date:
+        try:
+            paper_request_date = _iso(_as_date(paper_request_date))
+        except (TypeError, ValueError):
+            raise ValueError("Paper request date must be a valid date") from None
+    if requesting_dept == "OTH":
+        if not requesting_entity:
+            raise ValueError("Requesting department / entity is required for Other requests")
+        legacy_no = _clean(legacy_no) or None
+        if not legacy_no:
+            raise ValueError("Paper request number is required for external requests")
+        if not paper_request_date:
+            raise ValueError("Paper request date is required for external requests")
+    else:
         requesting_entity = None
+        paper_request_date = None
     if exec_dept:
         if exec_dept not in maint:
             raise ValueError("Executing department must be M, E, or I")
@@ -823,10 +837,10 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
         no = _next_number(conn, "WR", requesting_dept, _as_date(doc_date))
         conn.execute(
             "INSERT INTO work_requests(doc_no,doc_date,requesting_dept,requesting_entity,exec_dept,"
-            "tag_no,equipment_name,location,description,priority,contact,legacy_no,"
-            "parent_job,group_no,need,plan_ref,plan_code,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "tag_no,equipment_name,location,description,priority,contact,legacy_no,paper_request_date,"
+            "parent_job,group_no,need,plan_ref,plan_code,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (no, _iso(doc_date), requesting_dept, requesting_entity, exec_dept, tag_no or None,
-             equipment_name, location, description.strip(), priority, contact, legacy_no,
+             equipment_name, location, description.strip(), priority, contact, legacy_no, paper_request_date,
              parent_job or None, group_no, need or None, plan_ref or None,
              plan_code or None, _clean(notes) or None))
         if not plan_ref:     # طلب الخطة قد يضم عدة معدات: لا نعدّل بيانات المعدة المسجلة
@@ -1159,8 +1173,15 @@ def accept_job(doc_no, actor=None, accept=True, note=None):
             raise ValueError("This job is already finally closed; it cannot be modified")
         if job["status"] != "C":
             raise ValueError("The job is not yet complete")
-        if not actor or actor != job["requesting_dept"]:
-            raise ValueError("Only the requesting department can accept or return this Work Order")
+        authorized_requester = (
+            actor == "PLN" if job["requesting_dept"] == "OTH"
+            else actor == job["requesting_dept"]
+        )
+        if not actor or not authorized_requester:
+            raise ValueError(
+                "Only the requesting department can accept or return this Work Order; "
+                "Planning may do so for external requests"
+            )
         who = actor
         if accept:
             conn.execute("UPDATE jobs SET accepted_date=?, accepted_by=?,"
@@ -1810,8 +1831,15 @@ def accept_sr(doc_no, actor=None, accept=True, note=None):
             raise ValueError("Service Request is already accepted and finally closed")
         if sr["status"] != "C":
             raise ValueError("Service Request is not yet complete")
-        if not actor or actor != sr["requesting_dept"]:
-            raise ValueError("Only the requesting department can accept or return this Service Request")
+        authorized_requester = (
+            actor == "PLN" if sr["requesting_dept"] == "OTH"
+            else actor == sr["requesting_dept"]
+        )
+        if not actor or not authorized_requester:
+            raise ValueError(
+                "Only the requesting department can accept or return this Service Request; "
+                "Planning may do so for external requests"
+            )
         who = actor
         if accept:
             conn.execute("UPDATE service_requests SET accepted_date=?, accepted_by=? WHERE doc_no=?",
