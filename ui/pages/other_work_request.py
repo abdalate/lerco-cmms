@@ -96,7 +96,10 @@ def render_other_work_request(
             "paper_request_date": request.get("paper_request_date") or "—",
             "requesting_entity": request.get("requesting_entity") or "—",
             "doc_date": request.get("doc_date") or "—",
-            "exec_dept_label": " + ".join(executors) if executors else "Not assigned",
+            "exec_dept_label": (
+                " + ".join(executors) if executors
+                else db.dept_en(request.get("exec_dept")) or "Not assigned"
+            ),
             "status_label": _external_work_status(request, jobs, service_requests, inspections),
             "progress": _external_work_progress(jobs, service_requests),
             "priority_label": fmt_prio(request.get("priority")),
