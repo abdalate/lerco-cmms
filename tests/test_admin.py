@@ -176,7 +176,7 @@ def test_department_work_schedule_requires_admin_and_valid_department():
         pass
     token = db.admin_login("calendar_admin2", "CalendarPassword2026")
     assert token
-    with pytest.raises(ValueError, match="at least one weekly rest day"):
+    with pytest.raises(ValueError, match="working day and one weekly rest day"):
         db.set_department_work_schedule("M", list(range(7)), date.today(), token)
     with pytest.raises(ValueError, match="valid weekdays"):
         db.set_department_work_schedule("M", [0, 1, 7], date.today(), token)
