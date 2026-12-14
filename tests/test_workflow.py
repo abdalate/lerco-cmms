@@ -1,14 +1,145 @@
 """Core document cycle: WR -> WO -> work -> acceptance, and the Job Card rules."""
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
 import database as db
 
+from services.planning import build_planning_view_model
+
+
+def set_approved_headcount(dept, count):
+    """Set an explicit approved baseline so tests do not depend on test order."""
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+    db.set_department_approved(dept, count, token)
+
 
 def test_wo_requires_work_request(today):
     with pytest.raises(ValueError):
         db.create_job("WO", today, "M", "no request", actor="PLN")
+
+
+def test_work_order_issuance_requires_planning_and_preserves_original_requester(today):
+    wr = db.create_wr(today, "REF", "M", "Work Order authorization",
+                      tag_no="AUTH-WO-01", actor="REF")
+    before = db.query("SELECT COUNT(*) AS n FROM jobs")[0]["n"]
+
+    for actor in (None, "REF", "M", "OM"):
+        with pytest.raises(ValueError, match="Only Planning can issue Work Orders"):
+            db.create_job("WO", today, "M", "Unauthorized issue", wr_no=wr,
+                          actor=actor, requesting_dept="OM", tag_no="AUTH-WO-01")
+    assert db.query("SELECT COUNT(*) AS n FROM jobs")[0]["n"] == before
+
+    with pytest.raises(ValueError, match="Work Request does not exist"):
+        db.create_job("WO", today, "M", "Missing request",
+                      wr_no="WR-NOT-FOUND", actor="PLN", requesting_dept="REF",
+                      tag_no="AUTH-WO-01")
+
+    first = db.create_job("WO", today, "M", "First assigned department",
+                          wr_no=wr, actor="PLN", requesting_dept="OM",
+                          tag_no="AUTH-WO-01")
+    second = db.create_job("WO", today, "E", "Additional assigned department",
+                           wr_no=wr, actor="PLN", requesting_dept="OM",
+                           tag_no="AUTH-WO-01")
+
+    assert db.get_job(first)["requesting_dept"] == "REF"
+    assert db.get_job(second)["requesting_dept"] == "REF"
+    assert db.get_job(first)["exec_dept"] == "M"
+    assert db.get_job(second)["exec_dept"] == "E"
+    assert db.query("SELECT requesting_dept FROM work_requests WHERE doc_no=?", (wr,))[0]["requesting_dept"] == "REF"
+
+
+def test_follow_up_work_request_parent_job_is_visible_both_ways(today):
+    original_wr = db.create_wr(today, "REF", "M", "Original repair",
+                               tag_no="PARENT-WR-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Original repair", wr_no=original_wr,
+                       actor="PLN", requesting_dept="REF", tag_no="PARENT-WR-01")
+    follow_up_wr = db.create_wr(today, "REF", "M", "Additional work discovered",
+                                parent_job=wo, actor="REF")
+
+    assert wo in db.related_docs(follow_up_wr)
+    assert follow_up_wr in db.related_docs(wo)
+    assert original_wr in db.related_docs(follow_up_wr)
+
+
+def test_related_docs_resolves_legacy_linked_wo_pointer(today):
+    wr = db.create_wr(today, "REF", "M", "Legacy WO pointer", tag_no="LEG-WO-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Legacy WO pointer", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="LEG-WO-01")
+
+    # Simulate a legacy database where the WR stores linked_wo but the job lacks wr_no.
+    with db.tx() as conn:
+        conn.execute("UPDATE jobs SET wr_no=NULL WHERE doc_no=?", (wo,))
+
+    assert wo in db.related_docs(wr)
+    assert wr in db.related_docs(wo)
+    assert any(e["event"] == "WR_CREATED" and e["doc_no"] == wr
+               for e in db.timeline(wo))
+
+
+def test_related_docs_resolves_legacy_linked_sr_pointer(today):
+    wr = db.create_wr(today, "REF", "M", "Legacy SR pointer", tag_no="LEG-SR-01", actor="REF")
+    sr = db.create_sr(today, "PAINT", "Painting", "REF", wr_no=wr,
+                      actor="PLN", executor="Timeline Vendor", tag_no="LEG-SR-01")
+
+    # Simulate a legacy database where the WR stores linked_sr but the SR lacks wr_no.
+    with db.tx() as conn:
+        conn.execute("UPDATE service_requests SET wr_no=NULL WHERE doc_no=?", (sr,))
+
+    assert sr in db.related_docs(wr)
+    assert wr in db.related_docs(sr)
+    assert any(e["event"] == "WR_CREATED" and e["doc_no"] == wr
+               for e in db.timeline(sr))
+
+
+def test_timeline_actor_records_display_name_and_department(today):
+    wr = db.create_wr(today, "REF", "M", "Timeline actor identity",
+                      tag_no="TL-ACTOR-01", actor="REF")
+
+    db.set_event_actor_identity("Test Operator", "PLN")
+    try:
+        with db.tx() as conn:
+            db.log_event(conn, wr, "WR_STUDY", "PLN")
+            db.log_event(conn, wr, "TIR_STUDIED", None, "Study action")
+            db.log_event(conn, wr, "JOB_PROGRESS", "Test Operator", "50%")
+            db.log_event(conn, wr, "JOB_AUTO_CLOSED", "SYSTEM", "System closure")
+            db.log_event(conn, wr, "WR_STATUS", "OM", "External department reference")
+    finally:
+        db.set_event_actor_identity(None, None)
+
+    rows = db.query("SELECT event, actor FROM events WHERE doc_no=? ORDER BY id", (wr,))
+    actors = {row["event"]: row["actor"] for row in rows}
+    assert actors["WR_STUDY"] == "Test Operator — PLN"
+    assert actors["TIR_STUDIED"] == "Test Operator — PLN"
+    assert actors["JOB_PROGRESS"] == "Test Operator — PLN"
+    assert actors["JOB_AUTO_CLOSED"] == "SYSTEM"
+    assert actors["WR_STATUS"] == "OM"
+    assert actors["WR_CREATED"] == "REF"
+
+
+def test_child_document_issuance_is_shown_once_in_related_timelines(today):
+    wr = db.create_wr(today, "REF", "M", "Issue related documents",
+                      tag_no="TL-ISSUE-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Issue related documents", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="TL-ISSUE-01")
+    sr = db.create_sr(today, "PAINT", "Painting support", "REF", wr_no=wr,
+                      actor="PLN", executor="Timeline Vendor", tag_no="TL-ISSUE-01")
+
+    for start_doc in (wr, wo, sr):
+        events = db.timeline(start_doc)
+        wo_issue = [e for e in events if e["doc_no"] in (wr, wo)
+                    and e["event"] in ("WR_CONVERTED", "WO_ISSUED")]
+        sr_issue = [e for e in events if e["doc_no"] in (wr, sr)
+                    and e["event"] in ("WR_TO_SR", "SR_ISSUED")]
+        assert len(wo_issue) == 1
+        assert (wo_issue[0]["doc_no"], wo_issue[0]["event"]) == (wo, "WO_ISSUED")
+        assert len(sr_issue) == 1
+        assert (sr_issue[0]["doc_no"], sr_issue[0]["event"]) == (sr, "SR_ISSUED")
 
 
 def test_wr_to_wo_to_acceptance(today):
@@ -20,19 +151,70 @@ def test_wr_to_wo_to_acceptance(today):
         db.set_job_status(wo, "O", 0, actor="M")
     db.set_stock_checked(wo, True, "M")
     db.set_job_status(wo, "O", 20, actor="M")
-    db.add_labor(wo, today, 3, 8, 16, 2, 0)
+    # Approved headcount covers technicians only; supervisors are separate.
+    supervisors = 2
+    set_approved_headcount("M", 9)
+    db.save_manpower(today, "M", actor_dept="M", technicians=4,
+                     supervisors=supervisors, other=5)
+    db.add_labor(wo, today, 3, 8, 16, 2, 0, actor_dept="M")
     db.set_job_status(wo, "C", 100, actor="M")
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.accept_job(wo, "OM", True)
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.accept_job(wo, None, True)
     db.accept_job(wo, "REF", True)
     with pytest.raises(ValueError):                      # closed after acceptance
         db.set_job_status(wo, "O", 10, actor="M")
 
 
-def test_service_request_only_from_planning(today):
+def test_labor_entry_updates_existing_job_date_instead_of_duplicate(today):
+    # Use a separate date so records from other workflow tests cannot affect capacity.
+    work_day = today + timedelta(days=1)
+    supervisors = 1
+    set_approved_headcount("M", 9)
+    wr = db.create_wr(work_day, "REF", "M", "Repair pump", tag_no="P-104", actor="REF")
+    wo = db.create_job("WO", work_day, "M", "Repair pump", wr_no=wr, actor="PLN",
+                       requesting_dept="REF", est_hours=8.0)
+    db.save_manpower(work_day, "M", actor_dept="M", technicians=4,
+                     supervisors=supervisors, other=5)
+    db.add_labor(wo, work_day, 0, 0, 10, 0, 0, "First entry", actor_dept="M")
+    db.add_labor(wo, work_day, 0, 2, 12, 1, 0, "Corrected entry", actor_dept="M")
+    rows = db.query("SELECT * FROM labor_log WHERE job_no=? AND work_date=?",
+                    (wo, work_day.isoformat()))
+    assert len(rows) == 1
+    assert rows[0]["spv_hours"] == 2
+    assert rows[0]["tech_hours"] == 12
+    assert rows[0]["ot_hours"] == 1
+    assert rows[0]["note"] == "Corrected entry"
+
+
+def test_service_request_only_from_planning_and_preserves_original_requester(today):
     wr = db.create_wr(today, "REF", "M", "Need scaffolding", tag_no="P-102", actor="REF")
-    with pytest.raises(ValueError):
-        db.create_sr(today, "SCAFFOLD", "x", "REF", wr_no=wr, actor="REF", executor="A")
-    assert db.create_sr(today, "SCAFFOLD", "x", "REF", wr_no=wr, actor="PLN", executor="A",
-                        tag_no="P-102").startswith("SR-PLN-")
+    before = db.query("SELECT COUNT(*) AS n FROM service_requests")[0]["n"]
+
+    for actor in (None, "REF", "M", "OM"):
+        with pytest.raises(ValueError, match="Service Requests are issued by Planning only"):
+            db.create_sr(today, "SCAFFOLD", "Unauthorized issue", "OM",
+                         wr_no=wr, actor=actor, executor="A", tag_no="P-102")
+    assert db.query("SELECT COUNT(*) AS n FROM service_requests")[0]["n"] == before
+
+    with pytest.raises(ValueError, match="Work Request does not exist"):
+        db.create_sr(today, "SCAFFOLD", "Missing request", "REF",
+                     wr_no="WR-NOT-FOUND", actor="PLN", executor="A",
+                     tag_no="P-102")
+
+    first = db.create_sr(today, "SCAFFOLD", "First service", "OM",
+                         wr_no=wr, actor="PLN", executor="A", tag_no="P-102")
+    second = db.create_sr(today, "SCAFFOLD", "Additional service", "OM",
+                          wr_no=wr, actor="PLN", executor="B", tag_no="P-102")
+    assert first.startswith("SR-PLN-")
+    assert second.startswith("SR-PLN-")
+    rows = db.query("SELECT doc_no, requesting_dept FROM service_requests"
+                    " WHERE doc_no IN (?,?) ORDER BY doc_no", (first, second))
+    assert len(rows) == 2
+    assert all(row["requesting_dept"] == "REF" for row in rows)
+    assert db.query("SELECT requesting_dept FROM work_requests WHERE doc_no=?",
+                    (wr,))[0]["requesting_dept"] == "REF"
 
 
 def test_job_card_closed_for_planning_then_wr(today):
@@ -64,3 +246,993 @@ def test_settings_roundtrip():
     db.set_setting("shift_hours", 6, "PLN")
     assert db.get_setting("shift_hours") == 6
     db.set_setting("shift_hours", old, "PLN")
+
+
+
+def test_service_request_progress_acceptance_and_return(today):
+    wr = db.create_wr(today, "REF", "M", "Thermal insulation", tag_no="V-205", actor="REF")
+    sr = db.create_sr(today, "INSUL", "Apply thermal insulation", "REF",
+                      wr_no=wr, actor="PLN", executor="Insulation Contractor",
+                      tag_no="V-205")
+    assert db.query("SELECT service_type FROM service_requests WHERE doc_no=?", (sr,))[0]["service_type"] == "INSUL"
+
+    db.set_sr_status(sr, "O", actor="PLN", progress=45)
+    row = db.query("SELECT status, progress FROM service_requests WHERE doc_no=?", (sr,))[0]
+    assert row["status"] == "O" and row["progress"] == 45
+    assert "SR_PROGRESS" in [e["event"] for e in db.timeline(sr)]
+
+    with pytest.raises(ValueError):
+        db.set_sr_status(sr, "P", actor="PLN", progress=45)
+
+    with pytest.raises(ValueError, match="completing a Service Request without recorded work hours"):
+        db.set_sr_status(sr, "C", actor="PLN")
+    db.set_sr_status(sr, "C",
+                     remarks="Service completed; no separate labor hours were recorded",
+                     actor="PLN")
+    row = db.query("SELECT status, progress, accepted_date FROM service_requests WHERE doc_no=?", (sr,))[0]
+    assert row["status"] == "C" and row["progress"] == 100 and row["accepted_date"] is None
+    requester_item = next(x for x in db.my_items("REF") if x["doc_no"] == wr)
+    assert sr in requester_item["awaiting_sr"]
+
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.accept_sr(sr, "OM", True)
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.accept_sr(sr, None, True)
+    with pytest.raises(ValueError):
+        db.accept_sr(sr, "REF", False, "")
+
+    db.accept_sr(sr, "REF", False, "Insulation thickness is incomplete")
+    row = db.query("SELECT status, progress, accepted_date FROM service_requests WHERE doc_no=?", (sr,))[0]
+    assert row["status"] == "O" and row["progress"] == 90 and row["accepted_date"] is None
+    returned = [e for e in db.timeline(sr) if e["event"] == "SR_RETURNED"]
+    assert returned and returned[-1]["note"] == "Insulation thickness is incomplete"
+
+    db.set_sr_status(sr, "C", remarks="Service completed; no separate labor hours were required", actor="PLN")
+    db.accept_sr(sr, "REF", True)
+    row = db.query("SELECT accepted_date, accepted_by FROM service_requests WHERE doc_no=?", (sr,))[0]
+    assert row["accepted_date"] and row["accepted_by"] == "REF"
+    with pytest.raises(ValueError):
+        db.set_sr_status(sr, "O", actor="PLN")
+
+
+def test_daily_report_available_hours_breakdown(today):
+    work_day = today + timedelta(days=100)
+    set_approved_headcount("M", 2)
+    db.save_manpower(work_day, "M", actor_dept="M", technicians=2, supervisors=1, contract=3)
+    cap = db.get_daily_labor_capacity(work_day, "M")
+    shift = db.get_setting("shift_hours")
+    assert cap["capacity"] == 2 * shift
+    assert cap["contractor_capacity"] == 3 * shift
+    assert cap["supervisor_capacity"] == 1 * shift
+    assert cap["supervisor_limit"] == 4
+
+
+
+def test_work_group_remains_open_until_requester_accepts_service():
+    pending_acceptance = [{"status": "C", "closed": False, "progress": 100}]
+    accepted = [{"status": "C", "closed": True, "progress": 100}]
+    assert db.suggest_group_status(pending_acceptance) == "O"
+    assert db.suggest_group_status(accepted) == "C"
+
+
+
+def test_job_card_rejects_spare_parts(today):
+    jc = db.create_job("JC", today, "M", "Minor repair", tag_no="JC-TEST-01", requesting_dept="REF", actor="REF")
+    with pytest.raises(ValueError, match="Spare parts cannot be recorded against a Job Card"):
+        db.add_spare(jc, "SP-1", "Bearing", "EA", 1)
+
+
+def test_work_order_spare_parts_require_assigned_maintenance_department(today):
+    wr = db.create_wr(today, "REF", "M", "Spare part authorization",
+                      tag_no="AUTH-SPARE-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Spare part authorization", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="AUTH-SPARE-01")
+
+    for actor_dept in (None, "E", "PLN"):
+        with pytest.raises(ValueError, match="assigned maintenance department"):
+            db.add_spare(wo, "SP-AUTH-01", "Bearing", "EA", 1,
+                         actor="Unauthorized User", actor_dept=actor_dept)
+
+    assert not db.query("SELECT 1 FROM spare_parts WHERE job_no=?", (wo,))
+    db.add_spare(wo, "SP-AUTH-01", "Bearing", "EA", 1,
+                 actor="Mechanical User", actor_dept="M")
+    assert db.query("SELECT 1 FROM spare_parts WHERE job_no=?", (wo,))
+
+
+def test_service_request_materials_require_planning_actor(today):
+    wr = db.create_wr(today, "REF", "M", "SR material authorization",
+                      tag_no="AUTH-SRMAT-01", actor="REF")
+    sr = db.create_sr(today, "PAINT", "Painting", "REF", wr_no=wr,
+                      actor="PLN", executor="Material Vendor", tag_no="AUTH-SRMAT-01")
+
+    for actor in (None, "OM", "M"):
+        with pytest.raises(ValueError, match="Only Planning can record materials"):
+            db.add_sr_material(sr, "MAT-AUTH-01", "Paint", "L", 5, actor=actor)
+
+    assert not db.query("SELECT 1 FROM sr_materials WHERE sr_no=?", (sr,))
+    db.add_sr_material(sr, "MAT-AUTH-01", "Paint", "L", 5, actor="PLN")
+    assert db.query("SELECT 1 FROM sr_materials WHERE sr_no=?", (sr,))
+
+
+
+def test_service_request_daily_hours_require_planning_actor(today):
+    wr = db.create_wr(today, "REF", "M", "SR labor authorization",
+                      tag_no="AUTH-SR-HOURS-01", actor="REF")
+    sr = db.create_sr(today, "PAINT", "Painting", "REF", wr_no=wr,
+                      actor="PLN", executor="Labor Vendor", tag_no="AUTH-SR-HOURS-01")
+
+    for actor_dept in (None, "OM", "M"):
+        with pytest.raises(ValueError, match="Only Planning can record or modify Service Request hours"):
+            db.set_sr_daily_hours(sr, today, workers=2, hours=6,
+                                  actor="Unauthorized User", actor_dept=actor_dept)
+
+    assert not db.query("SELECT 1 FROM sr_labor_log WHERE sr_no=?", (sr,))
+    db.set_sr_daily_hours(sr, today, workers=2, hours=6, note="Painting crew",
+                          actor="Planning User", actor_dept="PLN")
+    row = db.query("SELECT workers, hours, note FROM sr_labor_log WHERE sr_no=?",
+                   (sr,))[0]
+    assert row["workers"] == 2 and row["hours"] == 6
+    assert row["note"] == "Painting crew"
+    assert "SR_LABOR_RECORDED" in [e["event"] for e in db.timeline(sr)]
+
+def test_job_card_rejects_service_request_link(today):
+    jc = db.create_job("JC", today, "M", "Minor repair", tag_no="JC-TEST-01", requesting_dept="REF", actor="REF")
+    wr = db.create_wr(today, "REF", "M", "Additional service", tag_no="JC-TEST-01", actor="REF")
+    with pytest.raises(ValueError, match="Service Request cannot be linked to a Job Card"):
+        db.create_sr(today, "SCAFFOLD", "Scaffolding", "REF", job_no=jc,
+                     wr_no=wr, actor="PLN", executor="Vendor A")
+
+
+def test_job_card_labor_must_be_on_issue_date(today):
+    jc = db.create_job("JC", today, "M", "Minor repair", tag_no="JC-TEST-01", requesting_dept="REF", actor="REF")
+    with pytest.raises(ValueError, match="Job Card is valid for its issue date only"):
+        db.add_labor(jc, today + timedelta(days=1), tech_hours=1, actor_dept="M")
+
+
+def test_job_card_status_cannot_be_updated_after_issue_date(today):
+    jc = db.create_job("JC", today, "M", "Minor repair", tag_no="JC-TEST-01", requesting_dept="REF", actor="REF")
+    with pytest.raises(ValueError, match="Job Card can only be updated on its issue date"):
+        db.set_job_status(jc, "O", 10, on_date=today + timedelta(days=1), actor="M")
+
+
+
+def test_workflow_status_updates_require_authorized_department(today):
+    wr = db.create_wr(today, "REF", "M", "Role protection", tag_no="AUTH-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Role protection", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="AUTH-01")
+
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.set_job_status(wo, "P", remarks="Awaiting permit", actor="E")
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.set_job_status(wo, "P", remarks="Awaiting permit")
+    db.set_job_status(wo, "P", remarks="Awaiting permit", actor="M")
+
+    jc = db.create_job("JC", today, "M", "Daily job card", requesting_dept="REF",
+                       actor="REF", tag_no="AUTH-JC-01")
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.set_job_status(jc, "P", remarks="Awaiting access", actor="REF")
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.set_job_status(jc, "P", remarks="Awaiting access")
+    db.set_job_status(jc, "P", remarks="Awaiting access", actor="M")
+
+
+def test_work_request_review_requires_planning(today):
+    wr = db.create_wr(today, "REF", "M", "Review role protection",
+                      tag_no="AUTH-WR-01", actor="REF")
+    with pytest.raises(ValueError, match="Only Planning"):
+        db.wr_review(wr, "STUDY", actor="REF")
+    with pytest.raises(ValueError, match="Only Planning"):
+        db.wr_review(wr, "STUDY")
+    db.wr_review(wr, "STUDY", actor="PLN")
+    assert db.query("SELECT status FROM work_requests WHERE doc_no=?", (wr,))[0]["status"] == "STUDY"
+
+
+def test_work_request_status_updates_require_planning_and_review_states(today):
+    wr = db.create_wr(today, "REF", "M", "WR status authorization",
+                      tag_no="AUTH-WR-STATUS-01", actor="REF")
+
+    for actor in (None, "REF", "OM", "M"):
+        with pytest.raises(ValueError, match="Only Planning"):
+            db.set_wr_status(wr, "STUDY", actor=actor)
+    assert db.query("SELECT status FROM work_requests WHERE doc_no=?", (wr,))[0]["status"] == "NEW"
+
+    for status in ("REJECTED", "CONVERTED", "SERVICE", "INVALID"):
+        with pytest.raises(ValueError, match="must be NEW or STUDY"):
+            db.set_wr_status(wr, status, actor="PLN")
+    assert db.query("SELECT status FROM work_requests WHERE doc_no=?", (wr,))[0]["status"] == "NEW"
+
+    db.set_wr_status(wr, "STUDY", actor="PLN", note="Planning review started")
+    row = db.query("SELECT status FROM work_requests WHERE doc_no=?", (wr,))[0]
+    assert row["status"] == "STUDY"
+    event = [e for e in db.timeline(wr) if e["event"] == "WR_STATUS"][-1]
+    assert event["actor"] == "PLN"
+    assert event["note"] == "Planning review started"
+
+
+def test_service_request_status_requires_planning(today):
+    wr = db.create_wr(today, "REF", "M", "Service status role protection",
+                      tag_no="AUTH-SR-01", actor="REF")
+    sr = db.create_sr(today, "SCAFFOLD", "Scaffolding", "REF", wr_no=wr,
+                      actor="PLN", executor="Vendor Auth", tag_no="AUTH-SR-01")
+    with pytest.raises(ValueError, match="Only Planning"):
+        db.set_sr_status(sr, "P", remarks="Awaiting site access", actor="REF")
+    with pytest.raises(ValueError, match="Only Planning"):
+        db.set_sr_status(sr, "P", remarks="Awaiting site access")
+    db.set_sr_status(sr, "P", remarks="Awaiting site access", actor="PLN")
+    assert db.query("SELECT status FROM service_requests WHERE doc_no=?", (sr,))[0]["status"] == "P"
+
+
+def test_work_order_progress_change_is_recorded_in_timeline(today):
+    wr = db.create_wr(today, "REF", "M", "Progress test", tag_no="P-900", actor="REF")
+    wo = db.create_job("WO", today, "M", "Progress test", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="P-900")
+    db.set_stock_checked(wo, True, "M")
+    db.set_job_status(wo, "O", 20, actor="M")
+    db.set_job_status(wo, "O", 55, actor="M")
+    events = [e for e in db.timeline(wo) if e["event"] == "JOB_PROGRESS"]
+    assert events and events[-1]["note"] == "55%"
+
+
+
+def test_job_card_rejects_contractor_hours(today):
+    jc = db.create_job("JC", today, "M", "Minor repair", tag_no="JC-TEST-01", requesting_dept="REF", actor="REF")
+    with pytest.raises(ValueError, match="Contractor hours cannot be recorded against a Job Card"):
+        db.add_labor(jc, today, cont_hours=1, actor_dept="M")
+
+    
+def test_job_card_issue_requires_requester_or_support_department(today):
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.create_job("JC", today, "M", "Unauthorized issue", requesting_dept="REF", actor="OM")
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.create_job("JC", today, "M", "Missing actor", requesting_dept="REF")
+    jc = db.create_job("JC", today, "M", "Authorized support issue",
+                       requesting_dept="REF", actor="PLN", tag_no="AUTH-JC-ISSUE-01")
+    assert db.get_job(jc)["doc_type"] == "JC"
+
+
+def test_job_card_close_and_stock_check_require_assigned_department(today):
+    jc = db.create_job("JC", today, "M", "Close authorization",
+                       requesting_dept="REF", actor="REF", tag_no="AUTH-JC-CLOSE-01")
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.close_job_planning(jc, "OTHER", "Needs planning", "E")
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.close_job_planning(jc, "OTHER", "Needs planning")
+    db.close_job_planning(jc, "OTHER", "Needs planning", "M")
+
+    wr = db.create_wr(today, "REF", "M", "Stock authorization", tag_no="AUTH-STK-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Stock authorization", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="AUTH-STK-01")
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.set_stock_checked(wo, True, "E")
+    with pytest.raises(ValueError, match="assigned maintenance department"):
+        db.set_stock_checked(wo, True)
+    assert db.get_job(wo)["stock_checked"] == 0
+    db.set_stock_checked(wo, True, "M")
+    assert db.get_job(wo)["stock_checked"] == 1
+
+
+def test_labor_changes_require_assigned_maintenance_department(today):
+    # Keep the Job Card on its issue date; isolate only the Work Order labor date.
+    labor_date = today + timedelta(days=1)
+    wr = db.create_wr(today, "REF", "M", "Labor authorization", tag_no="AUTH-LAB-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Labor authorization", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="AUTH-LAB-01")
+    jc = db.create_job("JC", today, "M", "Labor authorization", requesting_dept="REF",
+                       actor="REF", tag_no="AUTH-LAB-02")
+
+    for job, job_labor_date in ((wo, labor_date), (jc, today)):
+        with pytest.raises(ValueError, match="assigned maintenance department"):
+            db.add_labor(job, job_labor_date, tech_hours=1)
+        with pytest.raises(ValueError, match="assigned maintenance department"):
+            db.add_labor(job, job_labor_date, tech_hours=1, actor_dept="E")
+        with pytest.raises(ValueError, match="assigned maintenance department"):
+            db.set_daily_labor(job, job_labor_date, 1, 0, 1, 0, 0)
+        with pytest.raises(ValueError, match="assigned maintenance department"):
+            db.set_daily_labor(job, job_labor_date, 1, 0, 1, 0, 0, actor_dept="E")
+
+        assert not db.query("SELECT 1 FROM labor_log WHERE job_no=?", (job,))
+
+    # The shared test database may already contain labor on either date.
+    # Technician approval and supervisor attendance are independent categories.
+    existing_by_date = {}
+    supervisors_by_date = {}
+    for work_date in (today, labor_date):
+        existing = db.query(
+            """SELECT COALESCE(SUM(l.tech_hours), 0) AS tech_hours,
+                      COALESCE(SUM(l.spv_hours), 0) AS supervisor_hours
+               FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+               WHERE j.exec_dept=? AND l.work_date=?""",
+            ("M", work_date.isoformat()),
+        )[0]
+        existing_by_date[work_date] = float(existing["tech_hours"] or 0)
+        supervisors_by_date[work_date] = max(
+            0, int((float(existing["supervisor_hours"] or 0) + 3.999999) // 4)
+        )
+
+    hours_per_technician = db._shift_hours_per_day()
+    technicians_needed = max(
+        1,
+        max(
+            int((existing_by_date[work_date] + 1 + hours_per_technician - 1) // hours_per_technician)
+            for work_date in (today, labor_date)
+        ),
+    )
+    set_approved_headcount("M", technicians_needed)
+    for work_date in (today, labor_date):
+        db.save_manpower(
+            work_date, "M", actor_dept="M", technicians=technicians_needed,
+            supervisors=supervisors_by_date[work_date],
+        )
+
+    db.add_labor(wo, labor_date, tech_hours=1, actor="Maintenance User", actor_dept="M")
+    db.set_daily_labor(jc, today, 1, 0, 1, 0, 0, actor="Maintenance User", actor_dept="M")
+    assert db.query("SELECT 1 FROM labor_log WHERE job_no=?", (wo,))
+    assert db.query("SELECT 1 FROM labor_log WHERE job_no=?", (jc,))
+
+
+def test_work_order_progress_must_be_between_zero_and_one_hundred(today):
+    wr = db.create_wr(today, "REF", "M", "Progress bounds", tag_no="WO-TEST-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Progress bounds", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="WO-TEST-01")
+    with pytest.raises(ValueError, match="Progress must be between 0 and 100"):
+        db.set_job_status(wo, "P", 120, actor="M")
+
+
+def test_work_order_requires_reason_when_pending_or_completed_without_hours(today):
+    wr = db.create_wr(today, "REF", "M", "Reason validation", tag_no="P-901", actor="REF")
+    wo = db.create_job("WO", today, "M", "Reason validation", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="P-901")
+    with pytest.raises(ValueError, match="reason when a Work Order is set to Pending"):
+        db.set_job_status(wo, "P", 0, actor="M")
+    db.set_job_status(wo, "P", 0, remarks="Awaiting isolation permit", actor="M")
+    pending_events = [e for e in db.timeline(wo) if e["event"] == "JOB_PENDING"]
+    assert pending_events and pending_events[-1]["note"] == "Awaiting isolation permit"
+    db.set_stock_checked(wo, True, "M")
+    with pytest.raises(ValueError, match="completing a Work Order without recorded work hours"):
+        db.set_job_status(wo, "C", 100, actor="M")
+    db.set_job_status(wo, "C", 100, remarks="Cancelled after field inspection; no work required", actor="M")
+    assert db.get_job(wo)["status"] == "C"
+    completed_events = [e for e in db.timeline(wo) if e["event"] == "JOB_COMPLETED"]
+    assert completed_events and completed_events[-1]["note"] == "Cancelled after field inspection; no work required"
+
+
+def test_service_request_requires_reason_when_pending_or_completed_without_hours(today):
+    wr = db.create_wr(today, "REF", "M", "Service reason validation", tag_no="V-901", actor="REF")
+    sr = db.create_sr(today, "SCAFFOLD", "Scaffolding", "REF", wr_no=wr,
+                      actor="PLN", executor="Vendor A", tag_no="V-901")
+    with pytest.raises(ValueError, match="reason when a Service Request is set to Pending"):
+        db.set_sr_status(sr, "P", actor="PLN", progress=0)
+    db.set_sr_status(sr, "P", remarks="Worksite not yet released", actor="PLN", progress=0)
+    pending_events = [e for e in db.timeline(sr) if e["event"] == "SR_PENDING"]
+    assert pending_events and "Worksite not yet released" in pending_events[-1]["note"]
+    with pytest.raises(ValueError, match="completing a Service Request without recorded work hours"):
+        db.set_sr_status(sr, "C", actor="PLN")
+    db.set_sr_status(sr, "C", remarks="Service cancelled by requester; no work performed", actor="PLN")
+    row = db.query("SELECT status, progress, remarks FROM service_requests WHERE doc_no=?", (sr,))[0]
+    assert row["status"] == "C" and row["progress"] == 100
+    assert row["remarks"] == "Service cancelled by requester; no work performed"
+    completed_events = [e for e in db.timeline(sr) if e["event"] == "SR_COMPLETED"]
+    assert completed_events and "Service cancelled by requester; no work performed" in completed_events[-1]["note"]
+
+
+
+def test_work_order_completion_checks_hours_on_completion_date_only(today):
+    previous_day = today - timedelta(days=1)
+    wr = db.create_wr(today, "REF", "M", "Completion day hours", tag_no="WO-DAY-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Completion day hours", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="WO-DAY-01")
+    db.set_stock_checked(wo, True, "M")
+    supervisors = 1
+    set_approved_headcount("M", 1)
+    db.save_manpower(previous_day, "M", actor_dept="M", other=1,
+                     supervisors=supervisors)
+    db.add_labor(wo, previous_day, spv_hours=2, actor_dept="M")
+    with pytest.raises(ValueError, match="completion date"):
+        db.set_job_status(wo, "C", 100, on_date=today, actor="M")
+    db.set_job_status(wo, "C", 100, remarks="No work was performed today", on_date=today, actor="M")
+
+
+def test_service_request_completion_checks_hours_on_completion_date_only(today):
+    previous_day = today - timedelta(days=1)
+    wr = db.create_wr(today, "REF", "M", "Service completion day hours", tag_no="SR-DAY-01", actor="REF")
+    sr = db.create_sr(today, "PAINT", "Painting", "REF", wr_no=wr,
+                      actor="PLN", executor="Painting Contractor", tag_no="SR-DAY-01")
+    db.set_sr_daily_hours(sr, previous_day, workers=2, hours=6, actor="PLN", actor_dept="PLN")
+    with pytest.raises(ValueError, match="completion date"):
+        db.set_sr_status(sr, "C", actor="PLN")
+    db.set_sr_status(sr, "C", remarks="No service hours were recorded today", actor="PLN")
+
+
+
+def test_work_order_remarks_and_status_transitions_are_logged_without_duplicates(today):
+    wr = db.create_wr(today, "REF", "M", "Timeline transitions", tag_no="TL-WO-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Timeline transitions", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="TL-WO-01")
+    db.set_stock_checked(wo, True, "M")
+    db.set_job_status(wo, "O", 25, remarks="Permit released", actor="M")
+    events = db.timeline(wo)
+    started = [e for e in events if e["event"] == "JOB_STARTED"]
+    assert started and "Permit released" in started[-1]["note"]
+    assert not [e for e in events if e["event"] == "JOB_STATUS"]
+
+    db.set_job_status(wo, "O", 25, remarks="Updated field note", actor="M")
+    db.set_job_status(wo, "O", 25, remarks="", actor="M")
+    remark_events = [e for e in db.timeline(wo) if e["event"] == "JOB_REMARKS_UPDATED"]
+    assert len(remark_events) == 2
+    assert remark_events[-1]["old_value"] == "Updated field note"
+    assert remark_events[-1]["new_value"] == ""
+
+
+def test_service_labor_records_update_and_removal_are_distinct_events(today):
+    wr = db.create_wr(today, "REF", "M", "Service labor timeline", tag_no="TL-SR-01", actor="REF")
+    sr = db.create_sr(today, "PAINT", "Painting", "REF", wr_no=wr,
+                      actor="PLN", executor="Timeline Vendor", tag_no="TL-SR-01")
+    db.set_sr_daily_hours(sr, today, workers=2, hours=4, note="Initial entry", actor="PLN", actor_dept="PLN")
+    db.set_sr_daily_hours(sr, today, workers=3, hours=6, note="Corrected entry", actor="PLN", actor_dept="PLN")
+    db.set_sr_daily_hours(sr, today, workers=0, hours=0, actor="PLN", actor_dept="PLN")
+    events = [e for e in db.timeline(sr) if e["event"].startswith("SR_LABOR_")]
+    assert [e["event"] for e in events] == [
+        "SR_LABOR_RECORDED", "SR_LABOR_UPDATED", "SR_LABOR_REMOVED"
+    ]
+    assert "Corrected entry" in events[1]["new_value"]
+
+
+def test_daily_job_labor_timeline_distinguishes_record_update_and_removal(today):
+    # Isolate this timeline test from labor-capacity records created by other tests.
+    work_day = today + timedelta(days=7003)
+    set_approved_headcount("M", 1)
+    db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=1)
+    wr = db.create_wr(work_day, "REF", "M", "Daily labor timeline",
+                      tag_no="TL-LAB-01", actor="REF")
+    wo = db.create_job("WO", work_day, "M", "Daily labor timeline", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="TL-LAB-01")
+
+    # An empty save with no previous row is not an activity.
+    db.set_daily_labor(wo, work_day, 0, 0, 0, 0, 0, actor_dept="M")
+    assert not [e for e in db.timeline(wo) if e["event"].startswith("LABOR_")]
+
+    db.set_daily_labor(wo, work_day, 2, 1, 4, 0, 0, actor_dept="M")
+    db.set_daily_labor(wo, work_day, 3, 2, 5, 0, 0, actor_dept="M")
+    db.set_daily_labor(wo, work_day, 0, 0, 0, 0, 0, actor_dept="M")
+
+    events = [e for e in db.timeline(wo) if e["event"].startswith("LABOR_")]
+    assert [e["event"] for e in events] == [
+        "LABOR_RECORDED", "LABOR_UPDATED", "LABOR_REMOVED"
+    ]
+
+
+def test_daily_labor_update_preserves_existing_labor_note(today):
+    wr = db.create_wr(today, "REF", "M", "Preserve labor note", tag_no="TL-LAB-02", actor="REF")
+    wo = db.create_job("WO", today, "M", "Preserve labor note", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="TL-LAB-02")
+    existing = db.query(
+        """SELECT COALESCE(SUM(l.tech_hours), 0) AS tech_hours,
+                  COALESCE(SUM(l.spv_hours), 0) AS supervisor_hours
+           FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+           WHERE j.exec_dept=? AND l.work_date=?""", ("M", today.isoformat())
+    )[0]
+    shift = db._shift_hours_per_day()
+    technicians = max(1, int((float(existing["tech_hours"] or 0) + shift - 1e-9) // shift))
+    supervisors = max(
+        1, int((float(existing["supervisor_hours"] or 0) + 2 + 3.999999) // 4)
+    )
+    set_approved_headcount("M", technicians)
+    db.save_manpower(today, "M", actor_dept="M", technicians=technicians,
+                     supervisors=supervisors)
+    db.add_labor(wo, today, workers=2, spv_hours=1, note="Permit reference recorded", actor_dept="M")
+    db.set_daily_labor(wo, today, workers=3, spv_hours=2, actor_dept="M")
+
+    row = db.query("SELECT note FROM labor_log WHERE job_no=? AND work_date=?",
+                   (wo, today.isoformat()))[0]
+    assert row["note"] == "Permit reference recorded"
+
+
+def test_work_group_actions_require_planning_actor(today):
+    wr = db.create_wr(today, "REF", "M", "Work Group authorization",
+                      tag_no="WG-AUTH-01", actor="REF")
+
+    with pytest.raises(ValueError, match="Only Planning can create Work Groups"):
+        db.create_group(today, "Unauthorized group", requesting_dept="REF")
+    with pytest.raises(ValueError, match="Only Planning can create Work Groups"):
+        db.create_group(today, "Unauthorized group", requesting_dept="REF", actor="OM")
+
+    group = db.create_group(today, "Authorized group", requesting_dept="REF", actor="PLN")
+    assert db.query("SELECT group_no FROM work_groups WHERE group_no=?", (group,))[0]["group_no"] == group
+
+    for actor in (None, "OM"):
+        with pytest.raises(ValueError, match="Only Planning can link or unlink"):
+            db.link_to_group(wr, group, actor=actor)
+        with pytest.raises(ValueError, match="Only Planning can link or unlink"):
+            db.link_to_group(wr, None, actor=actor)
+
+    # Denied actions must not change the Work Request's membership.
+    assert db.query("SELECT group_no FROM work_requests WHERE doc_no=?", (wr,))[0]["group_no"] is None
+
+    db.link_to_group(wr, group, actor="PLN")
+    assert db.query("SELECT group_no FROM work_requests WHERE doc_no=?", (wr,))[0]["group_no"] == group
+    db.link_to_group(wr, None, actor="PLN")
+    assert db.query("SELECT group_no FROM work_requests WHERE doc_no=?", (wr,))[0]["group_no"] is None
+
+
+def test_work_group_reassignment_logs_unlink_and_link_once(today):
+    wr = db.create_wr(today, "REF", "M", "Move between groups", tag_no="TL-WG-02", actor="REF")
+    old_group = db.create_group(today, "Original group", requesting_dept="REF",
+                                actor="PLN", wr_nos=[wr])
+    new_group = db.create_group(today, "New group", requesting_dept="REF", actor="PLN")
+
+    db.link_to_group(wr, new_group, actor="PLN")
+    db.link_to_group(wr, new_group, actor="PLN")  # Repeating the same link is a no-op.
+
+    old_events = [
+        e for e in db.timeline(old_group)
+        if e["event"] == "WG_UNLINKED" and e["doc_no"] == old_group
+    ]
+    new_events = [
+        e for e in db.timeline(new_group)
+        if e["event"] == "WG_LINKED" and e["doc_no"] == new_group
+    ]
+    historical_links = [
+        e for e in db.timeline(new_group)
+        if e["event"] == "WG_LINKED" and e["doc_no"] == old_group
+    ]
+    assert len(old_events) == 1
+    assert len(new_events) == 1
+    assert len(historical_links) == 1  # The earlier group link remains in the connected history.
+    assert old_events[0]["new_value"] == new_group
+    assert wr in db.related_docs(old_group)
+    assert wr in db.related_docs(new_group)
+
+
+def test_work_group_timeline_keeps_historical_members_after_unlink(today):
+    wr = db.create_wr(today, "REF", "M", "Grouped repair", tag_no="TL-WG-01", actor="REF")
+    group = db.create_group(today, "Grouped repair", requesting_dept="REF",
+                            tag_no="TL-WG-01", actor="PLN", wr_nos=[wr])
+    wo = db.create_job("WO", today, "M", "Grouped repair", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="TL-WG-01")
+    assert db.get_job(wo)["group_no"] == group
+
+    db.link_to_group(wr, None, actor="PLN")
+    related = db.related_docs(group)
+    assert wr in related and wo in related
+    events = db.timeline(group)
+    assert any(e["event"] == "WR_CREATED" and e["doc_no"] == wr for e in events)
+    assert any(e["event"] == "WO_ISSUED" and e["doc_no"] == wo for e in events)
+
+
+def test_job_card_source_link_requires_matching_requesting_department(today):
+    jc = db.create_job("JC", today, "M", "Follow-up", requesting_dept="REF",
+                       actor="REF", tag_no="AUTH-JC-01")
+    db.close_job_planning(jc, "OTHER", "Requires planning", "M")
+    wr = db.create_wr(today, "REF", "M", "Follow-up", tag_no="AUTH-JC-01", actor="REF")
+    for actor in (None, "PLN", "OM", "M"):
+        with pytest.raises(ValueError, match="original requesting department"):
+            db.link_wr_to_jc(wr, jc, actor)
+        assert db.query("SELECT src_jc FROM work_requests WHERE doc_no=?", (wr,))[0]["src_jc"] is None
+    other = db.create_wr(today, "OM", "M", "Other request", tag_no="AUTH-JC-01", actor="OM")
+    with pytest.raises(ValueError, match="original requesting department"):
+        db.link_wr_to_jc(other, jc, "REF")
+    db.link_wr_to_jc(wr, jc, "REF")
+    count = len([e for e in db.timeline(wr) if e["event"] == "WR_FROM_JC"])
+    db.link_wr_to_jc(wr, jc, "REF")
+    assert len([e for e in db.timeline(wr) if e["event"] == "WR_FROM_JC"]) == count
+    second = db.create_job("JC", today, "E", "Second follow-up", requesting_dept="REF",
+                           actor="REF", tag_no="AUTH-JC-02")
+    db.close_job_planning(second, "OTHER", "Requires planning", "E")
+    db.link_wr_to_jc(wr, second, "REF")
+    assert [e["note"] for e in db.timeline(wr) if e["event"] == "WR_FROM_JC"] == [jc, second]
+
+
+def test_job_card_source_relationship_is_visible_from_both_sides(today):
+    jc = db.create_job("JC", today, "M", "Follow-up repair", requesting_dept="REF",
+                       actor="REF", tag_no="TL-JC-01")
+    db.close_job_planning(jc, "OTHER", "Requires planning", "M")
+    wr = db.create_wr(today, "REF", "M", "Follow-up repair", tag_no="TL-JC-01", actor="REF")
+    db.link_wr_to_jc(wr, jc, "REF")
+    db.link_wr_to_jc(wr, jc, "REF")  # Repeating the same source link is a no-op.
+
+    second_jc = db.create_job("JC", today, "M", "Further follow-up repair",
+                             requesting_dept="REF", actor="REF", tag_no="TL-JC-02")
+    db.close_job_planning(second_jc, "OTHER", "Requires planning", "M")
+    db.link_wr_to_jc(wr, second_jc, "REF")
+
+    assert jc in db.related_docs(wr) and second_jc in db.related_docs(wr)
+    assert wr in db.related_docs(jc) and wr in db.related_docs(second_jc)
+    source_events = [e for e in db.timeline(wr) if e["event"] == "WR_FROM_JC"]
+    assert [e["note"] for e in source_events] == [jc, second_jc]
+    assert any(e["event"] == "WR_FROM_JC" and e["doc_no"] == wr
+               for e in db.timeline(jc))
+
+def test_equipment_data_updates_require_assigned_roles(today):
+    equipment_id = db.save_equipment("AUTH-EQ-01", "Authorization Test Pump", "Unit 1")
+
+    for actor in (None, "INSP", "M", "OM"):
+        with pytest.raises(ValueError, match="Only Planning"):
+            db.update_equipment_data(
+                equipment_id, actor=actor, eq_class="Pumps"
+            )
+    row = db.query("SELECT eq_class FROM equipment WHERE id=?", (equipment_id,))[0]
+    assert row["eq_class"] is None
+
+    db.update_equipment_data(
+        equipment_id, actor="PLN", eq_class="Pumps",
+        maint_dept="M", overhaul_interval=12000
+    )
+    row = db.query(
+        "SELECT eq_class, maint_dept, overhaul_interval FROM equipment WHERE id=?",
+        (equipment_id,)
+    )[0]
+    assert row == {"eq_class": "Pumps", "maint_dept": "M", "overhaul_interval": 12000.0}
+
+    with pytest.raises(ValueError, match="Only Inspection"):
+        db.update_equipment_data(equipment_id, actor="PLN", condition="GOOD")
+    with pytest.raises(ValueError, match="Only Inspection"):
+        db.update_equipment_data(equipment_id, actor=None, condition="GOOD")
+    db.update_equipment_data(equipment_id, actor="INSP", condition="GOOD")
+    row = db.query("SELECT condition FROM equipment WHERE id=?", (equipment_id,))[0]
+    assert row["condition"] == "GOOD"
+
+    with pytest.raises(ValueError, match="Vibration readings are not implemented"):
+        db.update_equipment_data(equipment_id, actor="INSP", vibration=2.5)
+    with pytest.raises(ValueError, match="not currently editable"):
+        db.update_equipment_data(equipment_id, actor="PLN", run_hours=500)
+
+
+def test_tir_actions_require_their_authorized_roles(today):
+    wr = db.create_wr(today, "REF", "M", "TIR authorization", tag_no="TIR-AUTH-01", actor="REF")
+    tir = db.create_tir(today, wr, "Visual inspection", actor="PLN")
+
+    with pytest.raises(ValueError, match="issued by Planning"):
+        db.create_tir(today, wr, "Visual inspection", actor=None)
+    with pytest.raises(ValueError, match="issued by Planning"):
+        db.create_tir(today, wr, "Visual inspection", actor="INSP")
+
+    for actor in (None, "PLN", "REF"):
+        with pytest.raises(ValueError, match="Only Inspection"):
+            db.tir_study(tir, [], actor=actor)
+        with pytest.raises(ValueError, match="Only Inspection"):
+            db.save_tir_form(tir, {"notes": "Draft"}, actor=actor)
+        with pytest.raises(ValueError, match="Only Inspection"):
+            db.submit_tir(tir, "Findings", actor=actor)
+        with pytest.raises(ValueError, match="Only Inspection"):
+            db.set_tir_status(tir, "O", actor=actor)
+
+    with pytest.raises(ValueError, match="Only Planning"):
+        db.tir_link_req(tir, "R1", "WO-UNKNOWN", actor=None)
+    with pytest.raises(ValueError, match="Only Planning"):
+        db.tir_link_req(tir, "R1", "WO-UNKNOWN", actor="INSP")
+
+
+
+def test_planning_work_request_status_tracks_inspection_dispatch(today):
+    wr = db.create_wr(today, "REF", "M", "Inspection-only request status",
+                      tag_no="TIR-STATUS-01", actor="REF")
+    tir = db.create_tir(today, wr, "Visual inspection", actor="PLN")
+
+    def planning_view():
+        return build_planning_view_model(
+            cdb=lambda name: db.planning_overview(),
+            db=db,
+            job_rows=[],
+            fmt_prio=lambda value: value or "—",
+            fmt_status=lambda value: value or "—",
+        )
+
+    open_row = next(row for row in planning_view()["work_requests"]
+                    if row["reference"] == wr)
+    assert open_row["status"] == "In Progress"
+    assert open_row["status_key"] == "in_progress"
+
+    db.submit_tir(tir, "Inspection findings", recommendations="No further work", actor="INSP")
+    db.tir_send(tir, "PLN", has_recs=False)
+
+    closed_view = planning_view()
+    closed_row = next(row for row in closed_view["work_requests"]
+                      if row["reference"] == wr)
+    assert db.is_wr_closed(wr)
+    assert closed_row["status"] == "Accepted"
+    assert closed_row["status_key"] == "accepted"
+    assert closed_view["work_request_counts"]["open_total"] == (
+        closed_view["work_request_counts"]["new"]
+        + closed_view["work_request_counts"]["under_review"]
+        + closed_view["work_request_counts"]["in_progress"]
+        + closed_view["work_request_counts"]["awaiting_acceptance"]
+        + closed_view["work_request_counts"]["returned"]
+    )
+
+def test_work_request_stays_open_until_linked_inspection_report_is_sent(today):
+    wr = db.create_wr(today, "REF", "M", "Inspection report acceptance",
+                      tag_no="TIR-CLOSE-01", actor="REF")
+    tir = db.create_tir(today, wr, "Visual inspection", actor="PLN")
+    db.submit_tir(tir, "Inspection findings", recommendations="No further work", actor="INSP")
+
+    assert db.get_tir(tir)["status"] == "C"
+    assert not db.is_wr_closed(wr)
+
+    db.tir_send(tir, "PLN", has_recs=False)
+    assert db.is_wr_closed(wr)
+
+
+def test_work_request_stays_open_until_service_request_is_accepted(today):
+    wr = db.create_wr(today, "REF", "M", "Service request acceptance",
+                      tag_no="SR-CLOSE-01", actor="REF")
+    sr = db.create_sr(today, "PAINT", "Painting support", "REF",
+                      wr_no=wr, actor="PLN", executor="Painting Contractor",
+                      tag_no="SR-CLOSE-01")
+    db.set_sr_status(sr, "C", remarks="Completed; no labor hours recorded today", actor="PLN", progress=100)
+
+    assert not db.is_wr_closed(wr)
+
+    db.accept_sr(sr, actor="REF", accept=True)
+    assert db.is_wr_closed(wr)
+
+
+def test_link_work_request_to_tir_requires_original_requesting_department(today):
+    source_wr = db.create_wr(today, "REF", "M", "TIR recommendation source",
+                             tag_no="TIR-LINK-01", actor="REF")
+    tir = db.create_tir(today, source_wr, "Visual inspection", actor="PLN")
+    db.submit_tir(tir, "Inspection findings", recommendations="Repair required", actor="INSP")
+    db.tir_send(tir, "PLN", has_recs=True)
+
+    other_wr = db.create_wr(today, "OM", "M", "Unrelated follow-up",
+                            tag_no="TIR-LINK-02", actor="OM")
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.link_wr_to_tir(other_wr, tir, actor="OM")
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.link_wr_to_tir(other_wr, tir, actor="REF")
+
+    follow_up_wr = db.create_wr(today, "REF", "M", "Authorized follow-up",
+                                tag_no="TIR-LINK-03", actor="REF")
+    db.link_wr_to_tir(follow_up_wr, tir, actor="REF")
+    row = db.query("SELECT src_tir FROM work_requests WHERE doc_no=?", (follow_up_wr,))[0]
+    assert row["src_tir"] == tir
+
+
+def test_job_classification_requires_planning_actor(today):
+    wr = db.create_wr(today, "REF", "M", "Classification authorization",
+                      tag_no="AUTH-CAT-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Classification authorization",
+                       wr_no=wr, actor="PLN", requesting_dept="REF",
+                       tag_no="AUTH-CAT-01")
+
+    for actor in (None, "OM", "M"):
+        with pytest.raises(ValueError, match="Only Planning can classify Work Orders"):
+            db.set_job_category(wo, "PM", actor=actor)
+        assert db.get_job(wo)["category"] == "CM"
+
+    db.set_job_category(wo, "PM", actor="PLN")
+    assert db.get_job(wo)["category"] == "PM"
+    events = [e for e in db.timeline(wo) if e["event"] == "JOB_CLASSIFIED"]
+    assert events and events[-1]["actor"] == "PLN"
+
+
+
+def test_annual_plan_item_changes_require_planning_and_respect_issued_requests(today):
+    equipment_id = db.save_equipment("PM-AUTH-01", "PM authorization test", "Test Area")
+    with db.tx() as conn:
+        cur = conn.execute(
+            "INSERT INTO pm_schedule(year, dept, plan_type, eq_class, equipment_id, month) "
+            "VALUES(?,?,?,?,?,?)",
+            (today.year, "M", "PM", "PUMP", equipment_id, 3),
+        )
+        item_id = cur.lastrowid
+
+    for actor in (None, "OM", "M"):
+        with pytest.raises(ValueError, match="Only Planning can move"):
+            db.pm_move(item_id, 4, actor=actor)
+        with pytest.raises(ValueError, match="Only Planning can remove"):
+            db.pm_remove(item_id, actor=actor)
+    row = db.query("SELECT month, wr_no FROM pm_schedule WHERE id=?", (item_id,))[0]
+    assert row["month"] == 3
+    assert row["wr_no"] is None
+
+    db.pm_move(item_id, 5, actor="PLN")
+    assert db.query("SELECT month FROM pm_schedule WHERE id=?", (item_id,))[0]["month"] == 5
+
+    with db.tx() as conn:
+        conn.execute("UPDATE pm_schedule SET wr_no=? WHERE id=?", ("WR-LOCKED-001", item_id))
+    with pytest.raises(ValueError, match="Work Request has been issued"):
+        db.pm_move(item_id, 6, actor="PLN")
+    with pytest.raises(ValueError, match="Work Request has been issued"):
+        db.pm_remove(item_id, actor="PLN")
+    assert db.query("SELECT month, wr_no FROM pm_schedule WHERE id=?", (item_id,))[0] == {
+        "month": 5, "wr_no": "WR-LOCKED-001"
+    }
+
+
+def test_annual_plan_import_requires_planning_actor(today):
+    prod_dept = db.dept_codes("PRODUCTION")[0]
+    preview = [{
+        "key": "PUMP|1|PLAN-AUTH-01",
+        "item_key": "PUMP|1",
+        "eq_type": "PUMP",
+        "row": 1,
+        "tag": "PLAN-AUTH-01",
+        "location": "Test Area",
+        "ptype": "PM",
+        "depts": ["M"],
+        "months": [3],
+        "notes": "Authorization test",
+        "status": "NEW",
+        "match_id": None,
+        "match_tag": None,
+        "warn": "",
+    }]
+
+    before_equipment = db.query(
+        "SELECT id, tag_no FROM equipment WHERE tag_no=?", ("PLAN-AUTH-01",)
+    )
+    before_items = db.query(
+        "SELECT id, year, prod_dept, eq_type FROM plan_items WHERE year=? AND prod_dept=?",
+        (today.year, prod_dept),
+    )
+    before_header = db.plan_header(today.year, prod_dept)
+
+    for actor in (None, "OM", "M"):
+        with pytest.raises(
+            ValueError, match="Annual Plan can only be uploaded by Planning"
+        ):
+            db.plan_import(today.year, prod_dept, preview, actor=actor)
+
+        assert db.query(
+            "SELECT id, tag_no FROM equipment WHERE tag_no=?", ("PLAN-AUTH-01",)
+        ) == before_equipment
+        assert db.query(
+            "SELECT id, year, prod_dept, eq_type FROM plan_items WHERE year=? AND prod_dept=?",
+            (today.year, prod_dept),
+        ) == before_items
+        assert db.plan_header(today.year, prod_dept) == before_header
+
+    result = db.plan_import(today.year, prod_dept, preview, actor="PLN")
+    assert result["items"] == 1
+    assert result["new_equipment"] == 1
+    equipment = db.query(
+        "SELECT id FROM equipment WHERE tag_no=?", ("PLAN-AUTH-01",)
+    )
+    assert len(equipment) == 1
+    items = db.query(
+        "SELECT * FROM plan_items WHERE year=? AND prod_dept=? AND equipment_id=?",
+        (today.year, prod_dept, equipment[0]["id"]),
+    )
+    assert len(items) == 1
+    header = db.plan_header(today.year, prod_dept)
+    assert header["imported_by"] == "PLN"
+    events = db.query(
+        "SELECT actor FROM events WHERE doc_no=? AND event='PLAN_IMPORTED'",
+        (f"PLAN-{prod_dept}-{today.year}",),
+    )
+    assert events and events[-1]["actor"] == "PLN"
+
+
+def test_supervisor_daily_limit_is_four_hours_per_supervisor(today):
+    work_day = today + timedelta(days=5000)
+    set_approved_headcount("M", 1)
+    db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=2)
+    wr = db.create_wr(work_day, "REF", "M", "Supervisor daily limit",
+                      tag_no="SPV-LIMIT-01", actor="REF")
+    first = db.create_job("WO", work_day, "M", "Supervisor daily limit",
+                          wr_no=wr, actor="PLN", requesting_dept="REF",
+                          tag_no="SPV-LIMIT-01")
+    second = db.create_job("WO", work_day, "M", "Supervisor daily limit follow-up",
+                           wr_no=wr, actor="PLN", requesting_dept="REF",
+                           tag_no="SPV-LIMIT-01")
+
+    assert db.get_setting("supervisor_hours_per_day") == 4
+    capacity = db.get_daily_labor_capacity(work_day, "M")
+    assert capacity["supervisor_capacity"] == 10
+    assert capacity["supervisor_limit"] == 8
+
+    db.add_labor(first, work_day, spv_hours=4, actor="Maintenance User", actor_dept="M")
+    db.add_labor(second, work_day, spv_hours=4, actor="Maintenance User", actor_dept="M")
+    with pytest.raises(ValueError, match="Supervisor hours exceed the daily limit"):
+        db.add_labor(second, work_day, spv_hours=5, actor="Maintenance User", actor_dept="M")
+
+    capacity = db.get_daily_labor_capacity(work_day, "M")
+    assert capacity["supervisor_used"] == 8
+    assert capacity["supervisor_remaining"] == 0
+
+
+def test_supervisor_limit_validates_replacement_and_manpower_reduction(today):
+    work_day = today + timedelta(days=5001)
+    set_approved_headcount("M", 1)
+    db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=2)
+    wr = db.create_wr(work_day, "REF", "M", "Supervisor replacement limit",
+                      tag_no="SPV-LIMIT-02", actor="REF")
+    first = db.create_job("WO", work_day, "M", "Supervisor replacement limit",
+                          wr_no=wr, actor="PLN", requesting_dept="REF",
+                          tag_no="SPV-LIMIT-02")
+    second = db.create_job("WO", work_day, "M", "Supervisor replacement limit",
+                           wr_no=wr, actor="PLN", requesting_dept="REF",
+                           tag_no="SPV-LIMIT-02")
+    db.add_labor(first, work_day, spv_hours=4, actor_dept="M")
+    db.add_labor(second, work_day, spv_hours=4, actor_dept="M")
+
+    with pytest.raises(ValueError, match="Supervisor hours exceed the daily limit"):
+        db.add_labor(first, work_day, spv_hours=5, actor_dept="M")
+    with pytest.raises(ValueError, match="supervisor hours are already recorded"):
+        db.save_manpower(work_day, "M", actor_dept="M", technicians=1,
+                         supervisors=1, other=0)
+
+    db.add_labor(first, work_day, spv_hours=3, actor_dept="M")
+    capacity = db.get_daily_labor_capacity(work_day, "M")
+    assert capacity["supervisor_used"] == 7
+    assert capacity["supervisor_remaining"] == 1
+
+
+def test_supervisor_daily_limit_is_configurable_by_planning(today):
+    work_day = today + timedelta(days=5002)
+    set_approved_headcount("M", 1)
+    db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=1)
+    try:
+        with pytest.raises(ValueError, match="Only Planning"):
+            db.set_setting("supervisor_hours_per_day", 3, actor="M")
+        db.set_setting("supervisor_hours_per_day", 3, actor="PLN")
+        capacity = db.get_daily_labor_capacity(work_day, "M")
+        assert capacity["supervisor_hours_per_day"] == 3
+        assert capacity["supervisor_limit"] == 3
+    finally:
+        db.set_setting("supervisor_hours_per_day", 4, actor="PLN")
+
+
+def _make_daily_capacity_work_orders(work_day, tag):
+    wr = db.create_wr(work_day, "REF", "M", f"Daily capacity {tag}", tag_no=tag, actor="REF")
+    first = db.create_job(
+        "WO", work_day, "M", f"Daily capacity {tag} first", wr_no=wr,
+        actor="PLN", requesting_dept="REF", tag_no=tag,
+    )
+    second = db.create_job(
+        "WO", work_day, "M", f"Daily capacity {tag} second", wr_no=wr,
+        actor="PLN", requesting_dept="REF", tag_no=tag,
+    )
+    return first, second
+
+
+def test_set_daily_labor_enforces_technician_capacity_on_replacement(today):
+    work_day = today + timedelta(days=7000)
+    set_approved_headcount("M", 1)
+    db.save_manpower(work_day, "M", actor_dept="M", technicians=1)
+    first, second = _make_daily_capacity_work_orders(work_day, "EDIT-TECH-01")
+
+    db.add_labor(first, work_day, tech_hours=4, actor_dept="M")
+    db.add_labor(second, work_day, tech_hours=1, actor_dept="M")
+
+    # A replacement must exclude the current row, not add the new value to its old value.
+    db.set_daily_labor(first, work_day, tech_hours=3, actor_dept="M")
+    assert db.get_daily_labor_capacity(work_day, "M")["used"] == 4
+
+    with pytest.raises(ValueError, match="Regular technician hours exceed daily capacity"):
+        db.set_daily_labor(first, work_day, tech_hours=5, actor_dept="M")
+    assert db.get_daily_labor_capacity(work_day, "M")["used"] == 4
+
+
+def test_set_daily_labor_enforces_contractor_capacity_on_replacement(today):
+    work_day = today + timedelta(days=7001)
+    set_approved_headcount("M", 1)
+    db.save_manpower(work_day, "M", actor_dept="M", technicians=1, contract=1)
+    first, second = _make_daily_capacity_work_orders(work_day, "EDIT-CONT-01")
+
+    db.add_labor(first, work_day, cont_hours=4, actor_dept="M")
+    db.add_labor(second, work_day, cont_hours=1, actor_dept="M")
+
+    db.set_daily_labor(first, work_day, cont_hours=3, actor_dept="M")
+    assert db.get_daily_labor_capacity(work_day, "M")["contractor_used"] == 4
+
+    with pytest.raises(ValueError, match="Contractor hours exceed daily capacity"):
+        db.set_daily_labor(first, work_day, cont_hours=5, actor_dept="M")
+    assert db.get_daily_labor_capacity(work_day, "M")["contractor_used"] == 4
+
+
+def test_set_daily_labor_enforces_supervisor_capacity_on_replacement(today):
+    work_day = today + timedelta(days=7002)
+    set_approved_headcount("M", 1)
+    db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=2)
+    first, second = _make_daily_capacity_work_orders(work_day, "EDIT-SPV-01")
+
+    db.add_labor(first, work_day, spv_hours=4, actor_dept="M")
+    db.add_labor(second, work_day, spv_hours=4, actor_dept="M")
+
+    db.set_daily_labor(first, work_day, spv_hours=3, actor_dept="M")
+    assert db.get_daily_labor_capacity(work_day, "M")["supervisor_used"] == 7
+
+    with pytest.raises(ValueError, match="Supervisor hours exceed the daily limit"):
+        db.set_daily_labor(first, work_day, spv_hours=5, actor_dept="M")
+    assert db.get_daily_labor_capacity(work_day, "M")["supervisor_used"] == 7

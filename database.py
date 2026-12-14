@@ -10,7 +10,20 @@ import sqlite3
 import threading
 import time
 from contextlib import contextmanager
-from datetime import date, datetime
+from contextvars import ContextVar
+from datetime import date, datetime, timedelta
+
+# Authenticated department identity for timeline event attribution.
+# ContextVar keeps concurrent Streamlit user sessions isolated.
+_EVENT_ACTOR_IDENTITY = ContextVar("lerco_event_actor_identity", default=None)
+
+
+def set_event_actor_identity(display_name=None, dept=None):
+    """Set the authenticated display identity used when writing timeline events."""
+    name = " ".join((display_name or "").split())
+    code = (dept or "").strip()
+    _EVENT_ACTOR_IDENTITY.set((name, code) if name and code else None)
+
 
 DB_PATH = os.environ.get(
     "CMMS_DB_PATH",
@@ -45,8 +58,10 @@ JC_CLOSE_REASONS = {"PARTS": "Spare parts needed", "WELD": "Welding / hot work n
 # إعدادات التقارير الشهرية: المفتاح → (القيمة الافتراضية, الوصف)
 SETTINGS_DEFAULT = {
     "backlog_age_days": ("14", "Open Work Order age considered overdue (days)"),
+    "suspension_alert_days": ("14", "Continuous Work Order suspension alert threshold (days)"),
     "response_target_h": ("24", "Planning response target to a Work Request (hours)"),
     "shift_hours": ("5", "Productive hours per worker per day (utilization)"),
+    "supervisor_hours_per_day": ("4", "Maximum regular hours per supervisor per day"),
     "util_target": ("80", "Manpower utilization target (%)"),
     "planned_target": ("40", "Planned work (PM+PD) target (% of hours)"),
     "accept_target_days": ("3", "Requester acceptance target after completion (days)"),
@@ -59,7 +74,8 @@ PRIORITY = {"Normal": "Normal", "Urgent": "Urgent",
             "Shut down": "Shutdown", "Emergency": "Emergency"}
 SERVICE_TYPES = {"CRANE": "Crane", "FORKLIFT": "Forklift",
                  "SCAFFOLD": "Scaffolding", "TRANSPORT": "Transport",
-                 "PAINT": "Painting", "WELD": "Welding", "OTHER": "Other"}
+                 "PAINT": "Painting", "WELD": "Welding",
+                 "INSUL": "Thermal Insulation", "OTHER": "Other"}
 WR_STATUS = {"NEW": "New", "STUDY": "Under Review", "CONVERTED": "Converted to Work Order",
              "SERVICE": "Converted to Service Request", "REJECTED": "Rejected"}
 TIR_SCOPE = {"VISUAL": "Visual Inspection", "THICKNESS": "Thickness Measurement",
@@ -128,14 +144,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_equipment_name_loc
 
 CREATE TABLE IF NOT EXISTS work_requests(
     doc_no TEXT PRIMARY KEY, doc_date TEXT NOT NULL,
-    requesting_dept TEXT NOT NULL, exec_dept TEXT NOT NULL,
+    requesting_dept TEXT NOT NULL, requesting_entity TEXT, exec_dept TEXT NOT NULL,
     tag_no TEXT, equipment_name TEXT, location TEXT,
     description TEXT NOT NULL, priority TEXT DEFAULT 'Normal',
     contact TEXT, status TEXT NOT NULL DEFAULT 'NEW', linked_wo TEXT, linked_sr TEXT,
     parent_job TEXT, need TEXT, plan_ref TEXT, plan_code TEXT,
     legacy_no TEXT, submitted_at TEXT, reviewed_at TEXT, reject_reason TEXT,
     group_no TEXT, src_tir TEXT, src_jc TEXT,
-    cost_center TEXT, materials TEXT, special_equip TEXT,
+    cost_center TEXT, materials TEXT, special_equip TEXT, notes TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 
 -- بطاقات العمل السريع وأوامر العمل في جدول واحد (التقرير اليومي يعرضهما معاً)
@@ -153,8 +169,9 @@ CREATE TABLE IF NOT EXISTS jobs(
     need_scaffold INTEGER DEFAULT 0, need_transport INTEGER DEFAULT 0,
     stock_checked INTEGER DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'P' CHECK (status IN ('P','O','C')),
-    start_date TEXT, end_date TEXT, progress INTEGER DEFAULT 0,
-    remarks TEXT, legacy_no TEXT, accepted_date TEXT, accepted_by TEXT,
+    start_date TEXT, end_date TEXT, completed_at TEXT, progress INTEGER DEFAULT 0,
+    remarks TEXT, notes TEXT, legacy_no TEXT, accepted_date TEXT, accepted_by TEXT,
+    auto_closed_at TEXT,
     group_no TEXT, cat_set INTEGER DEFAULT 1, plan_code TEXT,
     close_reason TEXT, close_note TEXT,   -- إغلاق بطاقة سريعة لحاجتها للتخطيط أو تلقائياً
     created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT);
@@ -166,7 +183,7 @@ CREATE TABLE IF NOT EXISTS work_groups(
     group_no TEXT PRIMARY KEY, title TEXT NOT NULL, doc_date TEXT NOT NULL,
     requesting_dept TEXT, tag_no TEXT, equipment_name TEXT, location TEXT,
     status TEXT NOT NULL DEFAULT 'P' CHECK (status IN ('P','O','C')),
-    start_date TEXT, end_date TEXT, remarks TEXT,
+    start_date TEXT, end_date TEXT, remarks TEXT, notes TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 
 -- تسجيل ساعات العمل اليومية (أعداد وساعات بدون أسماء حالياً)
@@ -175,7 +192,7 @@ CREATE TABLE IF NOT EXISTS labor_log(
     job_no TEXT NOT NULL REFERENCES jobs(doc_no),
     work_date TEXT NOT NULL, workers INTEGER DEFAULT 0,
     spv_hours REAL DEFAULT 0, tech_hours REAL DEFAULT 0,
-    ot_hours REAL DEFAULT 0, cont_hours REAL DEFAULT 0, note TEXT,
+    ot_hours REAL DEFAULT 0, cont_hours REAL DEFAULT 0, note TEXT, notes TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS ix_labor_job_date ON labor_log(job_no, work_date);
 
@@ -193,7 +210,10 @@ CREATE TABLE IF NOT EXISTS service_requests(
     from_date TEXT, to_date TEXT, est_hours REAL, category TEXT,
     contact TEXT, planning_note TEXT,
     status TEXT NOT NULL DEFAULT 'P' CHECK (status IN ('P','O','C')),
-    remarks TEXT, legacy_no TEXT, wr_no TEXT, plan_code TEXT, executor TEXT,
+    progress INTEGER NOT NULL DEFAULT 0,
+    accepted_date TEXT, accepted_by TEXT,
+    remarks TEXT, notes TEXT, legacy_no TEXT, wr_no TEXT, plan_code TEXT, executor TEXT,
+    priority TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 
 -- تقارير التفتيش الفني TIR: يصدرها التخطيط (PLN) بناءً على WR ويُكملها التفتيش (INSP)
@@ -217,6 +237,7 @@ CREATE TABLE IF NOT EXISTS inspection_reports(
     sent_at TEXT, sent_by TEXT, sent_with_recs INTEGER,   -- إرسال التخطيط للتقرير للجهة الطالبة
     submitted_at TEXT,       -- توقيت رفع التقرير من INSP
     plan_code TEXT,          -- كود بند الخطة السنوية (إن نشأ منها)
+    notes TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS ix_tir_wr ON inspection_reports(wr_no);
 
@@ -242,7 +263,7 @@ CREATE TABLE IF NOT EXISTS pm_schedule(
     year INTEGER NOT NULL, dept TEXT NOT NULL, plan_type TEXT NOT NULL,
     eq_class TEXT, equipment_id INTEGER NOT NULL REFERENCES equipment(id),
     month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
-    score REAL, reason TEXT, wr_no TEXT, note TEXT,
+    score REAL, reason TEXT, wr_no TEXT, note TEXT, notes TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(year, plan_type, equipment_id));
 CREATE INDEX IF NOT EXISTS ix_pm_plan ON pm_schedule(year, dept, plan_type);
@@ -267,6 +288,17 @@ CREATE INDEX IF NOT EXISTS ix_plan_items ON plan_items(year, prod_dept, dept, pl
 CREATE TABLE IF NOT EXISTS executors(
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+
+-- Shared reference data maintained by departments and reviewed by administrators.
+CREATE TABLE IF NOT EXISTS master_data(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    category TEXT NOT NULL CHECK(category IN ('LOCATION','EQUIPMENT_NAME','TAG','EXECUTOR')),
+    value TEXT NOT NULL COLLATE NOCASE,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT, created_dept TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_by TEXT, updated_dept TEXT, updated_at TEXT,
+    UNIQUE(category,value));
+CREATE INDEX IF NOT EXISTS ix_master_data_category ON master_data(category,active,value);
 
 -- سجل زمني لكل إجراء على أي مستند (يظهر للجهة الطالبة)
 CREATE TABLE IF NOT EXISTS events(
@@ -419,19 +451,35 @@ def _migrate(conn):
                  ("op_dept", "TEXT")):
         if have and c not in have:
             conn.execute(f"ALTER TABLE equipment ADD COLUMN {c} {t}")
-    for table, extra in (("jobs", ["equipment_name", "accepted_date", "accepted_by", "group_no",
+    legacy_sr_acceptance = False
+    for table, extra in (("jobs", ["equipment_name", "accepted_date", "accepted_by", "auto_closed_at", "completed_at", "group_no",
                                    "plan_code", "close_reason", "close_note"]),
                          ("work_requests", ["equipment_name", "location", "submitted_at",
                                             "reviewed_at", "reject_reason", "group_no", "linked_sr",
                                         "parent_job", "need", "plan_ref", "plan_code", "src_tir", "src_jc",
-                                        "cost_center", "materials", "special_equip"]),
+                                        "cost_center", "materials", "special_equip", "requesting_entity"]),
                          ("service_requests", ["equipment_name", "location", "wr_no", "plan_code",
-                              "executor"])):
+                              "executor", "accepted_date", "accepted_by", "priority"])):
         have = _cols(conn, table)
+        if table == "service_requests" and have and "accepted_date" not in have:
+            legacy_sr_acceptance = True
         if have:
             for c in extra:
                 if c not in have:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {c} TEXT")
+    have = _cols(conn, "service_requests")
+    if have and "priority" in have:
+        conn.execute(
+            "UPDATE service_requests SET priority=(SELECT priority FROM work_requests "
+            "WHERE work_requests.doc_no=service_requests.wr_no) "
+            "WHERE (priority IS NULL OR TRIM(priority)='') AND wr_no IS NOT NULL"
+        )
+    if have and "progress" not in have:
+        conn.execute("ALTER TABLE service_requests ADD COLUMN progress INTEGER NOT NULL DEFAULT 0")
+        conn.execute("UPDATE service_requests SET progress=100 WHERE status='C'")
+    if legacy_sr_acceptance:
+        conn.execute("UPDATE service_requests SET accepted_date=COALESCE(accepted_date,doc_date),"
+                     " accepted_by=COALESCE(accepted_by,'LEGACY') WHERE status='C'")
     have = _cols(conn, "jobs")
     if have and "cat_set" not in have:   # الموجود سابقاً يُعتبر مصنَّفاً
         conn.execute("ALTER TABLE jobs ADD COLUMN cat_set INTEGER DEFAULT 1")
@@ -451,6 +499,42 @@ def _migrate(conn):
                 " WHEN findings IS NOT NULL THEN 'C' ELSE 'P' END")
 
 
+
+def _migrate_event_details(conn):
+    """Extend the immutable activity log with field-level change details."""
+    have = _cols(conn, "events")
+    for column in ("field", "old_value", "new_value"):
+        if column not in have:
+            conn.execute(f"ALTER TABLE events ADD COLUMN {column} TEXT")
+
+
+def _migrate_notes(conn):
+    """Add a common notes field while preserving legacy remarks/note values."""
+    tables = {
+        "work_requests": ("notes", None),
+        "jobs": ("notes", "remarks"),
+        "work_groups": ("notes", "remarks"),
+        "labor_log": ("notes", "note"),
+        "service_requests": ("notes", "remarks"),
+        "inspection_reports": ("notes", None),
+        "sr_labor_log": ("notes", "note"),
+        "pm_schedule": ("notes", "note"),
+    }
+    for table, (column, legacy) in tables.items():
+        have = _cols(conn, table)
+        if not have:
+            continue
+        if column not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+            have.append(column)
+        if legacy and legacy in have:
+            conn.execute(
+                f"UPDATE {table} SET {column}=NULLIF(TRIM({legacy}),'') "
+                f"WHERE ({column} IS NULL OR TRIM({column})='') "
+                f"AND {legacy} IS NOT NULL AND TRIM({legacy})<>''"
+            )
+
+
 def _migrate_plans(conn):
     have = _cols(conn, "plan_items")
     if have and "eq_type" not in have:
@@ -461,13 +545,70 @@ def _migrate_plans(conn):
         conn.execute("ALTER TABLE plan_items ADD COLUMN plan_code TEXT")
 
 
+def _migrate_admin(conn):
+    """Create isolated admin authentication, sessions, approvals and audit tables."""
+    conn.executescript("""
+    CREATE TABLE IF NOT EXISTS admin_accounts(
+        username TEXT PRIMARY KEY, salt BLOB NOT NULL, password_hash BLOB NOT NULL,
+        iterations INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS admin_sessions(
+        token_hash TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES admin_accounts(username),
+        expires_at TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        revoked_at TEXT);
+    CREATE TABLE IF NOT EXISTS department_approvals(
+        dept TEXT PRIMARY KEY, approved INTEGER NOT NULL CHECK(approved >= 0),
+        updated_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS admin_audit_log(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL,
+        action TEXT NOT NULL, dept TEXT, old_value TEXT, new_value TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS department_users(
+        username TEXT PRIMARY KEY, display_name TEXT NOT NULL,
+        dept TEXT NOT NULL REFERENCES departments(code),
+        salt BLOB NOT NULL, password_hash BLOB NOT NULL, iterations INTEGER NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS department_user_sessions(
+        token_hash TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES department_users(username),
+        expires_at TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        revoked_at TEXT);
+    CREATE INDEX IF NOT EXISTS ix_admin_audit_created ON admin_audit_log(created_at);
+    CREATE INDEX IF NOT EXISTS ix_department_users_dept ON department_users(dept, active);
+    """)
+
+
 def init_db():
     conn = get_conn()
     try:
         conn.execute("PRAGMA journal_mode=WAL")
         _migrate(conn)
         _migrate_plans(conn)
+        _migrate_admin(conn)
         conn.executescript(SCHEMA)
+        _migrate_event_details(conn)
+        _migrate_notes(conn)
+        # Backfill shared catalogs from existing records without altering or deleting legacy data.
+        conn.execute(
+            "INSERT OR IGNORE INTO master_data(category,value,created_by,created_dept) "
+            "SELECT 'TAG',tag_no,'MIGRATION','SYSTEM' FROM equipment "
+            "WHERE tag_no IS NOT NULL AND TRIM(tag_no)<>''")
+        conn.execute(
+            "INSERT OR IGNORE INTO master_data(category,value,created_by,created_dept) "
+            "SELECT 'EQUIPMENT_NAME',name,'MIGRATION','SYSTEM' FROM equipment "
+            "WHERE name IS NOT NULL AND TRIM(name)<>''")
+        conn.execute(
+            "INSERT OR IGNORE INTO master_data(category,value,created_by,created_dept) "
+            "SELECT 'LOCATION',location,'MIGRATION','SYSTEM' FROM equipment "
+            "WHERE location IS NOT NULL AND TRIM(location)<>''")
+        conn.execute(
+            "INSERT OR IGNORE INTO master_data(category,value,created_by,created_dept) "
+            "SELECT 'EXECUTOR',name,'MIGRATION','SYSTEM' FROM executors "
+            "WHERE name IS NOT NULL AND TRIM(name)<>''")
+        # Preserve the latest legacy Approved value when migrating existing daily manpower records.
+        if _cols(conn, "manpower_daily"):
+            conn.execute(
+                "INSERT OR IGNORE INTO department_approvals(dept,approved,updated_by) "
+                "SELECT m.dept, m.approved, 'MIGRATION' FROM manpower_daily m WHERE m.report_date=(SELECT MAX(m2.report_date) FROM manpower_daily m2 WHERE m2.dept=m.dept)")
         conn.executescript(INDEXES)
         conn.execute("BEGIN IMMEDIATE")
         try:
@@ -501,6 +642,8 @@ def dept_codes(kind=None):
 
 
 def dept_label(code):
+    if code == "OTH":
+        return "Other"
     for c, en, ar, _ in DEPARTMENTS:
         if c == code:
             return en
@@ -517,6 +660,8 @@ def plan_dept_label(code):
 
 
 def dept_en(code):
+    if code == "OTH":
+        return "Other"
     for c, en, _, _ in DEPARTMENTS:
         if c == code:
             return en
@@ -576,8 +721,8 @@ def _upsert_equipment(conn, tag, name="", location="", cost_center=""):
                      " VALUES(NULL,?,?,?)", (name, location, cost_center))
 
 
-def save_equipment(tag, name, location, cost_center="", **extra):
-    """يحفظ معدة؛ extra: eq_class, maint_dept, overhaul_interval, run_hours ..."""
+def save_equipment(tag, name, location, cost_center="", actor=None, **extra):
+    """يحفظ تعريف المعدة؛ أي حقول تصنيف إضافية تتطلب منفذ Planning."""
     tag, name, location = validate_equipment(tag, name, location)
     with tx() as conn:
         _upsert_equipment(conn, tag, name, location, cost_center)
@@ -585,7 +730,7 @@ def save_equipment(tag, name, location, cost_center="", **extra):
                else conn.execute("SELECT id FROM equipment WHERE tag_no IS NULL AND name=?"
                                  " AND location=?", (name, location)).fetchone())
     if extra and row:
-        update_equipment_data(row["id"], **extra)
+        update_equipment_data(row["id"], actor=actor, **extra)
     return row["id"] if row else None
 
 
@@ -596,9 +741,22 @@ def list_equipment():
     return rows
 
 
-def log_event(conn, doc_no, event, actor=None, note=None):
-    conn.execute("INSERT INTO events(doc_no,ts,actor,event,note) VALUES(?,?,?,?,?)",
-                 (doc_no, _stamp(), actor, event, note))
+def log_event(conn, doc_no, event, actor=None, note=None, field=None,
+              old_value=None, new_value=None):
+    identity = _EVENT_ACTOR_IDENTITY.get()
+    if identity:
+        display_name, dept = identity
+        if actor is None or actor in (display_name, dept):
+            actor = f"{display_name} — {dept}"
+    # Self-heal older Streamlit-cached sessions whose init_db() ran before this migration.
+    # SQLite permits these additive ALTER TABLE operations inside the caller's transaction.
+    _migrate_event_details(conn)
+    conn.execute(
+        "INSERT INTO events(doc_no,ts,actor,event,note,field,old_value,new_value) "
+        "VALUES(?,?,?,?,?,?,?,?)",
+        (doc_no, _stamp(), actor, event, note, field,
+         None if old_value is None else str(old_value),
+         None if new_value is None else str(new_value)))
 
 
 def _today():
@@ -621,13 +779,18 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
               priority="Normal", contact=None, legacy_no=None,
               equipment_name=None, location=None, actor=None, parent_job=None,
               need=None, plan_ref=None, plan_code=None, cost_center=None, materials=None,
-              special_equip=None):
+              special_equip=None, requesting_entity=None, notes=None):
     """طلب عمل من أي قسم في الشركة. الجهة المنفذة اختيارية (فارغة = غير محددة)،
     و need = المطلوب (نص يصف ما هو مطلوب).
     طلب الخدمة (SR) نفسه يصدره التخطيط وحده لأن الخدمات تأتي من خارج الشركة."""
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
     maint = dept_codes("MAINTENANCE")
     exec_dept = exec_dept or ""
+    requesting_entity = _clean(requesting_entity) or None
+    if requesting_dept == "OTH" and not requesting_entity:
+        raise ValueError("Requesting department / entity is required for Other requests")
+    if requesting_dept != "OTH":
+        requesting_entity = None
     if exec_dept:
         if exec_dept not in maint:
             raise ValueError("Executing department must be M, E, or I")
@@ -659,13 +822,13 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
     with tx() as conn:
         no = _next_number(conn, "WR", requesting_dept, _as_date(doc_date))
         conn.execute(
-            "INSERT INTO work_requests(doc_no,doc_date,requesting_dept,exec_dept,"
+            "INSERT INTO work_requests(doc_no,doc_date,requesting_dept,requesting_entity,exec_dept,"
             "tag_no,equipment_name,location,description,priority,contact,legacy_no,"
-            "parent_job,group_no,need,plan_ref,plan_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (no, _iso(doc_date), requesting_dept, exec_dept, tag_no or None,
+            "parent_job,group_no,need,plan_ref,plan_code,notes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (no, _iso(doc_date), requesting_dept, requesting_entity, exec_dept, tag_no or None,
              equipment_name, location, description.strip(), priority, contact, legacy_no,
              parent_job or None, group_no, need or None, plan_ref or None,
-             plan_code or None))
+             plan_code or None, _clean(notes) or None))
         if not plan_ref:     # طلب الخطة قد يضم عدة معدات: لا نعدّل بيانات المعدة المسجلة
             _upsert_equipment(conn, tag_no, equipment_name, location)
         conn.execute("UPDATE work_requests SET submitted_at=?, cost_center=?, materials=?,"
@@ -682,8 +845,9 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
 # ----------------------------------------------------------------------------
 def is_job_closed(doc_no):
     """أمر العمل يعتبر مقفلاً عند اكتماله وتأكيد استلامه من الجهة الطالبة."""
-    j = query("SELECT status, accepted_date FROM jobs WHERE doc_no=?", (doc_no,))
-    return bool(j and j[0]["status"] == "C" and j[0].get("accepted_date"))
+    j = query("SELECT status, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (doc_no,))
+    return bool(j and j[0]["status"] == "C"
+                and (j[0].get("accepted_date") or j[0].get("auto_closed_at")))
 
 
 def is_sr_closed(doc_no):
@@ -708,24 +872,42 @@ def is_wr_closed(wr_no):
     st = w[0]["status"]
     if st == "REJECTED":
         return True
-    if st in ("CONVERTED", "SERVICE"):
-        jobs, srs = wr_children(wr_no)
-        tirs = query("SELECT status FROM inspection_reports WHERE wr_no=?", (wr_no,))
-        if not (jobs or srs or tirs):
-            return False
-        all_jobs_done = all(j["status"] == "C" and j.get("accepted_date") for j in jobs)
-        all_srs_done = all(s["status"] == "C" for s in srs)
-        all_tirs_done = all(t["status"] == "C" for t in tirs)
-        return all_jobs_done and all_srs_done and all_tirs_done
-    return False
+    # Any issued child document can complete a Work Request, including an
+    # inspection-only request that remains NEW/STUDY in the parent table.
+    jobs, srs = wr_children(wr_no)
+    tirs = query("SELECT status, sent_at FROM inspection_reports WHERE wr_no=?", (wr_no,))
+    if not (jobs or srs or tirs):
+        return False
+    all_jobs_done = all(j["status"] == "C" and
+                        (j.get("accepted_date") or j.get("auto_closed_at")) for j in jobs)
+    all_srs_done = all(s["status"] == "C" and bool(s.get("accepted_date")) for s in srs)
+    # An inspection report is not complete for the Work Request until
+    # Planning has sent it to the requesting department.
+    all_tirs_done = all(
+        t["status"] == "C" and bool(t.get("sent_at")) for t in tirs
+    )
+    return all_jobs_done and all_srs_done and all_tirs_done
 
 
-def set_wr_status(doc_no, status):
+def set_wr_status(doc_no, status, actor=None, note=None):
+    if actor != "PLN":
+        raise ValueError("Only Planning can change a Work Request status")
+    if status not in ("NEW", "STUDY"):
+        raise ValueError("Work Request status must be NEW or STUDY; use the dedicated workflow action")
     if is_wr_closed(doc_no):
         raise ValueError("Work Request is closed; its status cannot be changed")
     with tx() as conn:
-        conn.execute("UPDATE work_requests SET status=? WHERE doc_no=?",
-                     (status, doc_no))
+        row = conn.execute("SELECT status FROM work_requests WHERE doc_no=?", (doc_no,)).fetchone()
+        if not row:
+            raise ValueError("Work Request does not exist")
+        old = row["status"]
+        if old not in ("NEW", "STUDY"):
+            raise ValueError("Only an unprocessed Work Request can have its review status changed")
+        if old == status:
+            return
+        conn.execute("UPDATE work_requests SET status=? WHERE doc_no=?", (status, doc_no))
+        log_event(conn, doc_no, "WR_STATUS", actor, note or f"{old} → {status}",
+                  field="Status", old_value=old, new_value=status)
 
 
 # ----------------------------------------------------------------------------
@@ -745,11 +927,22 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
         raise ValueError("Type must be JC or WO")
     if doc_type == "WO" and not data.get("wr_no"):
         raise ValueError("Cannot issue a Work Order without a Work Request")
+    if doc_type == "WO" and actor != "PLN":
+        raise ValueError("Only Planning can issue Work Orders")
+    if doc_type == "JC" and data.get("wr_no"):
+        raise ValueError("A Job Card cannot be linked directly to a Work Request; close it and raise a new Work Request if more work is needed")
     if exec_dept not in dept_codes("MAINTENANCE"):
         raise ValueError("Executing department must be M, E, or I")
+    if doc_type == "JC":
+        requesting_dept = data.get("requesting_dept")
+        if (not actor or actor not in dept_codes()
+                or requesting_dept not in dept_codes("PRODUCTION")
+                or (actor not in dept_codes("SUPPORT") and actor != requesting_dept)):
+            raise ValueError("Only the requesting department or an authorized support department can issue a Job Card")
     if not (description or "").strip():
         raise ValueError("Description is required")
     vals = {k: data.get(k) for k in JOB_FIELDS}
+    notes = _clean(data.get('notes')) or None
     if vals.get("wr_no") and not (vals.get("tag_no") or vals.get("equipment_name")):
         w = query("SELECT tag_no, equipment_name, location FROM work_requests WHERE doc_no=?", (vals["wr_no"],))
         if w:
@@ -769,24 +962,28 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
         if vals["wr_no"]:
             if is_wr_closed(vals["wr_no"]):
                 raise ValueError("Work Request is fully accepted and closed; no additional Work Order can be issued")
-            r = conn.execute("SELECT group_no, status, plan_code FROM work_requests"
-                             " WHERE doc_no=?", (vals["wr_no"],)).fetchone()
-            if r and r["status"] == "REJECTED":
+            r = conn.execute("SELECT group_no, status, plan_code, requesting_dept"
+                             " FROM work_requests WHERE doc_no=?", (vals["wr_no"],)).fetchone()
+            if not r:
+                raise ValueError("Work Request does not exist")
+            if r["status"] == "REJECTED":
                 raise ValueError("Request is rejected; no Work Order can be issued")
-            vals["plan_code"] = r["plan_code"] if r else None
+            # Keep the original requester from the WR; Planning may change the executing department.
+            vals["requesting_dept"] = r["requesting_dept"]
+            vals["plan_code"] = r["plan_code"]
             if not vals["group_no"]:   # يرث العمل الرئيسي من الطلب
-                vals["group_no"] = r["group_no"] if r else None
+                vals["group_no"] = r["group_no"]
         vals["group_no"] = vals["group_no"] or None
         no = _next_number(conn, doc_type, exec_dept, _as_date(doc_date))
         # نوع الصيانة يحدده التخطيط: البطاقة الصادرة من الإنتاج تبقى «غير مصنفة»
         cat_set = 1 if (doc_type == "WO" or actor == "PLN") else 0
         cols = ["doc_no", "doc_type", "doc_date", "exec_dept", "description",
-                "stock_checked", "cat_set"] + JOB_FIELDS
+                "stock_checked", "cat_set"] + JOB_FIELDS + ["notes"]
         desc_final = description.strip()
         if vals.get("plan_code") and vals["plan_code"] not in desc_final:
             desc_final = f"{vals['plan_code']} — {desc_final}"
         row = [no, doc_type, _iso(doc_date), exec_dept, desc_final,
-               stock_checked, cat_set] + [vals[k] for k in JOB_FIELDS]
+               stock_checked, cat_set] + [vals[k] for k in JOB_FIELDS] + [notes]
         conn.execute(
             f"INSERT INTO jobs({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
             row)
@@ -799,6 +996,9 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
                 " exec_dept=CASE WHEN exec_dept='' THEN ? ELSE exec_dept END WHERE doc_no=?",
                 (no, _stamp(), exec_dept, vals["wr_no"]))
             log_event(conn, vals["wr_no"], "WR_CONVERTED", actor or "PLN", no)
+            if doc_type == "WO":
+                log_event(conn, no, "WO_ISSUED", actor or "PLN",
+                          f"Regarding {vals['wr_no']}")
         else:
             log_event(conn, no, f"{doc_type}_ISSUED",
                       actor or vals["requesting_dept"] or "PLN")
@@ -807,16 +1007,25 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
 
 def set_job_category(doc_no, category, actor=None):
     """تصنيف نوع الصيانة (CM/PM/PD) — من صلاحية التخطيط والبرمجة فقط."""
+    if actor != "PLN":
+        raise ValueError("Only Planning can classify Work Orders")
     if category not in CATEGORY:
         raise ValueError("Invalid maintenance category")
     with tx() as conn:
-        job = conn.execute("SELECT accepted_date FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
+        job = conn.execute(
+            "SELECT category, cat_set, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?",
+            (doc_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
-        if job["accepted_date"]:
-            raise ValueError("Work Order is closed and accepted; its classification cannot be changed")
+        if job["accepted_date"] or job["auto_closed_at"]:
+            raise ValueError("Work Order is finally closed; its classification cannot be changed")
+        old_category = CATEGORY.get(job["category"], job["category"]) if job["cat_set"] else "Unclassified"
+        if job["cat_set"] and job["category"] == category:
+            return
         conn.execute("UPDATE jobs SET category=?, cat_set=1 WHERE doc_no=?", (category, doc_no))
-        log_event(conn, doc_no, "JOB_CLASSIFIED", actor or "PLN", CATEGORY[category])
+        log_event(conn, doc_no, "JOB_CLASSIFIED", actor, CATEGORY[category],
+                  field="Maintenance category", old_value=old_category,
+                  new_value=CATEGORY[category])
 
 
 def unclassified_jobs():
@@ -836,26 +1045,49 @@ def set_stock_checked(doc_no, flag, actor=None):
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
-        if job["accepted_date"]:
-            raise ValueError("Work Order is closed and accepted; it cannot be modified")
+        if not actor or actor != job["exec_dept"]:
+            raise ValueError("Only the assigned maintenance department can update the stock check")
+        if job["accepted_date"] or job["auto_closed_at"]:
+            raise ValueError("Work Order is finally closed; it cannot be modified")
+        new_flag = 1 if flag else 0
+        old_flag = int(job["stock_checked"] or 0)
+        if new_flag == old_flag:
+            return
         conn.execute("UPDATE jobs SET stock_checked=?, updated_at=datetime('now') "
-                     "WHERE doc_no=?", (1 if flag else 0, doc_no))
-        if flag and not job["stock_checked"]:
-            log_event(conn, doc_no, "WO_INSPECTED", actor or job["exec_dept"])
+                     "WHERE doc_no=?", (new_flag, doc_no))
+        log_event(conn, doc_no, "WO_INSPECTED" if new_flag else "WO_STOCK_CHECK_REVOKED",
+                  actor or job["exec_dept"],
+                  "Theoretical stock check confirmed" if new_flag else "Theoretical stock check confirmation revoked",
+                  field="Theoretical stock check", old_value=old_flag, new_value=new_flag)
 
 
 def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None,
                    actor=None):
     if new_status not in STATUS:
         raise ValueError("Invalid status")
+    if progress is not None and not 0 <= int(progress) <= 100:
+        raise ValueError("Progress must be between 0 and 100")
     on_date = _iso(on_date or date.today())
     with tx() as conn:
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
-        if job["status"] == "C" and job["accepted_date"]:
-            raise ValueError("Work Order is closed and finally accepted; its status cannot be changed or reopened")
+        if not actor or actor != job["exec_dept"]:
+            raise ValueError("Only the assigned maintenance department can update this Work Order or Job Card")
+        if job["status"] == "C" and (job["accepted_date"] or job["auto_closed_at"]):
+            raise ValueError("Work Order is finally closed; its status cannot be changed or reopened")
+        if job["doc_type"] == "JC" and on_date != job["doc_date"]:
+            raise ValueError("A Job Card can only be updated on its issue date. Close it and raise a Work Request if more work is needed.")
         old = job["status"]
+        reason = (remarks or "").strip()
+        if new_status == "P" and not reason:
+            raise ValueError("Enter a reason when a Work Order is set to Pending")
+        if new_status == "C":
+            hours_row = conn.execute(
+                "SELECT COALESCE(SUM(spv_hours+tech_hours+ot_hours+cont_hours),0) AS total "
+                "FROM labor_log WHERE job_no=? AND work_date=?", (doc_no, on_date)).fetchone()
+            if not float(hours_row["total"] or 0) and not reason:
+                raise ValueError("Enter a reason when completing a Work Order without recorded work hours on the completion date")
         if new_status == "O" and job["doc_type"] == "WO" and not job["stock_checked"]:
             raise ValueError("Execution cannot start before confirming the theoretical stock check")
         start = job["start_date"] or (on_date if new_status in ("O", "C") else None)
@@ -867,23 +1099,54 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
         else:
             prog = job["progress"] or 0
         reopen = 1 if (old == "C" and new_status != "C") else 0
+        completed_at = (NOW_FN().isoformat(timespec="seconds")
+                        if new_status == "C" and old != "C" else job["completed_at"])
+        if reopen:
+            completed_at = None
         conn.execute(
-            "UPDATE jobs SET status=?, start_date=?, end_date=?, progress=?,"
+            "UPDATE jobs SET status=?, start_date=?, end_date=?, completed_at=?, progress=?,"
             " remarks=COALESCE(?,remarks),"
             " accepted_date=CASE WHEN ?=1 THEN NULL ELSE accepted_date END,"
             " accepted_by=CASE WHEN ?=1 THEN NULL ELSE accepted_by END,"
             " updated_at=datetime('now') WHERE doc_no=?",
-            (new_status, start, end, prog, remarks, reopen, reopen, doc_no))
+            (new_status, start, end, completed_at, prog, remarks, reopen, reopen, doc_no))
         who = actor or job["exec_dept"]
+        old_remarks = job["remarks"] or ""
+        remarks_changed = remarks is not None and reason != old_remarks
         if new_status != old:
-            if new_status == "C":
-                log_event(conn, doc_no, "JOB_COMPLETED", who, remarks)
-            elif old == "P" and new_status == "O":
-                log_event(conn, doc_no, "JOB_STARTED", who, f"{prog}%")
+            log_event(conn, doc_no, "JOB_STATUS", who, reason or f"{old} → {new_status}",
+                      field="Status", old_value=old, new_value=new_status)
+        if prog != (job["progress"] or 0):
+            log_event(conn, doc_no, "JOB_PROGRESS", who, f"{prog}%",
+                      field="Progress %", old_value=job["progress"] or 0, new_value=prog)
+        if new_status == "C" and old != "C":
+            log_event(conn, doc_no, "JOB_COMPLETED", who, reason or None,
+                      field="Status", old_value=old, new_value=new_status)
+        elif new_status == "P" and (old != "P" or remarks_changed):
+            log_event(conn, doc_no, "JOB_PENDING", who, reason,
+                      field="Status" if old != new_status else "Pending reason",
+                      old_value=old if old != new_status else old_remarks,
+                      new_value=new_status if old != new_status else reason)
+        elif new_status == "O" and old != "O":
+            if old == "P":
+                start_note = f"{prog}%"
+                if reason:
+                    start_note = f"{reason} — {start_note}"
+                log_event(conn, doc_no, "JOB_STARTED", who, start_note,
+                          field="Status", old_value=old, new_value=new_status)
             else:
-                log_event(conn, doc_no, "JOB_REOPENED", who)
-        elif prog != (job["progress"] or 0):
-            log_event(conn, doc_no, "JOB_PROGRESS", who, f"{prog}%")
+                log_event(conn, doc_no, "JOB_REOPENED", who, reason or None,
+                          field="Status", old_value=old, new_value=new_status)
+        # A reason entered as part of a status transition belongs to that transition.
+        # Otherwise, record an independent remarks edit (including clearing the field).
+        reason_recorded_with_transition = (
+            (new_status != old and bool(reason))
+            or (new_status == "P" and bool(reason))
+        )
+        if remarks_changed and not reason_recorded_with_transition:
+            log_event(conn, doc_no, "JOB_REMARKS_UPDATED", who,
+                      reason or "Remarks cleared", field="Remarks",
+                      old_value=old_remarks, new_value=reason)
 
 
 def accept_job(doc_no, actor=None, accept=True, note=None):
@@ -892,11 +1155,13 @@ def accept_job(doc_no, actor=None, accept=True, note=None):
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
-        if job["accepted_date"]:
-            raise ValueError("This job has already been accepted and closed; it cannot be modified")
+        if job["accepted_date"] or job["auto_closed_at"]:
+            raise ValueError("This job is already finally closed; it cannot be modified")
         if job["status"] != "C":
             raise ValueError("The job is not yet complete")
-        who = actor or job["requesting_dept"]
+        if not actor or actor != job["requesting_dept"]:
+            raise ValueError("Only the requesting department can accept or return this Work Order")
+        who = actor
         if accept:
             conn.execute("UPDATE jobs SET accepted_date=?, accepted_by=?,"
                          " updated_at=datetime('now') WHERE doc_no=?",
@@ -905,12 +1170,53 @@ def accept_job(doc_no, actor=None, accept=True, note=None):
         else:
             if not (note or "").strip():
                 raise ValueError("Enter a reason for returning the job to Maintenance")
-            conn.execute("UPDATE jobs SET status='O', end_date=NULL,"
+            conn.execute("UPDATE jobs SET status='O', end_date=NULL, completed_at=NULL,"
                          " progress=MIN(COALESCE(progress,0),90), accepted_date=NULL,"
                          " accepted_by=NULL, updated_at=datetime('now') WHERE doc_no=?",
                          (doc_no,))
             log_event(conn, doc_no, "JOB_RETURNED", who, note.strip())
 
+
+
+def auto_close_unaccepted_jobs(now=None):
+    """إغلاق إداري بعد انقضاء المهلة بالساعات الفعلية منذ إكمال الصيانة.
+
+    يقبل now وقتاً افتراضياً للاختبار دون تغيير ساعة الجهاز. للأوامر القديمة
+    التي لا تملك completed_at، يُفترض اكتمالها في نهاية يوم end_date حتى لا
+    تُغلق قبل مرور المهلة كاملة بسبب غياب وقت الإكمال التاريخي.
+    """
+    now = now or NOW_FN()
+    target_days = float(get_setting("accept_target_days"))
+    rows = query(
+        "SELECT doc_no, end_date, completed_at FROM jobs WHERE status='C' "
+        "AND accepted_date IS NULL AND auto_closed_at IS NULL "
+        "AND close_reason IS NULL AND end_date IS NOT NULL")
+    due = []
+    for r in rows:
+        if r.get("completed_at"):
+            completed_at = datetime.fromisoformat(r["completed_at"])
+        else:
+            completed_at = datetime.combine(
+                date.fromisoformat(r["end_date"]), datetime.max.time())
+        if now >= completed_at + timedelta(days=target_days):
+            due.append(r)
+    if not due:
+        return 0
+    closed_at = now.isoformat(timespec="seconds")
+    count = 0
+    with tx() as conn:
+        for r in due:
+            note = (f"Administratively closed by SYSTEM after {target_days:g} days "
+                    "without requester acceptance. This is not an actual acceptance.")
+            changed = conn.execute(
+                "UPDATE jobs SET auto_closed_at=?, updated_at=datetime('now') "
+                "WHERE doc_no=? AND status='C' AND accepted_date IS NULL "
+                "AND auto_closed_at IS NULL AND close_reason IS NULL",
+                (closed_at, r["doc_no"])).rowcount
+            if changed:
+                log_event(conn, r["doc_no"], "JOB_AUTO_CLOSED", "SYSTEM", note)
+                count += 1
+    return count
 
 def wr_review(doc_no, action, actor=None, reason=None):
     """مراجعة التخطيط لطلب العمل: STUDY (قيد الدراسة) أو REJECT (رفض بسبب)."""
@@ -920,6 +1226,8 @@ def wr_review(doc_no, action, actor=None, reason=None):
         w = conn.execute("SELECT * FROM work_requests WHERE doc_no=?", (doc_no,)).fetchone()
         if not w:
             raise ValueError("Request does not exist")
+        if actor != "PLN":
+            raise ValueError("Only Planning can review or reject a Work Request")
         if w["status"] not in ("NEW", "STUDY"):
             raise ValueError("This request has already been processed")
         if action == "STUDY":
@@ -940,58 +1248,299 @@ def wr_review(doc_no, action, actor=None, reason=None):
             raise ValueError("Unknown action")
 
 
-def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
-              ot_hours=0, cont_hours=0, note=None):
-    job = get_job(job_no)
+# القيمة الافتراضية محفوظة للتوافق؛ القيمة الفعلية تُقرأ دائماً من Report Settings.
+TECH_HOURS_PER_DAY = 5
+
+
+def _shift_hours_per_day():
+    """ساعات الفني اليومية من الإعدادات؛ نفس المصدر المستخدم في التقارير الشهرية."""
+    return float(get_setting("shift_hours"))
+
+
+def _validate_daily_tech_hours(conn, job_no, work_date, new_tech_hours,
+                               replacing=False):
+    """يتحقق من مجموع ساعات الفنيين العادية مقابل حضور فنيي القسم في اليوم."""
+    job = conn.execute("SELECT exec_dept FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
     if not job:
         raise ValueError("Document does not exist")
-    if job.get("accepted_date"):
-        raise ValueError("Work Order is closed and accepted; hours cannot be recorded")
+    dept = job["exec_dept"]
+    day = _iso(work_date)
+
+    totals = conn.execute(
+        """SELECT COALESCE(SUM(l.tech_hours), 0) AS used,
+                  COALESCE(SUM(CASE WHEN l.job_no=? THEN l.tech_hours ELSE 0 END), 0) AS current_job
+           FROM labor_log l
+           JOIN jobs j ON j.doc_no=l.job_no
+           WHERE j.exec_dept=? AND l.work_date=?""",
+        (job_no, dept, day)).fetchone()
+    used = float(totals["used"] or 0)
+    if replacing:
+        used -= float(totals["current_job"] or 0)
+    proposed = used + float(new_tech_hours or 0)
+
+    manpower = conn.execute(
+        "SELECT technicians FROM manpower_daily WHERE report_date=? AND dept=?",
+        (day, dept)).fetchone()
+    if not manpower:
+        if proposed > 0:
+            raise ValueError(
+                f"Daily manpower has not been entered for {dept} on {day}. "
+                "Save the attendance record before recording regular technician hours."
+            )
+        capacity = 0
+    else:
+        shift_hours = _shift_hours_per_day()
+        capacity = int(manpower["technicians"] or 0) * shift_hours
+
+    if proposed > capacity:
+        raise ValueError(
+            f"Regular technician hours exceed daily capacity for {dept} on {day}: "
+            f"{proposed:g} h recorded / {capacity:g} h available "
+            f"({int(manpower['technicians'] or 0) if manpower else 0} technicians × "
+            f"{_shift_hours_per_day():g} h)."
+        )
+
+
+def _validate_daily_contract_hours(conn, job_no, work_date, new_cont_hours,
+                                   replacing=False):
+    """Validate contractor hours against the daily contractor headcount."""
+    job = conn.execute("SELECT exec_dept FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
+    if not job:
+        raise ValueError("Document does not exist")
+    dept = job["exec_dept"]
+    day = _iso(work_date)
+    totals = conn.execute(
+        """SELECT COALESCE(SUM(l.cont_hours), 0) AS used,
+                  COALESCE(SUM(CASE WHEN l.job_no=? THEN l.cont_hours ELSE 0 END), 0) AS current_job
+           FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+           WHERE j.exec_dept=? AND l.work_date=?""",
+        (job_no, dept, day)).fetchone()
+    used = float(totals["used"] or 0)
+    if replacing:
+        used -= float(totals["current_job"] or 0)
+    proposed = used + float(new_cont_hours or 0)
+    manpower = conn.execute(
+        "SELECT contract FROM manpower_daily WHERE report_date=? AND dept=?",
+        (day, dept)).fetchone()
+    contractors = int(manpower["contract"] or 0) if manpower else 0
+    capacity = contractors * _shift_hours_per_day()
+    if proposed > capacity:
+        raise ValueError(
+            f"Contractor hours exceed daily capacity for {dept} on {day}: "
+            f"{proposed:g} h recorded / {capacity:g} h available "
+            f"({contractors} contractors × {_shift_hours_per_day():g} h). "
+            "Save the contractor attendance before recording contractor hours."
+        )
+
+
+def _validate_daily_supervisor_hours(conn, job_no, work_date, new_spv_hours,
+                                        replacing=False):
+    """Validate supervisor hours against the department's configured daily limit."""
+    job = conn.execute("SELECT exec_dept FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
+    if not job:
+        raise ValueError("Document does not exist")
+    dept = job["exec_dept"]
+    day = _iso(work_date)
+    totals = conn.execute(
+        """SELECT COALESCE(SUM(l.spv_hours), 0) AS used,
+                  COALESCE(SUM(CASE WHEN l.job_no=? THEN l.spv_hours ELSE 0 END), 0) AS current_job
+           FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+           WHERE j.exec_dept=? AND l.work_date=?""",
+        (job_no, dept, day)).fetchone()
+    used = float(totals["used"] or 0)
+    if replacing:
+        used -= float(totals["current_job"] or 0)
+    manpower = conn.execute(
+        "SELECT supervisors FROM manpower_daily WHERE report_date=? AND dept=?",
+        (day, dept)).fetchone()
+    supervisors = int(manpower["supervisors"] or 0) if manpower else 0
+    supervisor_daily_limit = float(get_setting("supervisor_hours_per_day"))
+    supervisor_limit = supervisors * supervisor_daily_limit
+    proposed = used + float(new_spv_hours or 0)
+    if proposed > supervisor_limit:
+        raise ValueError(
+            f"Supervisor hours exceed the daily limit for {dept} on {day}: "
+            f"{proposed:g} h recorded / {supervisor_limit:g} h available "
+            f"({supervisors} supervisors × {supervisor_daily_limit:g} h). "
+            "Save the supervisor attendance before recording supervisor hours."
+        )
+
+
+def get_daily_labor_capacity(report_date, dept):
+    """Available and consumed daily hours for technicians, contractors and supervisors."""
+    day = _iso(report_date)
+    manpower = query(
+        "SELECT technicians, contract, supervisors FROM manpower_daily WHERE report_date=? AND dept=?",
+        (day, dept))
+    mp = manpower[0] if manpower else {}
+    technicians = int(mp.get("technicians") or 0)
+    contractors = int(mp.get("contract") or 0)
+    supervisors = int(mp.get("supervisors") or 0)
+    used = query(
+        """SELECT COALESCE(SUM(l.tech_hours), 0) AS tech_used,
+                  COALESCE(SUM(l.cont_hours), 0) AS contractor_used,
+                  COALESCE(SUM(l.spv_hours), 0) AS supervisor_used
+           FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+           WHERE j.exec_dept=? AND l.work_date=?""", (dept, day))
+    totals = used[0] if used else {}
+    shift = _shift_hours_per_day()
+    tech_capacity = technicians * shift
+    contractor_capacity = contractors * shift
+    supervisor_hours_per_day = float(get_setting("supervisor_hours_per_day"))
+    supervisor_capacity = supervisors * shift
+    supervisor_limit = supervisors * supervisor_hours_per_day
+    tech_used = float(totals.get("tech_used") or 0)
+    contractor_used = float(totals.get("contractor_used") or 0)
+    supervisor_used = float(totals.get("supervisor_used") or 0)
+    return {
+        "has_manpower": bool(manpower), "shift_hours": shift,
+        "technicians": technicians, "capacity": tech_capacity,
+        "used": tech_used, "remaining": tech_capacity - tech_used,
+        "contractors": contractors, "contractor_capacity": contractor_capacity,
+        "contractor_used": contractor_used,
+        "contractor_remaining": contractor_capacity - contractor_used,
+        "supervisors": supervisors, "supervisor_hours_per_day": supervisor_hours_per_day,
+        "supervisor_capacity": supervisor_capacity,
+        "supervisor_limit": supervisor_limit,
+        "supervisor_used": supervisor_used,
+        "supervisor_remaining": supervisor_limit - supervisor_used
+    }
+
+
+def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
+              ot_hours=0, cont_hours=0, note=None, actor=None, actor_dept=None):
     for v in (workers, spv_hours, tech_hours, ot_hours, cont_hours):
-        if v < 0:
+        if v is None or v < 0:
             raise ValueError("Values cannot be negative")
     with tx() as conn:
+        job = conn.execute("SELECT doc_type, doc_date, exec_dept, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
+        if not job:
+            raise ValueError("Document does not exist")
+        if not actor_dept or actor_dept != job["exec_dept"]:
+            raise ValueError("Only the assigned maintenance department can record work hours")
+        if job["accepted_date"] or job["auto_closed_at"]:
+            raise ValueError("Work Order is finally closed; hours cannot be recorded")
+        if job["doc_type"] == "JC" and _iso(work_date) != job["doc_date"]:
+            raise ValueError("A Job Card is valid for its issue date only. Raise a Work Request if execution must continue on another day.")
+        if job["doc_type"] == "JC" and float(cont_hours or 0) > 0:
+            raise ValueError("Contractor hours cannot be recorded against a Job Card. Raise a Work Request for a Work Order and Service Request.")
+        _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
+        _validate_daily_contract_hours(conn, job_no, work_date, cont_hours, replacing=True)
+        _validate_daily_supervisor_hours(conn, job_no, work_date, spv_hours, replacing=True)
+        # One daily labor row exists per job/date. Treat a changed resubmission as
+        # an update, and do not create another event when the saved values are identical.
+        day = _iso(work_date)
+        previous = conn.execute(
+            "SELECT workers,spv_hours,tech_hours,ot_hours,cont_hours,note "
+            "FROM labor_log WHERE job_no=? AND work_date=?", (job_no, day)).fetchone()
+        new_values = (int(workers), float(spv_hours or 0), float(tech_hours or 0),
+                      float(ot_hours or 0), float(cont_hours or 0), note or None)
+        old_values = ((int(previous["workers"] or 0), float(previous["spv_hours"] or 0),
+                       float(previous["tech_hours"] or 0), float(previous["ot_hours"] or 0),
+                       float(previous["cont_hours"] or 0), previous["note"])
+                      if previous else None)
+        if old_values == new_values:
+            return
+        conn.execute("DELETE FROM labor_log WHERE job_no=? AND work_date=?",
+                     (job_no, day))
         conn.execute(
             "INSERT INTO labor_log(job_no,work_date,workers,spv_hours,tech_hours,"
             "ot_hours,cont_hours,note) VALUES(?,?,?,?,?,?,?,?)",
-            (job_no, _iso(work_date), workers, spv_hours, tech_hours,
-             ot_hours, cont_hours, note))
+            (job_no, day, *new_values))
+        def labor_summary(values):
+            return (f"workers {values[0]}; supervisor {values[1]:g} h; "
+                    f"technicians {values[2]:g} h; overtime {values[3]:g} h; "
+                    f"contractors {values[4]:g} h"
+                    + (f"; note: {values[5]}" if values[5] else ""))
+        event = "LABOR_RECORDED" if old_values is None else "LABOR_UPDATED"
+        old_summary = "No previous entry" if old_values is None else labor_summary(old_values)
+        new_summary = labor_summary(new_values)
+        log_event(conn, job_no, event, actor, f"Date {day}; {old_summary} → {new_summary}",
+                  field="Daily labor", old_value=old_summary, new_value=new_summary)
 
 
 def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
-                    ot_hours=0, cont_hours=0):
+                    ot_hours=0, cont_hours=0, actor=None, actor_dept=None):
     """يحفظ ساعات يوم واحد لعمل واحد: يستبدل ما سُجّل لنفس العمل والتاريخ
     (وإذا كانت كل القيم صفراً يحذف السجل)."""
     vals = (workers, spv_hours, tech_hours, ot_hours, cont_hours)
     if any(v is None or v < 0 for v in vals):
         raise ValueError("Values cannot be negative")
     with tx() as conn:
-        job = conn.execute("SELECT accepted_date FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
+        job = conn.execute("SELECT doc_type, doc_date, exec_dept, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
-        if job["accepted_date"]:
-            raise ValueError("Work Order is closed and accepted; its hours cannot be modified")
-        conn.execute("DELETE FROM labor_log WHERE job_no=? AND work_date=?",
-                     (job_no, _iso(work_date)))
-        if any(v > 0 for v in vals):
+        if not actor_dept or actor_dept != job["exec_dept"]:
+            raise ValueError("Only the assigned maintenance department can modify work hours")
+        if job["accepted_date"] or job["auto_closed_at"]:
+            raise ValueError("Work Order is finally closed; its hours cannot be modified")
+        if job["doc_type"] == "JC" and _iso(work_date) != job["doc_date"]:
+            raise ValueError("A Job Card is valid for its issue date only. Raise a Work Request if execution must continue on another day.")
+        if job["doc_type"] == "JC" and float(cont_hours or 0) > 0:
+            raise ValueError("Contractor hours cannot be recorded against a Job Card. Raise a Work Request for a Work Order and Service Request.")
+        day = _iso(work_date)
+        _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
+        _validate_daily_contract_hours(conn, job_no, work_date, cont_hours, replacing=True)
+        _validate_daily_supervisor_hours(conn, job_no, work_date, spv_hours, replacing=True)
+        previous = conn.execute(
+            "SELECT workers,spv_hours,tech_hours,ot_hours,cont_hours,note FROM labor_log "
+            "WHERE job_no=? AND work_date=?", (job_no, day)).fetchone()
+        old_values = ((int(previous["workers"] or 0), float(previous["spv_hours"] or 0),
+                       float(previous["tech_hours"] or 0), float(previous["ot_hours"] or 0),
+                       float(previous["cont_hours"] or 0), previous["note"])
+                      if previous else None)
+        has_new_entry = any(v > 0 for v in vals)
+        new_values = (int(workers), float(spv_hours or 0), float(tech_hours or 0),
+                      float(ot_hours or 0), float(cont_hours or 0),
+                      previous["note"] if previous else None)
+        if old_values == (new_values if has_new_entry else None):
+            return
+        if not previous and not has_new_entry:
+            return
+
+        conn.execute("DELETE FROM labor_log WHERE job_no=? AND work_date=?", (job_no, day))
+        if has_new_entry:
             conn.execute(
                 "INSERT INTO labor_log(job_no,work_date,workers,spv_hours,tech_hours,"
-                "ot_hours,cont_hours) VALUES(?,?,?,?,?,?,?)",
-                (job_no, _iso(work_date), int(workers), spv_hours, tech_hours,
-                 ot_hours, cont_hours))
+                "ot_hours,cont_hours,note) VALUES(?,?,?,?,?,?,?,?)",
+                (job_no, day, *new_values))
+
+        def labor_summary(values):
+            if values is None:
+                return "No previous entry"
+            return (f"workers={values[0]}, supervisor={values[1]:g}h, "
+                    f"technicians={values[2]:g}h, overtime={values[3]:g}h, "
+                    f"contractors={values[4]:g}h"
+                    + (f"; note: {values[5]}" if values[5] else ""))
+
+        old_summary = labor_summary(old_values)
+        new_summary = labor_summary(new_values) if has_new_entry else "Entry removed"
+        event = ("LABOR_RECORDED" if old_values is None else
+                 "LABOR_UPDATED" if has_new_entry else "LABOR_REMOVED")
+        log_event(conn, job_no, event, actor,
+                  f"Date {day}; {old_summary} → {new_summary}",
+                  field="Daily labor", old_value=old_summary, new_value=new_summary)
 
 
-def add_spare(job_no, stock_no, description, unit, qty, returned=0):
+def add_spare(job_no, stock_no, description, unit, qty, returned=0, actor=None, actor_dept=None):
     with tx() as conn:
-        job = conn.execute("SELECT accepted_date FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
+        job = conn.execute("SELECT doc_type, exec_dept, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
-        if job["accepted_date"]:
-            raise ValueError("Work Order is closed and accepted; spare parts cannot be added")
+        if job["doc_type"] == "JC":
+            raise ValueError("Spare parts cannot be recorded against a Job Card. Close it and raise a Work Request for a Work Order.")
+        if not actor_dept or actor_dept != job["exec_dept"]:
+            raise ValueError("Only the assigned maintenance department can record spare parts")
+        if job["accepted_date"] or job["auto_closed_at"]:
+            raise ValueError("Work Order is finally closed; spare parts cannot be added")
         conn.execute(
             "INSERT INTO spare_parts(job_no,stock_no,description,unit,qty,returned)"
             " VALUES(?,?,?,?,?,?)",
             (job_no, stock_no, description, unit, qty, returned))
+        spare_summary = (f"Part: {description}; Stock No.: {stock_no or '—'}; "
+                         f"Issued: {qty:g} {unit or ''}; Returned: {returned:g} {unit or ''}")
+        log_event(conn, job_no, "SPARE_ADDED", actor, spare_summary,
+                  field="Spare part", new_value=spare_summary)
 
 
 # ----------------------------------------------------------------------------
@@ -1009,6 +1558,99 @@ def _executor_name(conn, name):
         return row["name"]
     conn.execute("INSERT INTO executors(name) VALUES(?)", (name,))
     return name
+
+
+
+def _master_clean(value):
+    value = " ".join((value or "").split())
+    if not value:
+        raise ValueError("Master data value is required")
+    if len(value) > 120:
+        raise ValueError("Master data value is too long (maximum 120 characters)")
+    return value
+
+
+def list_master_data(category=None, include_inactive=False):
+    allowed = {"LOCATION", "EQUIPMENT_NAME", "TAG", "EXECUTOR"}
+    if category is not None and category not in allowed:
+        raise ValueError("Invalid master data category")
+    sql = "SELECT * FROM master_data WHERE 1=1"
+    args = []
+    if category:
+        sql += " AND category=?"
+        args.append(category)
+    if not include_inactive:
+        sql += " AND active=1"
+    sql += " ORDER BY category,value COLLATE NOCASE"
+    return query(sql, tuple(args))
+
+
+def add_master_data(category, value, actor, dept):
+    allowed = {"LOCATION", "EQUIPMENT_NAME", "TAG", "EXECUTOR"}
+    if category not in allowed:
+        raise ValueError("Invalid master data category")
+    value = _master_clean(value)
+    if dept not in dept_codes():
+        raise ValueError("A valid department is required")
+    actor = (actor or "").strip()
+    if not actor:
+        raise ValueError("Authenticated username is required")
+    with tx() as conn:
+        row = conn.execute("SELECT id,active FROM master_data WHERE category=? AND value=?",
+                           (category, value)).fetchone()
+        if row:
+            if row["active"]:
+                raise ValueError("This value already exists in the shared list")
+            raise ValueError("This value is inactive; ask an administrator to reactivate it")
+        cur = conn.execute(
+            "INSERT INTO master_data(category,value,created_by,created_dept) VALUES(?,?,?,?)",
+            (category, value, actor, dept))
+        conn.execute(
+            "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) VALUES(?,?,?,?,?)",
+            (actor, "MASTER_DATA_ADDED", dept, None, f"{category}:{value}"))
+        return cur.lastrowid
+
+
+def admin_update_master_data(admin_token, record_id, value):
+    value = _master_clean(value)
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        row = conn.execute("SELECT category,value FROM master_data WHERE id=?", (int(record_id),)).fetchone()
+        if not row:
+            raise ValueError("Master data record does not exist")
+        duplicate = conn.execute(
+            "SELECT 1 FROM master_data WHERE category=? AND value=? AND id<>?",
+            (row["category"], value, int(record_id))).fetchone()
+        if duplicate:
+            raise ValueError("Another record with this value already exists in the same category")
+        if row["value"] != value:
+            conn.execute("UPDATE master_data SET value=?,updated_by=?,updated_dept='ADMIN',updated_at=? WHERE id=?",
+                         (value, admin["username"], NOW_FN().strftime("%Y-%m-%d %H:%M:%S"), int(record_id)))
+            conn.execute(
+                "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) VALUES(?,?,?,?,?)",
+                (admin["username"], "MASTER_DATA_CORRECTED", "ADMIN",
+                 f"{row['category']}:{row['value']}", f"{row['category']}:{value}"))
+
+
+def admin_set_master_data_active(admin_token, record_id, active):
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        row = conn.execute("SELECT category,value,active FROM master_data WHERE id=?", (int(record_id),)).fetchone()
+        if not row:
+            raise ValueError("Master data record does not exist")
+        active = 1 if active else 0
+        if int(row["active"]) != active:
+            conn.execute("UPDATE master_data SET active=?,updated_by=?,updated_dept='ADMIN',updated_at=? WHERE id=?",
+                         (active, admin["username"], NOW_FN().strftime("%Y-%m-%d %H:%M:%S"), int(record_id)))
+            conn.execute(
+                "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) VALUES(?,?,?,?,?)",
+                (admin["username"], "MASTER_DATA_STATUS_CHANGED", "ADMIN",
+                 f"{row['category']}:{row['value']}:{row['active']}",
+                 f"{row['category']}:{row['value']}:{active}"))
 
 
 def list_executors():
@@ -1030,14 +1672,20 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
               job_no=None, tag_no=None, from_date=None, to_date=None,
               est_hours=None, category=None, contact=None, planning_note=None,
               legacy_no=None, equipment_name=None, location=None, actor=None,
-              wr_no=None, executor=None):
+              wr_no=None, executor=None, priority=None, notes=None):
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
-    if actor not in (None, "PLN"):
+    if actor != "PLN":
         raise ValueError("Service Requests are issued by Planning only — submit a Work Request for Planning review")
     if not wr_no:
         raise ValueError("Cannot issue a Service Request without a Work Request")
     if service_type not in SERVICE_TYPES:
         raise ValueError("Invalid service type")
+    if job_no:
+        linked_job = get_job(job_no)
+        if not linked_job:
+            raise ValueError("Linked Work Order or Job Card does not exist")
+        if linked_job["doc_type"] == "JC":
+            raise ValueError("A Service Request cannot be linked to a Job Card. Raise a Work Request and issue a Work Order instead.")
     if not (description or "").strip():
         raise ValueError("Description is required")
     if not _clean(executor):
@@ -1047,12 +1695,14 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
         if wr_no:
             if is_wr_closed(wr_no):
                 raise ValueError("Work Request is fully accepted and closed; no Service Request can be issued")
-            w = conn.execute("SELECT status, plan_code FROM work_requests WHERE doc_no=?",
-                             (wr_no,)).fetchone()
+            w = conn.execute("SELECT status, plan_code, requesting_dept FROM work_requests"
+                             " WHERE doc_no=?", (wr_no,)).fetchone()
             if not w:
                 raise ValueError("Work Request does not exist")
             if w["status"] == "REJECTED":
                 raise ValueError("Request is rejected; no Service Request can be issued")
+            # The original requester is authoritative; Planning selects the executing party separately.
+            requesting_dept = w["requesting_dept"]
         code = w["plan_code"] if wr_no else None
         desc_final = description.strip()
         if code and code not in desc_final:
@@ -1061,12 +1711,12 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
         conn.execute(
             "INSERT INTO service_requests(doc_no,doc_date,requesting_dept,job_no,"
             "tag_no,equipment_name,location,service_type,description,from_date,to_date,"
-            "est_hours,category,contact,planning_note,legacy_no,wr_no,plan_code,executor)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "est_hours,category,contact,planning_note,legacy_no,wr_no,plan_code,executor,priority,notes)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (no, _iso(doc_date), requesting_dept, job_no, _clean(tag_no) or None,
              _clean(equipment_name), _clean(location), service_type,
              desc_final, _iso(from_date), _iso(to_date), est_hours,
-             category, contact, planning_note, legacy_no, wr_no or None, code, executor))
+             category, contact, planning_note, legacy_no, wr_no or None, code, executor, priority, _clean(notes) or None))
         if wr_no:
             conn.execute("UPDATE work_requests SET status=CASE WHEN status IN ('NEW','STUDY')"
                          " THEN 'SERVICE' ELSE status END, linked_sr=COALESCE(linked_sr,?),"
@@ -1081,23 +1731,106 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
     return no
 
 
-def set_sr_status(doc_no, status, remarks=None, actor=None):
+def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
     if status not in STATUS:
         raise ValueError("Invalid status")
     with tx() as conn:
-        sr = conn.execute("SELECT status FROM service_requests WHERE doc_no=?", (doc_no,)).fetchone()
+        sr = conn.execute("SELECT status, progress, accepted_date, remarks FROM service_requests WHERE doc_no=?",
+                          (doc_no,)).fetchone()
         if not sr:
             raise ValueError("Service Request does not exist")
+        if actor != "PLN":
+            raise ValueError("Only Planning can update a Service Request status")
+        if sr["accepted_date"]:
+            raise ValueError("Service Request has been accepted and finally closed")
         if sr["status"] == "C":
-            raise ValueError("Service Request is complete and closed; it cannot be modified")
-        conn.execute("UPDATE service_requests SET status=?, remarks=COALESCE(?,remarks)"
-                     " WHERE doc_no=?", (status, remarks, doc_no))
-        log_event(conn, doc_no, "SR_STATUS", actor or "PLN", STATUS[status])
+            raise ValueError("Service Request is complete and awaiting requester acceptance")
+        reason = (remarks or "").strip()
+        if status == "P" and not reason:
+            raise ValueError("Enter a reason when a Service Request is set to Pending")
+        if status == "C":
+            completion_day = _today().isoformat()
+            hours_row = conn.execute(
+                "SELECT COALESCE(SUM(hours),0) AS total FROM sr_labor_log "
+                "WHERE sr_no=? AND work_date=?", (doc_no, completion_day)).fetchone()
+            if not float(hours_row["total"] or 0) and not reason:
+                raise ValueError("Enter a reason when completing a Service Request without recorded work hours on the completion date")
+            new_progress = 100
+        elif progress is None:
+            new_progress = int(sr["progress"] or 0)
+        else:
+            new_progress = int(progress)
+            if not 0 <= new_progress <= 99:
+                raise ValueError("Progress must be between 0 and 99 until the service is completed")
+        if status == "P" and new_progress > 0:
+            raise ValueError("A pending Service Request cannot have a completion percentage above zero")
+        conn.execute("UPDATE service_requests SET status=?, progress=?, remarks=COALESCE(?,remarks)"
+                     " WHERE doc_no=?", (status, new_progress, remarks, doc_no))
+        who = actor or "PLN"
+        old_status = sr["status"]
+        old_remarks = sr["remarks"] or ""
+        remarks_changed = remarks is not None and reason != old_remarks
+        status_changed = status != old_status
+        if status_changed:
+            log_event(conn, doc_no, "SR_STATUS", who, STATUS[status],
+                      field="Status", old_value=old_status, new_value=status)
+            if status == "C":
+                log_event(conn, doc_no, "SR_COMPLETED", who,
+                          reason or "Service completed — awaiting requester acceptance",
+                          field="Status", old_value=old_status, new_value=status)
+            elif status == "P":
+                log_event(conn, doc_no, "SR_PENDING", who, reason,
+                          field="Status", old_value=old_status, new_value=status)
+        elif status == "P" and remarks_changed:
+            log_event(conn, doc_no, "SR_PENDING", who, reason,
+                      field="Pending reason", old_value=old_remarks, new_value=reason)
+        if new_progress != int(sr["progress"] or 0):
+            log_event(conn, doc_no, "SR_PROGRESS", who, f"{new_progress}%",
+                      field="Progress %", old_value=sr["progress"] or 0, new_value=new_progress)
+        reason_recorded_with_transition = (
+            (status_changed and status in ("P", "C") and bool(reason))
+            or (status == "P" and bool(reason))
+        )
+        if remarks_changed and not reason_recorded_with_transition:
+            log_event(conn, doc_no, "SR_REMARKS_UPDATED", who,
+                      reason or "Remarks cleared",
+                      field="Remarks", old_value=old_remarks, new_value=reason)
 
 
-def set_sr_daily_hours(sr_no, work_date, workers=0, hours=0, note=None):
+
+def accept_sr(doc_no, actor=None, accept=True, note=None):
+    """Requester accepts a completed Service Request or returns it with a mandatory reason."""
+    with tx() as conn:
+        sr = conn.execute(
+            "SELECT status, progress, accepted_date, requesting_dept FROM service_requests WHERE doc_no=?",
+            (doc_no,)).fetchone()
+        if not sr:
+            raise ValueError("Service Request does not exist")
+        if sr["accepted_date"]:
+            raise ValueError("Service Request is already accepted and finally closed")
+        if sr["status"] != "C":
+            raise ValueError("Service Request is not yet complete")
+        if not actor or actor != sr["requesting_dept"]:
+            raise ValueError("Only the requesting department can accept or return this Service Request")
+        who = actor
+        if accept:
+            conn.execute("UPDATE service_requests SET accepted_date=?, accepted_by=? WHERE doc_no=?",
+                         (_today(), who, doc_no))
+            log_event(conn, doc_no, "SR_ACCEPTED", who, note)
+        else:
+            reason = (note or "").strip()
+            if not reason:
+                raise ValueError("Enter a reason for returning the Service Request")
+            conn.execute("UPDATE service_requests SET status='O', progress=MIN(COALESCE(progress,0),90),"
+                         " accepted_date=NULL, accepted_by=NULL WHERE doc_no=?", (doc_no,))
+            log_event(conn, doc_no, "SR_RETURNED", who, reason)
+
+
+def set_sr_daily_hours(sr_no, work_date, workers=0, hours=0, note=None, actor=None, actor_dept=None):
     """ساعات يوم واحد لطلب خدمة: تستبدل ما سُجّل لنفس الطلب والتاريخ
     (وإذا كانت القيم صفراً يُحذف السجل)."""
+    if actor_dept != "PLN":
+        raise ValueError("Only Planning can record or modify Service Request hours")
     if any(v is None or v < 0 for v in (workers, hours)):
         raise ValueError("Values cannot be negative")
     with tx() as conn:
@@ -1107,15 +1840,40 @@ def set_sr_daily_hours(sr_no, work_date, workers=0, hours=0, note=None):
             raise ValueError("Service Request does not exist")
         if sr["status"] == "C":
             raise ValueError("Service Request is complete and closed; its hours cannot be modified")
-        conn.execute("DELETE FROM sr_labor_log WHERE sr_no=? AND work_date=?",
-                     (sr_no, _iso(work_date)))
-        if workers > 0 or hours > 0:
+        day = _iso(work_date)
+        previous = conn.execute(
+            "SELECT workers,hours,note FROM sr_labor_log WHERE sr_no=? AND work_date=?",
+            (sr_no, day)).fetchone()
+        new_values = (int(workers), float(hours or 0), (note or "").strip() or None)
+        old_values = ((int(previous["workers"] or 0), float(previous["hours"] or 0),
+                       previous["note"])
+                      if previous else None)
+        has_new_entry = new_values[0] > 0 or new_values[1] > 0
+        if old_values == (new_values if has_new_entry else None):
+            return
+        if not previous and not has_new_entry:
+            return
+        conn.execute("DELETE FROM sr_labor_log WHERE sr_no=? AND work_date=?", (sr_no, day))
+        if has_new_entry:
             conn.execute("INSERT INTO sr_labor_log(sr_no,work_date,workers,hours,note)"
-                         " VALUES(?,?,?,?,?)",
-                         (sr_no, _iso(work_date), int(workers), hours, note))
+                         " VALUES(?,?,?,?,?)", (sr_no, day, *new_values))
+        def _summary(values):
+            if values is None:
+                return "No previous entry"
+            return (f"workers={values[0]}, hours={values[1]:g}h"
+                    + (f"; note: {values[2]}" if values[2] else ""))
+        old_summary = _summary(old_values)
+        new_summary = _summary(new_values) if has_new_entry else "Entry removed"
+        event = ("SR_LABOR_RECORDED" if old_values is None else
+                 "SR_LABOR_UPDATED" if has_new_entry else "SR_LABOR_REMOVED")
+        log_event(conn, sr_no, event, actor,
+                  f"Date {day}; {old_summary} → {new_summary}",
+                  field="Daily service labor", old_value=old_summary, new_value=new_summary)
 
 
-def add_sr_material(sr_no, stock_no, description, unit, qty, returned=0):
+def add_sr_material(sr_no, stock_no, description, unit, qty, returned=0, actor=None):
+    if actor != "PLN":
+        raise ValueError("Only Planning can record materials against a Service Request")
     if not _clean(description):
         raise ValueError("Material description is required")
     if (qty or 0) < 0 or (returned or 0) < 0:
@@ -1131,6 +1889,255 @@ def add_sr_material(sr_no, stock_no, description, unit, qty, returned=0):
                      " VALUES(?,?,?,?,?,?)",
                      (sr_no, _clean(stock_no), _clean(description), _clean(unit),
                       qty or 0, returned or 0))
+        log_event(conn, sr_no, "SR_MATERIAL_ADDED", actor,
+                  f"{_clean(description)}; stock {_clean(stock_no) or '—'}; "
+                  f"quantity {qty or 0} {_clean(unit)}; returned {returned or 0}")
+
+
+# ----------------------------------------------------------------------------
+# مسؤول النظام: حساب منفصل وجلسات موثقة وتدقيق للتغييرات الإدارية
+# ----------------------------------------------------------------------------
+ADMIN_PBKDF2_ITERATIONS = 310000
+ADMIN_SESSION_HOURS = 8
+
+
+def _admin_password_hash(password, salt, iterations=ADMIN_PBKDF2_ITERATIONS):
+    import hashlib
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+
+
+def create_admin_account(username, password):
+    """Bootstrap the first administrator; never stores a plain-text password."""
+    import secrets
+    username = (username or "").strip()
+    if not username or len(username) > 50:
+        raise ValueError("Enter a valid administrator username")
+    if not password or len(password) < 12:
+        raise ValueError("Administrator password must contain at least 12 characters")
+    salt = secrets.token_bytes(32)
+    digest = _admin_password_hash(password, salt)
+    with tx() as conn:
+        if conn.execute("SELECT 1 FROM admin_accounts LIMIT 1").fetchone():
+            raise ValueError("An administrator account already exists")
+        conn.execute("INSERT INTO admin_accounts(username,salt,password_hash,iterations) VALUES(?,?,?,?)",
+                     (username, salt, digest, ADMIN_PBKDF2_ITERATIONS))
+    return username
+
+
+def admin_login(username, password):
+    """Verify credentials and return a one-time session token, or None."""
+    import hashlib
+    import hmac
+    import secrets
+    username = (username or "").strip()
+    row = query("SELECT * FROM admin_accounts WHERE username=?", (username,))
+    if not row:
+        return None
+    account = row[0]
+    candidate = _admin_password_hash(password or "", account["salt"], account["iterations"])
+    if not hmac.compare_digest(candidate, account["password_hash"]):
+        return None
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    expires = (NOW_FN() + timedelta(hours=ADMIN_SESSION_HOURS)).strftime("%Y-%m-%d %H:%M:%S")
+    with tx() as conn:
+        conn.execute("INSERT INTO admin_sessions(token_hash,username,expires_at) VALUES(?,?,?)",
+                     (token_hash, username, expires))
+    return token
+
+
+def _admin_session_row(conn, token):
+    import hashlib
+    if not token:
+        return None
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    row = conn.execute(
+        "SELECT username FROM admin_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?",
+        (token_hash, NOW_FN().strftime("%Y-%m-%d %H:%M:%S"))).fetchone()
+    return row
+
+
+def admin_session_valid(token):
+    with get_conn() as conn:
+        return bool(_admin_session_row(conn, token))
+
+
+def admin_logout(token):
+    import hashlib
+    if not token:
+        return
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with tx() as conn:
+        conn.execute("UPDATE admin_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL",
+                     (NOW_FN().strftime("%Y-%m-%d %H:%M:%S"), token_hash))
+
+
+def get_department_approved(dept):
+    rows = query("SELECT approved FROM department_approvals WHERE dept=?", (dept,))
+    return int(rows[0]["approved"]) if rows else 0
+
+
+def set_department_approved(dept, approved, admin_token):
+    """Only a live database-verified admin session may change approved headcount."""
+    approved = int(approved)
+    if approved < 0:
+        raise ValueError("Approved headcount cannot be negative")
+    if dept not in [d[0] for d in DEPARTMENTS if d[3] == "MAINTENANCE"]:
+        raise ValueError("Select a valid maintenance department")
+    with tx() as conn:
+        session = _admin_session_row(conn, admin_token)
+        if not session:
+            raise PermissionError("A valid administrator session is required")
+        old = conn.execute("SELECT approved FROM department_approvals WHERE dept=?", (dept,)).fetchone()
+        old_value = int(old["approved"]) if old else 0
+        conn.execute(
+            "INSERT INTO department_approvals(dept,approved,updated_by,updated_at) VALUES(?,?,?,?) "
+            "ON CONFLICT(dept) DO UPDATE SET approved=excluded.approved, "
+            "updated_by=excluded.updated_by, updated_at=excluded.updated_at",
+            (dept, approved, session["username"], NOW_FN().strftime("%Y-%m-%d %H:%M:%S")))
+        if old_value != approved:
+            conn.execute(
+                "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) VALUES(?,?,?,?,?)",
+                (session["username"], "APPROVED_HEADCOUNT_CHANGED", dept, str(old_value), str(approved)))
+
+
+def admin_audit_log(limit=100):
+    return query("SELECT created_at, username, action, dept, old_value, new_value "
+                 "FROM admin_audit_log ORDER BY id DESC LIMIT ?", (int(limit),))
+
+
+def create_department_user(admin_token, username, password, dept, display_name):
+    """Create a department-bound account; only a verified administrator may manage accounts."""
+    import secrets
+    username = (username or "").strip().lower()
+    display_name = (display_name or "").strip()
+    if not username or len(username) > 50 or not re.fullmatch(r"[a-z0-9._-]+", username):
+        raise ValueError("Username must use 1-50 characters: letters, numbers, dot, underscore or hyphen")
+    if not password or len(password) < 10:
+        raise ValueError("Password must contain at least 10 characters")
+    if dept not in dept_codes():
+        raise ValueError("Select a valid department")
+    if not display_name:
+        raise ValueError("Display name is required")
+    salt = secrets.token_bytes(32)
+    digest = _admin_password_hash(password, salt)
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        if conn.execute("SELECT 1 FROM department_users WHERE username=?", (username,)).fetchone():
+            raise ValueError("Username already exists")
+        conn.execute(
+            "INSERT INTO department_users(username,display_name,dept,salt,password_hash,iterations) "
+            "VALUES(?,?,?,?,?,?)",
+            (username, display_name, dept, salt, digest, ADMIN_PBKDF2_ITERATIONS))
+        conn.execute(
+            "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) VALUES(?,?,?,?,?)",
+            (admin["username"], "DEPARTMENT_USER_CREATED", dept, None, username))
+
+
+def department_user_login(username, password):
+    """Authenticate a department account and return an opaque session token."""
+    import hashlib, hmac, secrets
+    username = (username or "").strip().lower()
+    rows = query("SELECT * FROM department_users WHERE username=? AND active=1", (username,))
+    if not rows:
+        return None
+    account = rows[0]
+    candidate = _admin_password_hash(password or "", account["salt"], account["iterations"])
+    if not hmac.compare_digest(candidate, account["password_hash"]):
+        return None
+    token = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    expires = (NOW_FN() + timedelta(hours=ADMIN_SESSION_HOURS)).strftime("%Y-%m-%d %H:%M:%S")
+    with tx() as conn:
+        conn.execute("INSERT INTO department_user_sessions(token_hash,username,expires_at) VALUES(?,?,?)",
+                     (digest, username, expires))
+    return token
+
+
+def _department_user_session_row(conn, token):
+    import hashlib
+    if not token:
+        return None
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    return conn.execute(
+        "SELECT u.username,u.display_name,u.dept FROM department_user_sessions s "
+        "JOIN department_users u ON u.username=s.username "
+        "WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.active=1",
+        (digest, NOW_FN().strftime("%Y-%m-%d %H:%M:%S"))).fetchone()
+
+
+def department_user_session(token):
+    with get_conn() as conn:
+        row = _department_user_session_row(conn, token)
+        return dict(row) if row else None
+
+
+def department_user_logout(token):
+    import hashlib
+    if not token:
+        return
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with tx() as conn:
+        conn.execute("UPDATE department_user_sessions SET revoked_at=? "
+                     "WHERE token_hash=? AND revoked_at IS NULL",
+                     (NOW_FN().strftime("%Y-%m-%d %H:%M:%S"), digest))
+
+
+def list_department_users(admin_token):
+    with get_conn() as conn:
+        if not _admin_session_row(conn, admin_token):
+            raise PermissionError("A valid administrator session is required")
+        rows = conn.execute(
+            "SELECT username,display_name,dept,active,created_at,updated_at "
+            "FROM department_users ORDER BY dept,username").fetchall()
+        return [dict(r) for r in rows]
+
+
+def set_department_user_active(admin_token, username, active):
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        row = conn.execute("SELECT dept,active FROM department_users WHERE username=?",
+                           ((username or "").strip().lower(),)).fetchone()
+        if not row:
+            raise ValueError("Department user does not exist")
+        active = 1 if active else 0
+        conn.execute("UPDATE department_users SET active=?,updated_at=? WHERE username=?",
+                     (active, NOW_FN().strftime("%Y-%m-%d %H:%M:%S"), username.strip().lower()))
+        if int(row["active"]) != active:
+            conn.execute("INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) "
+                         "VALUES(?,?,?,?,?)",
+                         (admin["username"], "DEPARTMENT_USER_STATUS_CHANGED", row["dept"],
+                          str(row["active"]), str(active)))
+
+
+def reset_department_user_password(admin_token, username, password):
+    import secrets
+    if not password or len(password) < 10:
+        raise ValueError("Password must contain at least 10 characters")
+    salt = secrets.token_bytes(32)
+    digest = _admin_password_hash(password, salt)
+    username = (username or "").strip().lower()
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        row = conn.execute("SELECT dept FROM department_users WHERE username=?", (username,)).fetchone()
+        if not row:
+            raise ValueError("Department user does not exist")
+        conn.execute("UPDATE department_users SET salt=?,password_hash=?,iterations=?,updated_at=? "
+                     "WHERE username=?",
+                     (salt, digest, ADMIN_PBKDF2_ITERATIONS,
+                      NOW_FN().strftime("%Y-%m-%d %H:%M:%S"), username))
+        conn.execute("UPDATE department_user_sessions SET revoked_at=? "
+                     "WHERE username=? AND revoked_at IS NULL",
+                     (NOW_FN().strftime("%Y-%m-%d %H:%M:%S"), username))
+        conn.execute("INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) "
+                     "VALUES(?,?,?,?,?)",
+                     (admin["username"], "DEPARTMENT_USER_PASSWORD_RESET", row["dept"], None, username))
 
 
 # ----------------------------------------------------------------------------
@@ -1140,19 +2147,87 @@ MANPOWER_FIELDS = ["approved", "supervisors", "technicians", "leave_n", "absent"
                    "sick", "in_train", "ex_train", "shift_rest", "other", "contract"]
 
 
-def save_manpower(report_date, dept, **vals):
+TECHNICIAN_DISTRIBUTION_FIELDS = ("technicians", "leave_n", "absent", "sick",
+                                  "in_train", "ex_train", "shift_rest", "other")
+
+
+def validate_manpower_distribution(approved, vals):
+    """Require every approved technician to be accounted for in the daily attendance."""
+    accounted = sum(int(vals.get(field, 0) or 0) for field in TECHNICIAN_DISTRIBUTION_FIELDS)
+    approved = int(approved or 0)
+    if accounted != approved:
+        difference = approved - accounted
+        raise ValueError(
+            f"Cannot save manpower: account for all {approved} approved technicians. "
+            f"Currently classified: {accounted}; difference: {difference}. "
+            "Adjust Available Technicians, Leave, Absent, Sick, Internal Training, "
+            "External Training, Shift Rest, or Other until the total matches."
+        )
+
+
+def save_manpower(report_date, dept, actor_dept=None, **vals):
+    if actor_dept != dept:
+        raise ValueError("Only the assigned department can save its daily manpower")
     row = [int(vals.get(k, 0) or 0) for k in MANPOWER_FIELDS]
+    if any(v < 0 for v in row):
+        raise ValueError("Manpower values cannot be negative")
+    day = _iso(report_date)
+    technicians = row[MANPOWER_FIELDS.index("technicians")]
     with tx() as conn:
+        # Approved is controlled by the administrator, never by daily department entry.
+        approval = conn.execute("SELECT approved FROM department_approvals WHERE dept=?", (dept,)).fetchone()
+        row[MANPOWER_FIELDS.index("approved")] = int(approval["approved"]) if approval else 0
+        validate_manpower_distribution(row[MANPOWER_FIELDS.index("approved")], dict(zip(MANPOWER_FIELDS, row)))
+        used = conn.execute(
+            """SELECT COALESCE(SUM(l.tech_hours), 0) AS used
+               FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+               WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)).fetchone()
+        recorded = float(used["used"] or 0)
+        capacity = technicians * _shift_hours_per_day()
+        if recorded > capacity:
+            raise ValueError(
+                f"Cannot save manpower: {recorded:g} regular technician hours are already "
+                f"recorded, but {technicians} technicians provide only {capacity:g} hours "
+                f"of daily capacity."
+            )
+        supervisor_used = conn.execute(
+            """SELECT COALESCE(SUM(l.spv_hours), 0) AS used
+               FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+               WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)).fetchone()
+        supervisor_hours = float(supervisor_used["used"] or 0)
+        supervisor_count = row[MANPOWER_FIELDS.index("supervisors")]
+        supervisor_daily_limit = float(get_setting("supervisor_hours_per_day"))
+        supervisor_limit = supervisor_count * supervisor_daily_limit
+        if supervisor_hours > supervisor_limit:
+            raise ValueError(
+                f"Cannot save manpower: {supervisor_hours:g} supervisor hours are already "
+                f"recorded, but {supervisor_count} supervisors provide only "
+                f"{supervisor_limit:g} hours under the current administrative daily limit."
+            )
+        contract_used = conn.execute(
+            """SELECT COALESCE(SUM(l.cont_hours), 0) AS used
+               FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+               WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)).fetchone()
+        contractor_hours = float(contract_used["used"] or 0)
+        contractor_capacity = row[MANPOWER_FIELDS.index("contract")] * _shift_hours_per_day()
+        if contractor_hours > contractor_capacity:
+            raise ValueError(
+                f"Cannot save manpower: {contractor_hours:g} contractor hours are already "
+                f"recorded, but {row[MANPOWER_FIELDS.index('contract')]} contractors provide "
+                f"only {contractor_capacity:g} hours of daily capacity."
+            )
         conn.execute(
             f"INSERT OR REPLACE INTO manpower_daily(report_date,dept,"
             f"{','.join(MANPOWER_FIELDS)}) VALUES(?,?,{','.join('?' * len(MANPOWER_FIELDS))})",
-            [_iso(report_date), dept] + row)
+            [day, dept] + row)
 
 
 def get_manpower(report_date, dept):
     r = query("SELECT * FROM manpower_daily WHERE report_date=? AND dept=?",
               (_iso(report_date), dept))
-    return r[0] if r else {k: 0 for k in MANPOWER_FIELDS}
+    values = dict(r[0]) if r else {k: 0 for k in MANPOWER_FIELDS}
+    values["approved"] = get_department_approved(dept)
+    return values
 
 
 # ----------------------------------------------------------------------------
@@ -1212,6 +2287,8 @@ def job_stage(j, open_sr=0):
         if j.get("close_reason"):
             return 6, ("Closed automatically — not completed" if j["close_reason"] == "AUTO"
                        else "Closed — needs Planning (" + JC_CLOSE_REASONS.get(j["close_reason"], "") + ")")
+        if j.get("auto_closed_at"):
+            return 6, "Closed administratively — requester did not confirm acceptance"
         if j.get("accepted_date"):
             return 6, "Closed — work accepted"
         return 5, "Execution completed — awaiting requester acceptance"
@@ -1246,7 +2323,9 @@ def wr_stage(w, job=None, open_sr=0, sr=None):
 
 def _sr_step(sr):
     if sr["status"] == "C":
-        return 6, f"Service completed ({sr['doc_no']})"
+        if not sr.get("accepted_date"):
+            return 5, f"Service completed — awaiting requester acceptance ({sr['doc_no']})"
+        return 6, f"Service accepted ({sr['doc_no']})"
     if sr["status"] == "O":
         return 4, f"Service in progress ({sr['doc_no']})"
     return 3, f"Service Request awaiting execution ({sr['doc_no']})"
@@ -1267,6 +2346,7 @@ def _open_sr_map():
 def my_items(dept, only=None):
     """ما أصدره القسم: طلبات العمل وبطاقات العمل السريع، مع مرحلة كل منها. للطلب أكثر من مستند → المرحلة هي الأقل تقدماً.
     only=رقم طلب عمل: يُرجع ذلك الطلب وحده (بدون بطاقات JC). كل البيانات تُجلب بعدد ثابت من الاستعلامات."""
+    auto_close_unaccepted_jobs()
     par = [dept]
     cond = wcond = ""
     if only:
@@ -1294,20 +2374,23 @@ def my_items(dept, only=None):
             if len(cands) > 1:
                 label += f" — (+{len(cands) - 1} additional document(s))"
             parts = [100 if j["status"] == "C" else (j["progress"] or 0) for j in jobs] + \
-                    [{"C": 100, "O": 50}.get(s_["status"], 0) for s_ in srs]
+                    [100 if s_["status"] == "C" else (s_.get("progress") or 0) for s_ in srs]
             progress = round(sum(parts) / len(parts))
             awaiting = [j["doc_no"] for j in jobs if job_stage(j)[0] == 5]
+            awaiting_sr = [s_["doc_no"] for s_ in srs if _sr_step(s_)[0] == 5]
             docs = [j["doc_no"] for j in jobs] + [s_["doc_no"] for s_ in srs]
         else:
             step, label = wr_stage(w)
-            progress, awaiting, docs = 0, [], []
+            progress, awaiting, awaiting_sr, docs = 0, [], [], []
         out.append({"kind": "WR", "doc_no": w["doc_no"], "doc_date": w["doc_date"],
                     "tag_no": w["tag_no"], "equipment_name": w["equipment_name"],
                     "location": w["location"], "description": w["description"],
                     "exec_dept": w["exec_dept"], "job_no": ", ".join(docs) or None,
                     "step": step, "stage": label, "progress": progress,
-                    "awaiting": awaiting, "parent_job": w["parent_job"],
-                    "need": w["need"], "plan_code": w["plan_code"]})
+                    "awaiting": awaiting, "awaiting_sr": awaiting_sr,
+                    "parent_job": w["parent_job"],
+                    "need": w["need"], "plan_code": w["plan_code"], "priority": w.get("priority") or "Normal",
+                    "notes": w.get("notes") or ""})
     if only:
         return out
     for j in query("SELECT * FROM jobs WHERE doc_type='JC' AND requesting_dept=?"
@@ -1318,20 +2401,27 @@ def my_items(dept, only=None):
                     "location": j["location"], "description": j["description"],
                     "exec_dept": j["exec_dept"], "job_no": j["doc_no"],
                     "step": step, "stage": label, "progress": j["progress"] or 0,
-                    "awaiting": [j["doc_no"]] if step == 5 else [], "parent_job": None,
-                    "need": None, "plan_code": None})
+                    "awaiting": [j["doc_no"]] if step == 5 else [], "awaiting_sr": [],
+                    "parent_job": None,
+                    "need": None, "plan_code": None, "priority": j.get("priority") or "Normal",
+                    "notes": j.get("notes") or j.get("remarks") or ""})
     out.sort(key=lambda r: (r["doc_date"], r["doc_no"]), reverse=True)
     return out
 
 
 def awaiting_count(dept):
     """عدد الأعمال المكتملة بانتظار استلام قسم الإنتاج/الصيانة الطالب (للشارة العلوية) باستعلام واحد."""
+    auto_close_unaccepted_jobs()
     return query(
         "SELECT (SELECT COUNT(DISTINCT j.wr_no) FROM jobs j JOIN work_requests w"
         "  ON w.doc_no=j.wr_no WHERE w.requesting_dept=? AND w.status IN ('CONVERTED','SERVICE')"
-        "  AND j.status='C' AND j.accepted_date IS NULL)"
+        "  AND j.status='C' AND j.accepted_date IS NULL AND j.auto_closed_at IS NULL)"
         " + (SELECT COUNT(*) FROM jobs WHERE doc_type='JC' AND requesting_dept=?"
-        "  AND status='C' AND accepted_date IS NULL) AS n", (dept, dept))[0]["n"]
+        "  AND status='C' AND accepted_date IS NULL AND auto_closed_at IS NULL)"
+        " + (SELECT COUNT(*) FROM service_requests s WHERE s.status='C' AND s.accepted_date IS NULL"
+        "  AND (s.requesting_dept=? OR s.wr_no IN"
+        "   (SELECT doc_no FROM work_requests WHERE requesting_dept=?))) AS n",
+        (dept, dept, dept, dept))[0]["n"]
 
 
 def new_wo_count(dept):
@@ -1344,29 +2434,136 @@ def new_wo_count(dept):
 
 
 def related_docs(doc_no):
-    docs = [doc_no]
-    if doc_no.startswith("WR-"):
-        jobs, srs = wr_children(doc_no)
-        docs += [j["doc_no"] for j in jobs] + [s_["doc_no"] for s_ in srs]
-        r = query("SELECT parent_job FROM work_requests WHERE doc_no=?", (doc_no,))
-        if r and r[0]["parent_job"]:
-            docs.append(r[0]["parent_job"])
-    elif doc_no.startswith(("WO-", "JC-")):
-        r = query("SELECT wr_no FROM jobs WHERE doc_no=?", (doc_no,))
-        if r and r[0]["wr_no"]:
-            docs.append(r[0]["wr_no"])
-        docs += [x["doc_no"] for x in
-                 query("SELECT doc_no FROM work_requests WHERE parent_job=?", (doc_no,))]
-    for j in [d for d in docs if d.startswith(("WO-", "JC-"))]:
-        docs += [x["doc_no"] for x in
-                 query("SELECT doc_no FROM service_requests WHERE job_no=?", (j,))]
-    return list(dict.fromkeys(docs))
+    """Return every document in the same WR/WO/SR/inspection/Work Group chain."""
+    docs, pending = [], [doc_no]
+    seen = set()
+    while pending:
+        current = pending.pop(0)
+        if not current or current in seen:
+            continue
+        seen.add(current)
+        docs.append(current)
+        linked = []
+
+        if current.startswith("WG-"):
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM work_requests WHERE group_no=? UNION "
+                "SELECT doc_no FROM jobs WHERE group_no=?",
+                (current, current))]
+            linked += [r["note"] for r in query(
+                "SELECT note FROM events WHERE doc_no=? AND event IN ('WG_LINKED','WG_UNLINKED')",
+                (current,)) if (r.get("note") or "").startswith("WR-")]
+        elif current.startswith("WR-"):
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM jobs WHERE wr_no=? UNION "
+                "SELECT doc_no FROM service_requests WHERE wr_no=? UNION "
+                "SELECT doc_no FROM inspection_reports WHERE wr_no=?",
+                (current, current, current))]
+            row = query(
+                "SELECT parent_job, linked_wo, linked_sr, group_no, src_tir, src_jc "
+                "FROM work_requests WHERE doc_no=?", (current,))
+            if row:
+                linked += [row[0][k] for k in
+                           ("parent_job", "linked_wo", "linked_sr", "group_no", "src_tir", "src_jc")
+                           if row[0][k]]
+            # Preserve source-document links if a follow-up WR is later reassigned.
+            linked += [r["note"] for r in query(
+                "SELECT note FROM events WHERE doc_no=? "
+                "AND event IN ('WR_FROM_TIR','WR_FROM_JC')",
+                (current,)) if (r.get("note") or "").startswith(("TIR-", "INSP-", "JC-"))]
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM events WHERE doc_no LIKE 'WG-%' "
+                "AND event IN ('WG_LINKED','WG_UNLINKED') AND note=?",
+                (current,))]
+        elif current.startswith(("WO-", "JC-")):
+            row = query("SELECT wr_no, group_no FROM jobs WHERE doc_no=?", (current,))
+            if row:
+                linked += [row[0][k] for k in ("wr_no", "group_no") if row[0][k]]
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM service_requests WHERE job_no=? UNION "
+                "SELECT doc_no FROM inspection_reports WHERE job_no=?",
+                (current, current))]
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM work_requests WHERE parent_job=? OR src_jc=? OR linked_wo=?",
+                (current, current, current))]
+            # Event links retain the earlier JC relationship after src_jc changes.
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM events WHERE event='WR_FROM_JC' AND note=?",
+                (current,))]
+        elif current.startswith("SR-"):
+            row = query("SELECT wr_no, job_no FROM service_requests WHERE doc_no=?", (current,))
+            if row:
+                linked += [row[0][k] for k in ("wr_no", "job_no") if row[0][k]]
+            # Resolve legacy WR-to-SR pointers when the SR row has no wr_no.
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM work_requests WHERE linked_sr=?", (current,))]
+        elif current.startswith(("TIR-", "INSP-")):
+            row = query("SELECT wr_no, job_no FROM inspection_reports WHERE doc_no=?", (current,))
+            if row:
+                linked += [row[0][k] for k in ("wr_no", "job_no") if row[0][k]]
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM work_requests WHERE src_tir=?", (current,))]
+            # Event links retain the earlier TIR relationship after src_tir changes.
+            linked += [r["doc_no"] for r in query(
+                "SELECT doc_no FROM events WHERE event='WR_FROM_TIR' AND note=?",
+                (current,))]
+
+        pending.extend(x for x in linked if x and x not in seen)
+
+    return docs
 
 
 def timeline(doc_no):
+    """Return chronological activity across the workflow chain without mirrored legacy duplicates."""
     docs = related_docs(doc_no)
-    q = ",".join("?" * len(docs))
-    return query(f"SELECT * FROM events WHERE doc_no IN ({q}) ORDER BY ts, id", docs)
+    if not docs:
+        return []
+    placeholders = ",".join("?" for _ in docs)
+    rows = query(f"SELECT * FROM events WHERE doc_no IN ({placeholders}) ORDER BY ts, id", docs)
+
+    # Older versions wrote the same cross-document action on both sides of a link.
+    # Keep the event on the document that owns the action; never delete stored history.
+    mirrored = {
+        "TIR_ISSUED": lambda row: row["doc_no"].startswith("WR-"),
+        "TIR_SUBMITTED": lambda row: row["doc_no"].startswith("WR-"),
+        "TIR_STUDIED": lambda row: row["doc_no"].startswith("WR-"),
+        "TIR_SENT": lambda row: row["doc_no"].startswith("WR-"),
+        "WR_FROM_TIR": lambda row: row["doc_no"].startswith(("TIR-", "INSP-")),
+        "WR_FROM_JC": lambda row: row["doc_no"].startswith("JC-"),
+    }
+    mirrored_status = {
+        "JOB_STATUS": {"JOB_STARTED", "JOB_PENDING", "JOB_COMPLETED", "JOB_REOPENED"},
+        "SR_STATUS": {"SR_PENDING", "SR_COMPLETED"},
+    }
+    # Issuing a child document is logged once on the WR and once on the
+    # issued document. Show the issued-document event when both are present.
+    cross_document_pairs = {
+        "WR_CONVERTED": "WO_ISSUED",
+        "WR_TO_SR": "SR_ISSUED",
+    }
+    existing_events = {(row["doc_no"], row["event"]) for row in rows}
+    specific = {}
+    for row in rows:
+        specific.setdefault((row["doc_no"], row["event"]), []).append(row["id"])
+    visible = []
+    for row in rows:
+        if row["event"] in mirrored and mirrored[row["event"]](row):
+            continue
+        paired_issue = cross_document_pairs.get(row["event"])
+        if (paired_issue and row.get("note")
+                and (row["note"], paired_issue) in existing_events):
+            continue
+        paired_events = mirrored_status.get(row["event"], set())
+        max_gap = 2 if row["event"] == "JOB_STATUS" else 1
+        is_paired = any(
+            0 < event_id - row["id"] <= max_gap
+            for event in paired_events
+            for event_id in specific.get((row["doc_no"], event), ())
+        )
+        if is_paired:
+            continue
+        visible.append(row)
+    return visible
 
 
 def _parse(ts):
@@ -1380,7 +2577,7 @@ def planning_overview(today=None):
     today = today or NOW_FN().date()
     new_wr = query("SELECT * FROM work_requests WHERE status IN ('NEW','STUDY')"
                    " ORDER BY doc_date, doc_no")
-    open_sr = query("SELECT * FROM service_requests WHERE status!='C'"
+    open_sr = query("SELECT * FROM service_requests WHERE status!='C' OR accepted_date IS NULL"
                     " ORDER BY doc_date, doc_no")
     sr_by_job = {}
     for r in open_sr:
@@ -1416,7 +2613,8 @@ def maint_overview(dept, today=None):
     for r in query("SELECT job_no FROM service_requests WHERE status!='C' AND job_no IS NOT NULL"):
         sr_by_job[r["job_no"]] = sr_by_job.get(r["job_no"], 0) + 1
     groups = {"new": [], "ready": [], "waiting_sr": [], "in_progress": [], "awaiting": []}
-    for j in query("SELECT * FROM jobs WHERE exec_dept=? AND (status!='C' OR accepted_date IS NULL)"
+    for j in query("SELECT * FROM jobs WHERE exec_dept=? AND (status!='C' OR "
+                   "(accepted_date IS NULL AND auto_closed_at IS NULL))"
                    " ORDER BY doc_date, doc_no", (dept,)):
         n_sr = sr_by_job.get(j["doc_no"], 0)
         j["step"], j["stage"] = job_stage(j, n_sr)
@@ -1441,31 +2639,46 @@ def maint_overview(dept, today=None):
 def _link_wr(conn, wr_no, group_no, actor=None):
     """يربط طلب عمل بعمل رئيسي (group_no=None لفك الربط). الربط يكون بطلب العمل فقط؛
     أوامر العمل وطلبات الخدمة والتفتيش تتبع العمل الرئيسي من خلال طلبها."""
+    if actor != "PLN":
+        raise ValueError("Only Planning can link or unlink Work Requests to Work Groups")
     if not (wr_no or "").startswith("WR-"):
         raise ValueError("Only the Work Request (WR) can be linked to a Work Group")
     w = conn.execute("SELECT status, group_no FROM work_requests WHERE doc_no=?",
                      (wr_no,)).fetchone()
     if not w:
         raise ValueError("Work Request does not exist")
-    if group_no:
+    old_group = w["group_no"]
+    new_group = group_no or None
+    if old_group == new_group:
+        return
+    if new_group:
         g = conn.execute("SELECT status FROM work_groups WHERE group_no=?",
-                         (group_no,)).fetchone()
+                         (new_group,)).fetchone()
         if not g:
             raise ValueError("Work Group does not exist")
         if g["status"] == "C":
             raise ValueError("Work Group is complete and closed; no further links can be added")
         if w["status"] == "REJECTED":
             raise ValueError("Rejected Work Requests cannot be linked to a Work Group")
-    conn.execute("UPDATE work_requests SET group_no=? WHERE doc_no=?", (group_no, wr_no))
-    conn.execute("UPDATE jobs SET group_no=? WHERE wr_no=?", (group_no, wr_no))
-    log_event(conn, group_no or w["group_no"] or wr_no,
-              "WG_LINKED" if group_no else "WG_UNLINKED", actor or "PLN", wr_no)
+
+    conn.execute("UPDATE work_requests SET group_no=? WHERE doc_no=?", (new_group, wr_no))
+    conn.execute("UPDATE jobs SET group_no=? WHERE wr_no=?", (new_group, wr_no))
+    if old_group:
+        log_event(conn, old_group, "WG_UNLINKED", actor or "PLN", wr_no,
+                  field="Work Group", old_value=old_group,
+                  new_value=new_group or "Unassigned")
+    if new_group:
+        log_event(conn, new_group, "WG_LINKED", actor or "PLN", wr_no,
+                  field="Work Group", old_value=old_group or "Unassigned",
+                  new_value=new_group)
 
 
 def create_group(doc_date, title, requesting_dept=None, tag_no=None,
                  equipment_name=None, location=None, remarks=None, actor=None,
-                 wr_nos=()):
+                 wr_nos=(), notes=None):
     """عمل رئيسي جديد؛ يُربط عند الإنشاء بطلبات عمل (WR) فقط."""
+    if actor != "PLN":
+        raise ValueError("Only Planning can create Work Groups")
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
     if not _clean(title):
         raise ValueError("Work title is required")
@@ -1473,9 +2686,9 @@ def create_group(doc_date, title, requesting_dept=None, tag_no=None,
         no = _next_number(conn, "WG", "PLN", _as_date(doc_date))
         conn.execute(
             "INSERT INTO work_groups(group_no,title,doc_date,requesting_dept,tag_no,"
-            "equipment_name,location,remarks) VALUES(?,?,?,?,?,?,?,?)",
+            "equipment_name,location,remarks,notes) VALUES(?,?,?,?,?,?,?,?,?)",
             (no, _clean(title), _iso(doc_date), requesting_dept, _clean(tag_no) or None,
-             _clean(equipment_name), _clean(location), remarks))
+             _clean(equipment_name), _clean(location), remarks, _clean(notes) or _clean(remarks) or None))
         log_event(conn, no, "WG_CREATED", actor or "PLN", _clean(title))
         for wr_no in wr_nos or ():
             _link_wr(conn, wr_no, no, actor)
@@ -1530,30 +2743,33 @@ def _wr_docs(upto=None, today=None):
                    + cond + " ORDER BY doc_no", par):
         add(j["wr_no"], {
             "kind": "WO", "doc_no": j["doc_no"], "description": j["description"],
+            "notes": j.get("notes") or j.get("remarks") or "",
             "dept": j["exec_dept"], "party": dept_en(j["exec_dept"]), "status": j["status"],
             "progress": 100 if j["status"] == "C" else (j["progress"] or 0),
             "est_hours": j["est_hours"], "start_date": j["start_date"],
             "end_date": j["end_date"], "mh_today": job_hrs.get(j["doc_no"], 0) or 0,
             "remarks": j["remarks"] or "",
             "closed": j["status"] == "C" and bool(j["accepted_date"]),
+            "accepted_date": j.get("accepted_date"), "auto_closed_at": j.get("auto_closed_at"),
             "done_date": j["end_date"] if j["status"] == "C" else None})
     for s in query("SELECT * FROM service_requests WHERE wr_no IS NOT NULL"
                    + cond + " ORDER BY doc_no", par):
         add(s["wr_no"], {
             "kind": "SR", "doc_no": s["doc_no"], "description": s["description"],
+            "notes": s.get("notes") or s.get("remarks") or "",
             "dept": None, "party": SERVICE_TYPES.get(s["service_type"], s["service_type"])
                      + (f" — {s['executor']}" if s.get("executor") else ""),
-            "status": s["status"], "progress": _STEP_PCT.get(s["status"], 0),
+            "status": s["status"], "progress": 100 if s["status"] == "C" else (s.get("progress") or 0),
             "est_hours": s["est_hours"], "start_date": s["from_date"],
-            "end_date": s["to_date"] if s["status"] == "C" else None,
+            "end_date": s["to_date"] if s["status"] == "C" and s.get("accepted_date") else None,
             "mh_today": sr_hrs.get(s["doc_no"], 0) or 0, "remarks": s["remarks"] or "",
-            "closed": s["status"] == "C",
-            "done_date": sr_done.get(s["doc_no"]) if s["status"] == "C" else None})
+            "closed": bool(s.get("accepted_date")), "accepted_date": s.get("accepted_date"),
+            "done_date": s.get("accepted_date") if s["status"] == "C" else None})
     for t in query("SELECT * FROM inspection_reports WHERE wr_no IS NOT NULL"
                    + cond + " ORDER BY doc_no", par):
         sub = (t["submitted_at"] or "")[:10]
         add(t["wr_no"], {
-            "kind": "TIR", "doc_no": t["doc_no"],
+            "kind": "TIR", "doc_no": t["doc_no"], "notes": t.get("notes") or "",
             "description": TIR_SCOPE.get(t["scope"], t["scope"] or "")
                            + (f" — {' '.join(t['requesting_note'].split())}" if t["requesting_note"] else ""),
             "dept": "INSP", "party": dept_en("INSP"), "status": t["status"],
@@ -1583,7 +2799,7 @@ def _wr_entry(w, ch):
         "equip": equipment_label(w["tag_no"], w["equipment_name"], w["location"]),
         "requesting_dept": w["requesting_dept"], "exec_dept": w["exec_dept"],
         "wr_status": w["status"], "status": overall, "group_no": w["group_no"],
-        "reject_reason": w["reject_reason"], "children": ch,
+        "reject_reason": w["reject_reason"], "notes": w.get("notes") or "", "children": ch,
         "progress": calc_progress(ch) if ch else 0,
         "mh_today": sum(c["mh_today"] for c in ch),
         "start_date": min(starts) if starts else None,
@@ -1595,7 +2811,7 @@ def suggest_group_status(docs, wrs=()):
     اكتملت كل المستندات الصادرة على كل طلباته ولم يبقَ طلب لم يُعالَج. الطلبات المرفوضة
     لا تُحتسب."""
     pending = any(w["wr_status"] in ("NEW", "STUDY") for w in wrs)
-    if docs and not pending and all(x["status"] == "C" for x in docs):
+    if docs and not pending and all(x["status"] == "C" and x.get("closed", True) for x in docs):
         return "C"
     if any(x["status"] in ("O", "C") or (x.get("progress") or 0) > 0 for x in docs):
         return "O"
@@ -1645,11 +2861,69 @@ def list_groups(include_closed=False):
 # وطلبات الخدمة وطلبات التفتيش. حالة العمل الرئيسي ونسبته له وحده: اكتمال أمر
 # لا يعني اكتمال العمل ما دامت فيه مستندات أخرى لم تكتمل.
 # ----------------------------------------------------------------------------
+def _apply_daily_historical_state(docs, report_day, events):
+    """Project current WO/SR/TIR rows to their last known state at the end of report_day."""
+    by_doc = {}
+    for event in events:
+        by_doc.setdefault(event["doc_no"], []).append(event)
+    for rows in docs.values():
+        for row in rows:
+            history = by_doc.get(row["doc_no"], [])
+            status_events = [e for e in history if e["event"] in
+                             ("JOB_STATUS", "SR_STATUS", "TIR_STATUS", "TIR_SUBMITTED")]
+            progress_events = [e for e in history if e["event"] == "JOB_PROGRESS"]
+            status = status_events[-1]["new_value"] if status_events else "P"
+            if row["kind"] == "TIR" and any(e["event"] == "TIR_SUBMITTED" for e in status_events):
+                status = "C"
+            row["status"] = status or "P"
+            if progress_events:
+                try:
+                    row["progress"] = int(str(progress_events[-1]["new_value"]).rstrip("%"))
+                except (TypeError, ValueError):
+                    pass
+            if row["status"] == "C":
+                completion = next((e["ts"][:10] for e in reversed(status_events)
+                                   if e["event"] in ("JOB_STATUS", "SR_STATUS", "TIR_SUBMITTED")
+                                   and e.get("new_value") == "C"), None)
+                row["done_date"] = completion
+                row["end_date"] = completion
+                if row["kind"] != "TIR":
+                    row["progress"] = 100
+            else:
+                row["done_date"] = None
+                row["end_date"] = None
+                row["closed"] = False
+            if row.get("start_date") and row["start_date"] > report_day:
+                row["start_date"] = None
+            if row.get("end_date") and row["end_date"] > report_day:
+                row["end_date"] = None
+            if row["kind"] == "WO":
+                accepted = row.get("accepted_date") or row.get("auto_closed_at")
+                row["closed"] = row["status"] == "C" and bool(accepted) and accepted[:10] <= report_day
+            elif row["kind"] == "SR":
+                accepted = row.get("accepted_date")
+                row["closed"] = row["status"] == "C" and bool(accepted) and accepted[:10] <= report_day
+            elif row["kind"] == "TIR":
+                row["closed"] = row["status"] == "C"
+    return docs
+
+
 def planning_daily_report(report_date):
     """الصف الرئيسي: عمل رئيسي (إن وُجد) ← طلب العمل ← أوامر العمل وطلبات الخدمة والتفتيش.
     المستندات التي اكتملت قبل تاريخ التقرير لا تظهر (وتُحتسب في النسب والحالة)."""
     d = _iso(report_date)
     docs = _wr_docs(upto=d, today=d)
+    doc_nos = [row["doc_no"] for rows in docs.values() for row in rows]
+    if doc_nos:
+        marks = ",".join("?" for _ in doc_nos)
+        history = query(
+            f"SELECT doc_no, ts, event, old_value, new_value FROM events "
+            f"WHERE doc_no IN ({marks}) AND substr(ts,1,10)<=? "
+            "AND event IN ('JOB_STATUS','SR_STATUS','TIR_STATUS','TIR_SUBMITTED','JOB_PROGRESS') "
+            "ORDER BY ts, id",
+            (*doc_nos, d),
+        )
+        _apply_daily_historical_state(docs, d, history)
     wrs = query("SELECT * FROM work_requests WHERE doc_date<=? ORDER BY doc_date, doc_no", (d,))
     entries = {w["doc_no"]: _wr_entry(w, docs.get(w["doc_no"], [])) for w in wrs}
     gmap = {g["group_no"]: g for g in query("SELECT * FROM work_groups")}
@@ -1710,11 +2984,11 @@ def planning_daily_report(report_date):
 # ----------------------------------------------------------------------------
 def create_tir(doc_date, wr_no, scope, tag_no=None, equipment_name=None,
                location=None, requesting_note=None, job_no=None, actor=None,
-               types=None, reason=None, priority=None, due_date=None, equip_state=None):
+               types=None, reason=None, priority=None, due_date=None, equip_state=None, notes=None):
     """يصدر التخطيط (PLN) طلب تفتيش فني مرتبطاً بطلب عمل WR
     ويُوجَّه إلى قسم التفتيش (INSP) لإكماله بالنتائج والتوصيات."""
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
-    if actor not in (None, "PLN"):
+    if actor != "PLN":
         raise ValueError("Inspection Requests are issued by Planning only")
     if not wr_no:
         raise ValueError("Cannot issue an Inspection Request without a Work Request")
@@ -1740,18 +3014,16 @@ def create_tir(doc_date, wr_no, scope, tag_no=None, equipment_name=None,
         conn.execute(
             "INSERT INTO inspection_reports(doc_no,doc_date,wr_no,job_no,tag_no,"
             "equipment_name,location,scope,requesting_note,status,plan_code,"
-            "reason,insp_types,priority,due_date,equip_state)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "reason,insp_types,priority,due_date,equip_state,notes)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (no, _iso(doc_date), wr_no or None, job_no or None,
              _clean(tag_no) or None, _clean(equipment_name), _clean(location),
              scope.strip(), _clean(requesting_note), "P",
              w["plan_code"] if wr_no else None,
              reason or None, ",".join(types) or None, priority or None,
-             _iso(due_date) if due_date else None, equip_state or None))
+             _iso(due_date) if due_date else None, equip_state or None, _clean(notes) or None))
         log_event(conn, no, "TIR_ISSUED", actor or "PLN",
                   f"Regarding {wr_no}" if wr_no else scope)
-        if wr_no:
-            log_event(conn, wr_no, "TIR_ISSUED", actor or "PLN", no)
     return no
 
 
@@ -1759,6 +3031,8 @@ def submit_tir(doc_no, findings, recommendations=None, wps_spec=None,
                coating_system=None, actor=None, condition=None, vibration=None,
                form_data=None):
     """قسم التفتيش (INSP) يُكمل التقرير بالملاحظات والتوصيات."""
+    if actor != "INSP":
+        raise ValueError("Only Inspection can submit the technical inspection report")
     if not (findings or "").strip():
         raise ValueError("Findings are required")
     with tx() as conn:
@@ -1776,16 +3050,24 @@ def submit_tir(doc_no, findings, recommendations=None, wps_spec=None,
              _clean(wps_spec) or None, _clean(coating_system) or None,
              _stamp(), json.dumps(form_data, ensure_ascii=False, default=str)
              if form_data else None, doc_no))
-        snippet = findings[:80] + ("…" if len(findings) > 80 else "")
-        log_event(conn, doc_no, "TIR_SUBMITTED", actor or "INSP", snippet)
-        if t["wr_no"]:
-            log_event(conn, t["wr_no"], "TIR_SUBMITTED", actor or "INSP", doc_no)
+        def _excerpt(value, limit=110):
+            value = " ".join((value or "").split())
+            return value[:limit] + ("…" if len(value) > limit else "") if value else ""
+        summary = ["Findings: " + (_excerpt(findings) or "—")]
+        if recommendations:
+            summary.append("Recommendations: " + _excerpt(recommendations))
+        if wps_spec:
+            summary.append("WPS / Specification: " + _excerpt(wps_spec))
+        if coating_system:
+            summary.append("Coating system: " + _excerpt(coating_system))
+        if form_data and form_data.get("verdict"):
+            summary.append("Verdict: " + str(form_data["verdict"]))
+        log_event(conn, doc_no, "TIR_SUBMITTED", actor or "INSP", " | ".join(summary),
+                  field="Report status", old_value=t["status"], new_value="C")
         # نتيجة التفتيش تحدّث حالة المعدة وقراءة الاهتزاز (تُستخدم في اختيار معدات الخطة)
         eq_vals = {}
         if condition:
             eq_vals["condition"] = condition
-        if vibration:
-            eq_vals["vibration"] = vibration
         if eq_vals:
             if t["tag_no"]:
                 e = conn.execute("SELECT id FROM equipment WHERE tag_no=?",
@@ -1797,25 +3079,52 @@ def submit_tir(doc_no, findings, recommendations=None, wps_spec=None,
         else:
             tir_equipment = None
     if tir_equipment:
-        update_equipment_data(tir_equipment, **eq_vals)
+        update_equipment_data(tir_equipment, event_doc_no=doc_no,
+                              actor=actor or "INSP", **eq_vals)
 
 
 def save_tir_form(doc_no, form_data, actor=None):
     """Saves the INSP form as a draft (no closing). A pending request moves to 'in progress'."""
+    if actor != "INSP":
+        raise ValueError("Only Inspection can save the technical inspection report")
     with tx() as conn:
-        t = conn.execute("SELECT status FROM inspection_reports WHERE doc_no=?",
+        t = conn.execute("SELECT status, form_json FROM inspection_reports WHERE doc_no=?",
                          (doc_no,)).fetchone()
         if not t:
             raise ValueError("Report does not exist")
         if t["status"] == "C":
             raise ValueError("Inspection report has already been submitted; it cannot be modified")
+        new_data = form_data or {}
+        new_form = json.dumps(new_data, ensure_ascii=False, default=str)
+        if new_form == (t["form_json"] or "") and t["status"] == "O":
+            return
+        try:
+            old_data = json.loads(t["form_json"] or "{}")
+        except (TypeError, ValueError):
+            old_data = {}
+        if not isinstance(old_data, dict):
+            old_data = {}
+        changed_fields = sorted(
+            key for key in set(old_data) | set(new_data)
+            if old_data.get(key) != new_data.get(key)
+        )
+        field_list = ", ".join(changed_fields) if changed_fields else "No field changes"
         conn.execute("UPDATE inspection_reports SET form_json=?, status='O' WHERE doc_no=?",
-                     (json.dumps(form_data or {}, ensure_ascii=False, default=str), doc_no))
-        log_event(conn, doc_no, "TIR_FORM_SAVED", actor or "INSP")
+                     (new_form, doc_no))
+        old_status = t["status"]
+        status_changed = old_status != "O"
+        note = ("Inspection form draft saved" if not t["form_json"]
+                else "Inspection form draft updated") + f"; changed fields: {field_list}"
+        log_event(conn, doc_no, "TIR_FORM_SAVED", actor or "INSP", note,
+                  field="Status" if status_changed else "Inspection form fields",
+                  old_value=old_status if status_changed else "Previous saved fields",
+                  new_value="O" if status_changed else field_list)
 
 
 def set_tir_status(doc_no, status, actor=None):
     """تحديث حالة طلب التفتيش (P معلق / O قيد التفتيش / C مكتمل)."""
+    if actor != "INSP":
+        raise ValueError("Only Inspection can update the technical inspection status")
     if status not in STATUS:
         raise ValueError("Invalid status")
     with tx() as conn:
@@ -1825,9 +3134,13 @@ def set_tir_status(doc_no, status, actor=None):
             raise ValueError("Report does not exist")
         if t["status"] == "C":
             raise ValueError("Inspection Request is closed and its report has been issued; its status cannot be changed")
+        old_status = t["status"]
+        if status == old_status:
+            return
         conn.execute("UPDATE inspection_reports SET status=? WHERE doc_no=?",
                      (status, doc_no))
-        log_event(conn, doc_no, "TIR_STATUS", actor or "INSP", TIR_STATUS.get(status, status))
+        log_event(conn, doc_no, "TIR_STATUS", actor or "INSP", TIR_STATUS.get(status, status),
+                  field="Status", old_value=old_status, new_value=status)
 
 
 def _parse_reqs(t):
@@ -1871,14 +3184,16 @@ def tir_stage(t, reqs):
         if t.get("sent_at"):
             return "SENT", TIR_STAGES["SENT"]
         return "SEND", TIR_STAGES["SEND"]
-    if t["status"] == "O":
-        return "INSP", TIR_STAGES["INSP"]
     if not t.get("studied_at"):
         return "STUDY", TIR_STAGES["STUDY"]
+    # Planning owns outstanding documents; neither party should see an action
+    # assigned to Inspection while linked service/work requirements are pending.
     if any(not r.get("doc_no") for r in reqs):
         return "ISSUE", TIR_STAGES["ISSUE"]
     if any(not r["done"] for r in reqs):
         return "PREP", TIR_STAGES["PREP"]
+    if t["status"] == "O":
+        return "INSP", TIR_STAGES["INSP"]
     return "READY", TIR_STAGES["READY"]
 
 
@@ -1931,7 +3246,7 @@ def tir_for_job(job):
 def tir_study(doc_no, reqs, actor=None):
     """التفتيش يدرس الطلب ويرسل متطلباته للتخطيط (قد تكون فارغة = لا تحضيرات).
     reqs: [{id?, kind, detail}]. المتطلب الذي صدر له مستند لا يُعدَّل ولا يُحذف."""
-    if actor not in (None, "INSP"):
+    if actor != "INSP":
         raise ValueError("Only Inspection records inspection requirements")
     with tx() as conn:
         t = conn.execute("SELECT * FROM inspection_reports WHERE doc_no=?", (doc_no,)).fetchone()
@@ -1939,7 +3254,8 @@ def tir_study(doc_no, reqs, actor=None):
             raise ValueError("Request does not exist")
         if t["status"] == "C":
             raise ValueError("Inspection report is closed; requirements cannot be changed")
-        old = {r["id"]: r for r in _parse_reqs(dict(t))}
+        old_rows = _parse_reqs(dict(t))
+        old = {r["id"]: r for r in old_rows}
         n = max([int(i[1:]) for i in old if i[1:].isdigit()] + [0])
         new, keep = [], set()
         for r in reqs or []:
@@ -1948,6 +3264,17 @@ def tir_study(doc_no, reqs, actor=None):
             if kind not in REQ_KINDS:
                 raise ValueError("Select the requirement type in every row")
             rid = r.get("id")
+            if not rid:
+                # Match an unchanged existing requirement when older callers submit
+                # rows without IDs. Consume each old row at most once so intentional
+                # duplicate requirements remain representable.
+                rid = next(
+                    (old_id for old_id, old_req in old.items()
+                     if old_id not in keep
+                     and old_req.get("kind") == kind
+                     and " ".join((old_req.get("detail") or "").split()) == detail),
+                    None,
+                )
             if rid in old:
                 o = old[rid]
                 if o.get("doc_no") and (o["kind"] != kind or (o.get("detail") or "") != detail):
@@ -1956,16 +3283,49 @@ def tir_study(doc_no, reqs, actor=None):
                 new.append(dict(o, kind=kind, detail=detail))
             else:
                 n += 1
-                new.append({"id": f"R{n}", "kind": kind, "detail": detail, "doc_no": None})
+                rid = f"R{n}"
+                new.append({"id": rid, "kind": kind, "detail": detail, "doc_no": None})
         for rid, o in old.items():
             if rid not in keep and o.get("doc_no"):
                 raise ValueError(f"Requirement {rid} already has document {o['doc_no']}; it cannot be removed")
+
+        new_by_id = {r["id"]: r for r in new}
+        added = [rid for rid in new_by_id if rid not in old]
+        removed = [rid for rid in old if rid not in new_by_id]
+        changed = [rid for rid in new_by_id if rid in old and
+                   (old[rid].get("kind") != new_by_id[rid].get("kind") or
+                    (old[rid].get("detail") or "") != (new_by_id[rid].get("detail") or ""))]
+        if not (added or removed or changed) and t["studied_at"]:
+            return
+
         conn.execute("UPDATE inspection_reports SET reqs_json=?, studied_at=COALESCE(studied_at,?)"
                      " WHERE doc_no=?", (json.dumps(new, ensure_ascii=False), _stamp(), doc_no))
-        note = f"{len(new)} requirement(s)" if new else "No preparations required"
-        log_event(conn, doc_no, "TIR_STUDIED", actor or "INSP", note)
-        if t["wr_no"]:
-            log_event(conn, t["wr_no"], "TIR_STUDIED", actor or "INSP", doc_no)
+
+        def _req_summary(items):
+            if not items:
+                return "No preparations"
+            parts = []
+            for item in items:
+                label = REQ_KINDS.get(item.get("kind"), item.get("kind") or "Requirement")
+                detail = f" — {item['detail']}" if item.get("detail") else ""
+                linked = f" [{item['doc_no']}]" if item.get("doc_no") else ""
+                parts.append(f"{item['id']}: {label}{detail}{linked}")
+            return "; ".join(parts)
+
+        changes = []
+        if added:
+            changes.append("Added " + ", ".join(added))
+        if changed:
+            changes.append("Updated " + ", ".join(changed))
+        if removed:
+            changes.append("Removed " + ", ".join(removed))
+        if not changes:
+            note = "Study completed — no preparations required" if not new else "Study completed"
+        else:
+            note = "Inspection requirements changed: " + "; ".join(changes)
+        log_event(conn, doc_no, "TIR_STUDIED", actor or "INSP", note,
+                  field="Inspection requirements",
+                  old_value=_req_summary(old_rows), new_value=_req_summary(new))
 
 
 def tir_open_reqs(wr_no):
@@ -1983,7 +3343,7 @@ def tir_open_reqs(wr_no):
 
 def tir_link_req(tir_no, req_id, doc_no, actor=None):
     """التخطيط يربط المستند الصادر (WO / SR على نفس طلب العمل) بمتطلب التفتيش."""
-    if actor not in (None, "PLN"):
+    if actor != "PLN":
         raise ValueError("Only Planning links documents to inspection requirements")
     with tx() as conn:
         t = conn.execute("SELECT * FROM inspection_reports WHERE doc_no=?", (tir_no,)).fetchone()
@@ -2024,7 +3384,6 @@ def tir_send(doc_no, actor=None, note=None, has_recs=False):
                      (_stamp(), actor, 1 if has_recs else 0, doc_no))
         txt = "Sent to the requesting department" + (f" — {_clean(note)}" if _clean(note) else "")
         log_event(conn, doc_no, "TIR_SENT", actor, txt)
-        log_event(conn, t["wr_no"], "TIR_SENT", actor, f"{doc_no} — {txt}")
 
 
 def tir_sent_for_wr(wr_no):
@@ -2035,13 +3394,22 @@ def tir_sent_for_wr(wr_no):
 def link_wr_to_tir(wr_no, tir_no, actor=None):
     """طلب عمل جديد من الجهة الطالبة لتنفيذ توصيات تقرير تفتيش أُرسل إليها."""
     with tx() as conn:
-        t = conn.execute("SELECT sent_at, sent_with_recs FROM inspection_reports WHERE doc_no=?",
+        t = conn.execute("SELECT sent_at, sent_with_recs, wr_no FROM inspection_reports WHERE doc_no=?",
                          (tir_no,)).fetchone()
         if not t or not t["sent_at"] or not t["sent_with_recs"]:
             raise ValueError("The inspection report was not sent with recommendations")
+        source = conn.execute("SELECT requesting_dept FROM work_requests WHERE doc_no=?",
+                              (t["wr_no"],)).fetchone()
+        w = conn.execute("SELECT requesting_dept, src_tir FROM work_requests WHERE doc_no=?",
+                         (wr_no,)).fetchone()
+        if not w:
+            raise ValueError("Work Request does not exist")
+        if not source or not actor or actor != source["requesting_dept"] or w["requesting_dept"] != source["requesting_dept"]:
+            raise ValueError("Only the requesting department can link its Work Request to this inspection report")
+        if w["src_tir"] == tir_no:
+            return
         conn.execute("UPDATE work_requests SET src_tir=? WHERE doc_no=?", (tir_no, wr_no))
         log_event(conn, wr_no, "WR_FROM_TIR", actor, tir_no)
-        log_event(conn, tir_no, "WR_FROM_TIR", actor, wr_no)
 
 
 TIR_VIEWS = {"ACT": "Needs my action", "WAIT": "In progress", "DONE": "Closed"}
@@ -2070,11 +3438,23 @@ _EQ_FIELDS = {"eq_class", "maint_dept", "run_hours", "overhaul_interval",
               "cost_center", "name", "location"}
 
 
-def update_equipment_data(equipment_id, **fields):
-    """تحديث تصنيف المعدة وقراءاتها (ساعات التشغيل، الاهتزاز، الحالة...)."""
-    bad = set(fields) - _EQ_FIELDS
-    if bad:
-        raise ValueError(f"Unsupported fields: {', '.join(sorted(bad))}")
+def update_equipment_data(equipment_id, event_doc_no=None, actor=None, **fields):
+    """Update Planning-owned equipment setup fields or Inspection-owned condition."""
+    planning_fields = {"eq_class", "maint_dept", "overhaul_interval"}
+    inspection_fields = {"condition"}
+    requested = set(fields)
+    if not requested:
+        return
+    if requested & planning_fields:
+        if actor != "PLN" or not requested <= planning_fields:
+            raise ValueError("Only Planning can update equipment classification and overhaul interval")
+    elif requested & inspection_fields:
+        if actor != "INSP" or not requested <= inspection_fields:
+            raise ValueError("Only Inspection can update equipment condition")
+    elif "vibration" in requested:
+        raise ValueError("Vibration readings are not implemented")
+    else:
+        raise ValueError(f"Equipment fields are not currently editable: {', '.join(sorted(requested))}")
     vals = {}
     for k, v in fields.items():
         if k in ("run_hours", "overhaul_interval", "last_overhaul_hours", "vibration"):
@@ -2097,31 +3477,23 @@ def update_equipment_data(equipment_id, **fields):
         vals[k] = v
     if not vals:
         return
-    if {"run_hours", "vibration", "condition", "last_overhaul_hours"} & set(vals):
+    if "condition" in vals:
         vals["readings_date"] = _today().isoformat()
     sets = ",".join(f"{k}=?" for k in vals)
     with tx() as conn:
-        if not conn.execute("SELECT 1 FROM equipment WHERE id=?", (equipment_id,)).fetchone():
+        previous = conn.execute(
+            f"SELECT {','.join(vals)} FROM equipment WHERE id=?", (equipment_id,)).fetchone()
+        if not previous:
             raise ValueError("Equipment does not exist")
+        changed = [(key, previous[key], vals[key]) for key in fields
+                   if previous[key] != vals[key]]
         conn.execute(f"UPDATE equipment SET {sets} WHERE id=?", [*vals.values(), equipment_id])
-
-
-def pm_score(e):
-    """درجة أولوية الصيانة وسبب الاختيار. الوزن: ساعات التشغيل 50% + الاهتزاز 30% + الحالة 20%."""
-    interval = e.get("overhaul_interval") or 0
-    run = e.get("run_hours") or 0
-    since = max(run - (e.get("last_overhaul_hours") or 0), 0)
-    h = min(since / interval, 1.5) if interval > 0 else 0.0
-    vib = e.get("vibration") or 0
-    v = min(vib / VIB_ALARM, 1.5)
-    c = {"GOOD": 0.0, "FAIR": 0.5, "POOR": 1.0}.get(e.get("condition"), 0.0)
-    w = PM_WEIGHTS
-    score = round(100 * (w["hours"] * h + w["vib"] * v + w["cond"] * c), 1)
-    parts = [f"{since:g} hours since last overhaul"
-             + (f" ({h * 100:.0f}% of {interval:g})" if interval > 0 else " (interval not specified)"),
-             f"Vibration {vib:g} mm/s" if e.get("vibration") is not None else "Vibration not entered",
-             f"Condition {CONDITION[e['condition']]}" if e.get("condition") else "Condition not entered"]
-    return score, " · ".join(parts)
+        if event_doc_no:
+            labels = {"condition": "Equipment condition", "vibration": "Vibration (mm/s)"}
+            for key, old_value, new_value in changed:
+                log_event(conn, event_doc_no, "TIR_EQUIPMENT_UPDATED", actor or "INSP",
+                          f"{labels.get(key, key)} updated from inspection report",
+                          field=labels.get(key, key), old_value=old_value, new_value=new_value)
 
 
 def pm_classes(dept):
@@ -2137,64 +3509,6 @@ def pm_equipment(dept):
     for r in rows:
         r["equip"] = equipment_label(r["tag_no"], r["name"], r["location"])
     return rows
-
-
-def pm_candidates(eq_class, dept):
-    rows = query("SELECT * FROM equipment WHERE eq_class=? AND maint_dept=?", (eq_class, dept))
-    for r in rows:
-        r["equip"] = equipment_label(r["tag_no"], r["name"], r["location"])
-        r["score"], r["reason"] = pm_score(r)
-    rows.sort(key=lambda r: (-r["score"], r["equip"]))
-    return rows
-
-
-def pm_distribute(n, months):
-    """يوزّع n معدة (مرتبة من الأعلى أولوية) بالتساوي على الأشهر المتاحة."""
-    months = sorted(set(months))
-    if not months or n <= 0:
-        return []
-    return [months[min(len(months) - 1, i * len(months) // n)] for i in range(n)]
-
-
-def pm_proposal(year, dept, plan_type, eq_class, count, months, replace=False):
-    """اقتراح الخطة دون حفظها: أعلى `count` معدة أولوية موزعة على `months`."""
-    if plan_type not in PLAN_TYPES:
-        raise ValueError("Invalid plan type")
-    cands = pm_candidates(eq_class, dept)
-    locked = {r["equipment_id"] for r in query(
-        "SELECT equipment_id FROM pm_schedule WHERE year=? AND plan_type=?"
-        + (" AND wr_no IS NOT NULL" if replace else ""), (year, plan_type))}
-    cands = [c for c in cands if c["id"] not in locked]
-    chosen = cands[:max(int(count), 0)]
-    for c, m in zip(chosen, pm_distribute(len(chosen), months)):
-        c["month"] = m
-    return chosen
-
-
-def pm_generate(year, dept, plan_type, eq_class, count, months, replace=False, actor=None):
-    if actor not in (None, "PLN"):
-        raise ValueError("Annual plans can only be created by Planning & Programming")
-    if dept not in dept_codes("MAINTENANCE"):
-        raise ValueError("Department must be M, E, or I")
-    if not months:
-        raise ValueError("Select at least one month")
-    if int(count) < 1:
-        raise ValueError("Equipment count must be at least 1")
-    if replace:   # يُعاد توزيع غير المنفَّذ فقط (ما صدر عليه طلب عمل يبقى)
-        with tx() as conn:
-            conn.execute("DELETE FROM pm_schedule WHERE year=? AND dept=? AND plan_type=?"
-                         " AND eq_class=? AND wr_no IS NULL",
-                         (year, dept, plan_type, eq_class))
-    prop = pm_proposal(year, dept, plan_type, eq_class, count, months, replace)
-    if not prop:
-        raise ValueError("No equipment is available for this plan (all equipment is already scheduled or no equipment is classified)")
-    with tx() as conn:
-        for c in prop:
-            conn.execute(
-                "INSERT INTO pm_schedule(year,dept,plan_type,eq_class,equipment_id,month,"
-                "score,reason) VALUES(?,?,?,?,?,?,?,?)",
-                (year, dept, plan_type, eq_class, c["id"], c["month"], c["score"], c["reason"]))
-    return len(prop)
 
 
 def pm_status_cache():
@@ -2254,6 +3568,8 @@ def _pm_item(conn, item_id):
 
 
 def pm_move(item_id, month, actor=None):
+    if actor != "PLN":
+        raise ValueError("Only Planning can move annual plan items")
     if not 1 <= int(month) <= 12:
         raise ValueError("Invalid month")
     with tx() as conn:
@@ -2264,6 +3580,8 @@ def pm_move(item_id, month, actor=None):
 
 
 def pm_remove(item_id, actor=None):
+    if actor != "PLN":
+        raise ValueError("Only Planning can remove annual plan items")
     with tx() as conn:
         it = _pm_item(conn, item_id)
         if it["wr_no"]:
@@ -2341,7 +3659,7 @@ def plan_import(year, prod_dept, preview, links=None, approved_on=None, minutes_
     عدة معدات بند واحد (طلب عمل واحد). كل بند (صف × شهر) له كود ثابت AP-REF-27-001 لا يُعاد
     استخدامه، ويبقى كما هو عند إعادة الاستيراد إذا لم تتغير معداته ونوعه وشهره.
     يستبدل الاستيراد بنود أنواع المعدات الموجودة في الملف فقط (التي لم يصدر لها طلب عمل)."""
-    if actor not in (None, "PLN"):
+    if actor != "PLN":
         raise ValueError("Annual Plan can only be uploaded by Planning & Programming")
     if prod_dept not in dept_codes("PRODUCTION"):
         raise ValueError("The Production department in the template is invalid")
@@ -2370,7 +3688,7 @@ def plan_import(year, prod_dept, preview, links=None, approved_on=None, minutes_
             " minutes_no=COALESCE(excluded.minutes_no, plan_headers.minutes_no),"
             " imported_at=excluded.imported_at, imported_by=excluded.imported_by",
             (year, prod_dept, _iso(approved_on) if approved_on else None,
-             _clean(minutes_no) or None, _stamp(), actor or "PLN"))
+             _clean(minutes_no) or None, _stamp(), actor))
         conn.execute("DELETE FROM plan_items WHERE year=? AND prod_dept=? AND wr_no IS NULL"
                      f" AND eq_type IN ({marks})", [year, prod_dept] + types)
         # 1) تحديد معدات كل صف (وإنشاء المعدات الجديدة)
@@ -2423,7 +3741,7 @@ def plan_import(year, prod_dept, preview, links=None, approved_on=None, minutes_
                          p["notes"] or None, p["eq_type"], p["item_key"],
                          codes[(p["item_key"], int(m))]))
                     added += cur.rowcount
-        log_event(conn, f"PLAN-{prod_dept}-{year}", "PLAN_IMPORTED", actor or "PLN",
+        log_event(conn, f"PLAN-{prod_dept}-{year}", "PLAN_IMPORTED", actor,
                   f"{added} item(s) — {', '.join(types)}")
     return {"items": added, "new_equipment": created, "types": types}
 
@@ -2784,12 +4102,14 @@ def close_job_planning(doc_no, reason, note, actor=None):
             raise ValueError("Only a Job Card can be closed this way — a Work Order is completed or reopened")
         if j["status"] == "C":
             raise ValueError("The Job Card is already closed")
+        if not actor or actor != j["exec_dept"]:
+            raise ValueError("Only the assigned maintenance department can close a Job Card for Planning")
         today = NOW_FN().date().isoformat()
         conn.execute("UPDATE jobs SET status='C', end_date=?, start_date=COALESCE(start_date,?),"
                      " close_reason=?, close_note=?, accepted_date=?, accepted_by=?,"
                      " updated_at=datetime('now') WHERE doc_no=?",
-                     (today, j["doc_date"], reason, note, today, actor or j["exec_dept"], doc_no))
-        log_event(conn, doc_no, "JC_CLOSED_PLN", actor or j["exec_dept"],
+                     (today, j["doc_date"], reason, note, today, actor, doc_no))
+        log_event(conn, doc_no, "JC_CLOSED_PLN", actor,
                   f"{JC_CLOSE_REASONS[reason]} — {note}")
 
 
@@ -2823,9 +4143,18 @@ def jc_auto_close(now=None):
 def link_wr_to_jc(wr_no, jc_no, actor=None):
     """طلب عمل جديد من الجهة الطالبة لإكمال عمل بطاقة سريعة أُغلقت لحاجتها إلى التخطيط."""
     with tx() as conn:
-        j = conn.execute("SELECT doc_type, close_reason FROM jobs WHERE doc_no=?", (jc_no,)).fetchone()
+        j = conn.execute("SELECT doc_type, close_reason, requesting_dept FROM jobs"
+                         " WHERE doc_no=?", (jc_no,)).fetchone()
         if not j or j["doc_type"] != "JC" or not j["close_reason"]:
             raise ValueError("The Job Card was not closed before completion")
+        w = conn.execute("SELECT requesting_dept, src_jc FROM work_requests"
+                         " WHERE doc_no=?", (wr_no,)).fetchone()
+        if not w:
+            raise ValueError("Work Request does not exist")
+        if (not actor or actor != j["requesting_dept"]
+                or actor != w["requesting_dept"]):
+            raise ValueError("Only the original requesting department can link its Work Request to this Job Card")
+        if w["src_jc"] == jc_no:
+            return
         conn.execute("UPDATE work_requests SET src_jc=? WHERE doc_no=?", (jc_no, wr_no))
         log_event(conn, wr_no, "WR_FROM_JC", actor, jc_no)
-        log_event(conn, jc_no, "WR_FROM_JC", actor, wr_no)

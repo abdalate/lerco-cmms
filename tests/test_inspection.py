@@ -20,11 +20,15 @@ def test_stages_and_requirements(today):
     db.tir_link_req(t, "R1", sr, "PLN")
     db.tir_link_req(t, "R2", wo, "PLN")
     assert db.get_tir(t)["stage"] == "PREP"
+    related = db.related_docs(t)
+    assert {wr, sr, wo}.issubset(set(related))
+    assert t in db.related_docs(sr) and t in db.related_docs(wo)
     with pytest.raises(ValueError):                      # a linked requirement is locked
         db.tir_study(t, [{"id": "R1", "kind": "OTHER", "detail": "x"}], "INSP")
-    db.set_sr_status(sr, "C", actor="PLN")
+    db.set_sr_status(sr, "C", remarks="Service completed; no separate labor hours were required", actor="PLN")
     db.set_stock_checked(wo, True, "M")
-    db.set_job_status(wo, "C", 100, actor="M")
+    db.set_job_status(wo, "C", 100,
+                      remarks="Work completed; no separate labor hours were recorded", actor="M")
     assert db.get_tir(t)["stage"] == "READY"
 
 
@@ -52,3 +56,115 @@ def test_report_and_single_send(today):
 def test_validation_requires_verdict_and_inspector():
     errs, _ = tf.validate({"summary": "x"})
     assert any("verdict" in e.lower() for e in errs) and any("inspector" in e.lower() for e in errs)
+
+
+
+def test_needs_action_and_in_progress_views_are_role_correct():
+    # The current owner of the next action sees Needs my action; the other party sees In progress.
+    assert db.tir_view("STUDY", "INSP") == "ACT"
+    assert db.tir_view("STUDY", "PLN") == "WAIT"
+    assert db.tir_view("ISSUE", "PLN") == "ACT"
+    assert db.tir_view("ISSUE", "INSP") == "WAIT"
+    assert db.tir_view("PREP", "PLN") == "WAIT"
+    assert db.tir_view("PREP", "INSP") == "WAIT"
+    assert db.tir_view("READY", "INSP") == "ACT"
+    assert db.tir_view("READY", "PLN") == "WAIT"
+    assert db.tir_view("INSP", "INSP") == "ACT"
+    assert db.tir_view("INSP", "PLN") == "WAIT"
+    assert db.tir_view("SEND", "PLN") == "ACT"
+    assert db.tir_view("SEND", "INSP") == "WAIT"
+    assert db.tir_view("SENT", "PLN") == "DONE"
+    assert db.tir_view("SENT", "INSP") == "DONE"
+
+
+
+def test_started_inspection_waits_while_linked_service_requests_are_pending(today):
+    wr, t = _new_tir(today, types=("VISUAL",))
+    db.tir_study(t, [{"kind": "SCAFFOLD", "detail": "access"},
+                     {"kind": "OTHER", "detail": "insulation support"}], "INSP")
+    sr1 = db.create_sr(today, "SCAFFOLD", "Provide scaffold", "REF",
+                       wr_no=wr, actor="PLN", executor="Vendor A")
+    sr2 = db.create_sr(today, "INSUL", "Provide insulation", "REF",
+                       wr_no=wr, actor="PLN", executor="Vendor B")
+    db.tir_link_req(t, "R1", sr1, "PLN")
+    db.tir_link_req(t, "R2", sr2, "PLN")
+    db.set_tir_status(t, "O", actor="INSP")
+    db.set_sr_status(sr1, "C", remarks="Scaffolding provided; no separate labor entry", actor="PLN")
+    # One service is complete, the other is still pending: the inspection request
+    # remains in progress, not in Inspection's Needs My Action.
+    assert db.get_tir(t)["stage"] == "PREP"
+    assert db.tir_view(db.get_tir(t)["stage"], "INSP") == "WAIT"
+    assert db.tir_view(db.get_tir(t)["stage"], "PLN") == "WAIT"
+    db.set_sr_status(sr2, "C", remarks="Insulation service completed; no separate labor entry", actor="PLN")
+    assert db.get_tir(t)["stage"] == "INSP"
+    assert db.tir_view(db.get_tir(t)["stage"], "INSP") == "ACT"
+
+
+
+def test_inspection_study_and_draft_updates_are_audited_once(today):
+    wr, tir = _new_tir(today, types=("VISUAL",))
+    requirements = [{"kind": "SCAFFOLD", "detail": "east side access"}]
+    db.tir_study(tir, requirements, "INSP")
+    first = [e for e in db.timeline(tir) if e["event"] == "TIR_STUDIED"]
+    assert len(first) == 1
+    assert "east side access" in first[0]["new_value"]
+
+    db.tir_study(tir, requirements, "INSP")
+    assert len([e for e in db.timeline(tir) if e["event"] == "TIR_STUDIED"]) == 1
+
+    draft = {"summary": "Initial visual inspection", "verdict": "SATISFACTORY"}
+    db.save_tir_form(tir, draft, "INSP")
+    db.save_tir_form(tir, draft, "INSP")
+    edited = dict(draft, summary="Visual inspection completed")
+    db.save_tir_form(tir, edited, "INSP")
+    events = [e for e in db.timeline(tir) if e["event"] == "TIR_FORM_SAVED"]
+    assert len(events) == 2
+    assert "summary" in events[-1]["note"].lower()
+
+
+def test_inspection_report_records_recommendations_and_equipment_changes(today):
+    wr, tir = _new_tir(today, types=("VISUAL",))
+    db.tir_study(tir, [], "INSP")
+    db.set_tir_status(tir, "O", "INSP")
+    db.submit_tir(tir, "No visible corrosion", "Monitor during next shutdown",
+                  actor="INSP", condition="FAIR", vibration=0,
+                  form_data={"verdict": "SATISFACTORY"})
+
+    events = db.timeline(tir)
+    submitted = [e for e in events if e["event"] == "TIR_SUBMITTED"]
+    assert submitted and "Monitor during next shutdown" in submitted[-1]["note"]
+    assert submitted[-1]["old_value"] == "O" and submitted[-1]["new_value"] == "C"
+
+    equipment_events = [e for e in events if e["event"] == "TIR_EQUIPMENT_UPDATED"]
+    assert any(e["field"] == "Equipment condition" and e["new_value"] == "FAIR"
+               for e in equipment_events)
+    assert not any(e["field"] == "Vibration (mm/s)" for e in equipment_events)
+    equipment = db.query("SELECT vibration FROM equipment WHERE tag_no=?", ("V-1",))
+    assert equipment and equipment[0]["vibration"] is None
+
+
+def test_inspection_source_request_links_full_chain_bidirectionally(today):
+    original_wr, tir = _new_tir(today, types=("VISUAL",))
+    second_original_wr, second_tir = _new_tir(today, types=("VISUAL",))
+    for report in (tir, second_tir):
+        db.tir_study(report, [], "INSP")
+        db.set_tir_status(report, "O", "INSP")
+        db.submit_tir(report, "Inspection findings", "Repair the damaged support",
+                      actor="INSP")
+        db.tir_send(report, "PLN", "Report sent", True)
+
+    follow_up_wr = db.create_wr(today, "REF", "M", "Repair damaged support",
+                                 tag_no="V-1", actor="REF")
+    db.link_wr_to_tir(follow_up_wr, tir, "REF")
+    db.link_wr_to_tir(follow_up_wr, tir, "REF")  # Repeating the same source link is a no-op.
+    db.link_wr_to_tir(follow_up_wr, second_tir, "REF")
+
+    related = db.related_docs(follow_up_wr)
+    assert tir in related and second_tir in related
+    assert original_wr in related and second_original_wr in related
+    assert follow_up_wr in db.related_docs(tir)
+    assert follow_up_wr in db.related_docs(second_tir)
+    source_events = [e for e in db.timeline(follow_up_wr) if e["event"] == "WR_FROM_TIR"]
+    assert [e["note"] for e in source_events] == [tir, second_tir]
+    assert any(e["event"] == "WR_FROM_TIR" and e["doc_no"] == follow_up_wr
+               for e in db.timeline(tir))

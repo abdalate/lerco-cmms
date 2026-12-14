@@ -1,0 +1,458 @@
+"""Planning dashboard data preparation.
+
+The home page focuses on daily Planning actions and a high-level WO status summary.
+This module does not import Streamlit and does not change database records.
+"""
+from datetime import datetime
+
+
+def _parse_event_time(value):
+    try:
+        return datetime.strptime(str(value), "%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return None
+
+
+def _continuous_pending_starts(db, jobs):
+    """Return the start timestamp of each currently pending WO suspension.
+
+    A JOB_PENDING event starts the clock, including a reason recorded while
+    the newly issued WO is still awaiting its initial stock check. Editing an
+    existing reason does not reset it; JOB_STARTED/JOB_REOPENED ends the period.
+    """
+    candidates = [
+        row["doc_no"] for row in jobs
+        if row.get("doc_type") == "WO"
+        and row.get("status") == "P"
+    ]
+    if not candidates:
+        return {}
+    placeholders = ",".join("?" for _ in candidates)
+    events = db.query(
+        f"SELECT doc_no, ts, event, field FROM events "
+        f"WHERE doc_no IN ({placeholders}) "
+        "AND event IN ('JOB_PENDING','JOB_STARTED','JOB_REOPENED') "
+        "ORDER BY ts, id",
+        tuple(candidates),
+    )
+    active = {}
+    for event in events:
+        doc_no = event["doc_no"]
+        if event["event"] == "JOB_PENDING":
+            # A first reason recorded while the newly issued WO is still in
+            # status P also marks the start of a suspension (including during
+            # the initial stock check). Later reason edits do not reset it.
+            if doc_no not in active:
+                active[doc_no] = event.get("ts")
+        elif event["event"] in ("JOB_STARTED", "JOB_REOPENED"):
+            active.pop(doc_no, None)
+    return active
+
+
+def _work_request_is_closed(jobs, service_requests, inspections):
+    """Check closure using already-loaded child rows; avoid per-request DB queries."""
+    if not (jobs or service_requests or inspections):
+        return False
+    all_jobs_done = all(
+        job["status"] == "C" and (job.get("accepted_date") or job.get("auto_closed_at"))
+        for job in jobs
+    )
+    all_service_requests_done = all(
+        request["status"] == "C" and bool(request.get("accepted_date"))
+        for request in service_requests
+    )
+    all_inspections_sent = all(
+        report["status"] == "C" and bool(report.get("sent_at"))
+        for report in inspections
+    )
+    return all_jobs_done and all_service_requests_done and all_inspections_sent
+
+
+def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
+    """Build daily Planning actions and high-level Work Order counts."""
+    overview = cdb("planning_overview")
+    all_jobs = db.query(
+        "SELECT j.*, w.requesting_entity FROM jobs j "
+        "LEFT JOIN work_requests w ON w.doc_no=j.wr_no "
+        "WHERE j.doc_type='WO' ORDER BY j.doc_date, j.doc_no"
+    )
+    maintenance_departments = db.dept_codes("MAINTENANCE")
+    pending_starts = _continuous_pending_starts(db, all_jobs)
+    suspended_now = set(pending_starts)
+    department_work_orders = {}
+    for dept in maintenance_departments:
+        dept_jobs = [row for row in all_jobs if row.get("exec_dept") == dept]
+        awaiting_stock = sum(
+            1 for row in dept_jobs
+            if row.get("status") == "P" and not row.get("stock_checked")
+            and row.get("doc_no") not in suspended_now
+        )
+        in_progress = sum(1 for row in dept_jobs if row.get("status") == "O")
+        suspended = sum(
+            1 for row in dept_jobs
+            if row.get("status") == "P" and row.get("doc_no") in suspended_now
+        )
+        needs_status_review = sum(
+            1 for row in dept_jobs
+            if row.get("status") == "P" and row.get("stock_checked")
+            and row.get("doc_no") not in suspended_now
+        )
+        completed = sum(1 for row in dept_jobs if row.get("status") == "C")
+        department_work_orders[dept] = {
+            "awaiting_stock_check": awaiting_stock,
+            "in_progress": in_progress,
+            "suspended": suspended,
+            "needs_status_review": needs_status_review,
+            "completed": completed,
+            "open_total": awaiting_stock + in_progress + suspended + needs_status_review,
+        }
+
+    threshold = db.get_setting("suspension_alert_days")
+    try:
+        threshold_days = max(1, float(threshold))
+    except (TypeError, ValueError):
+        threshold_days = 14.0
+    now = datetime.now()
+
+    # Work Requests are shown once each, with their current state derived from
+    # linked execution documents and requester-acceptance event history.
+    # Load child documents in batches instead of issuing 3 queries per Work Request.
+    all_work_requests = db.query(
+        "SELECT * FROM work_requests ORDER BY doc_date DESC, doc_no DESC"
+    )
+    children_by_wr = {
+        wr["doc_no"]: {"jobs": [], "srs": [], "tirs": []}
+        for wr in all_work_requests
+    }
+    if children_by_wr:
+        for document in db.query(
+            "SELECT * FROM jobs WHERE wr_no IS NOT NULL ORDER BY doc_no"
+        ):
+            children = children_by_wr.get(document.get("wr_no"))
+            if children is not None:
+                children["jobs"].append(document)
+        for document in db.query(
+            "SELECT * FROM service_requests WHERE wr_no IS NOT NULL ORDER BY doc_no"
+        ):
+            children = children_by_wr.get(document.get("wr_no"))
+            if children is not None:
+                children["srs"].append(document)
+        for document in db.query(
+            "SELECT doc_no, status, sent_at, wr_no FROM inspection_reports "
+            "WHERE wr_no IS NOT NULL ORDER BY doc_no"
+        ):
+            children = children_by_wr.get(document.get("wr_no"))
+            if children is not None:
+                children["tirs"].append(document)
+
+    linked_documents = []
+    for wr_no, children in list(children_by_wr.items()):
+        jobs = children["jobs"]
+        srs = children["srs"]
+        tirs = children["tirs"]
+        children_by_wr[wr_no] = (jobs, srs, tirs)
+        linked_documents.extend(
+            job for job in jobs if job.get("doc_type") == "WO"
+        )
+        linked_documents.extend(srs)
+
+    child_numbers = list(dict.fromkeys(
+        doc["doc_no"] for doc in linked_documents
+    ))
+    document_events = {}
+    # Keep each query below SQLite's bound-parameter limit on large databases.
+    for offset in range(0, len(child_numbers), 400):
+        chunk = child_numbers[offset:offset + 400]
+        marks = ",".join("?" for _ in chunk)
+        for event in db.query(
+            f"SELECT doc_no, event, ts, id, note FROM events "
+            f"WHERE doc_no IN ({marks}) "
+            "AND event IN ('JOB_RETURNED','JOB_COMPLETED','SR_RETURNED','SR_COMPLETED') "
+            "ORDER BY ts, id",
+            tuple(chunk),
+        ):
+            document_events.setdefault(event["doc_no"], []).append(event)
+
+    queue = []
+    wr_counts = {
+        "new": 0, "under_review": 0, "in_progress": 0,
+        "awaiting_acceptance": 0, "returned": 0,
+        "rejected": 0, "accepted": 0, "administratively_closed": 0,
+    }
+    for row in all_work_requests:
+        wr_no = row.get("doc_no")
+        jobs, srs, tirs = children_by_wr.get(wr_no, ([], [], []))
+        state_key = "in_progress"
+        state_label = "In Progress"
+        action = "Follow up execution"
+        return_note = ""
+
+        if row.get("status") == "REJECTED":
+            state_key, state_label = "rejected", "Rejected"
+            action = "Closed — rejected"
+        else:
+            returned_documents = []
+            for document in [j for j in jobs if j.get("doc_type") == "WO"] + srs:
+                events = document_events.get(document["doc_no"], [])
+                return_event = "JOB_RETURNED" if document in jobs else "SR_RETURNED"
+                completion_event = "JOB_COMPLETED" if document in jobs else "SR_COMPLETED"
+                last_return = max(
+                    (e for e in events if e["event"] == return_event),
+                    key=lambda e: (e.get("ts") or "", e.get("id") or 0),
+                    default=None,
+                )
+                last_completion = max(
+                    (e for e in events if e["event"] == completion_event),
+                    key=lambda e: (e.get("ts") or "", e.get("id") or 0),
+                    default=None,
+                )
+                if last_return and (
+                    not last_completion
+                    or (last_return.get("ts") or "", last_return.get("id") or 0)
+                    > (last_completion.get("ts") or "", last_completion.get("id") or 0)
+                ):
+                    returned_documents.append((document, last_return))
+            if returned_documents:
+                state_key, state_label = "returned", "Returned"
+                action = "Address requester comments"
+                return_note = " | ".join(
+                    f"{document['doc_no']}: {event.get('note') or 'No return reason recorded'}"
+                    for document, event in returned_documents
+                )
+            elif any(
+                j.get("status") == "C" and not j.get("accepted_date")
+                and not j.get("auto_closed_at") for j in jobs
+            ) or any(
+                s.get("status") == "C" and not s.get("accepted_date") for s in srs
+            ):
+                state_key, state_label = "awaiting_acceptance", "Completed — Awaiting Requester Acceptance"
+                action = "Await requester acceptance"
+            elif _work_request_is_closed(jobs, srs, tirs):
+                if any(j.get("auto_closed_at") for j in jobs):
+                    state_key, state_label = "administratively_closed", "Administratively Closed"
+                    action = "Closed by system — not requester acceptance"
+                else:
+                    state_key, state_label = "accepted", "Accepted"
+                    action = "Closed"
+            elif jobs or srs or tirs:
+                # Issuing an inspection report is an execution action too.
+                # Keep the WR in progress until Planning dispatches the report.
+                state_key, state_label = "in_progress", "In Progress"
+                action = "Follow up execution"
+            elif row.get("status") == "NEW":
+                state_key, state_label = "new", "New"
+                action = "Review request"
+            elif row.get("status") == "STUDY":
+                state_key, state_label = "under_review", "Under Review"
+                action = "Complete planning assessment"
+            else:
+                # Converted requests without a linked execution document remain
+                # visible as an open planning follow-up instead of disappearing.
+                state_key, state_label = "in_progress", "In Progress"
+                action = "Issue / verify execution document"
+
+        wr_counts[state_key] += 1
+        requester = row.get("requesting_entity") or db.dept_en(row.get("requesting_dept")) or "—"
+        queue.append({
+            "type": "Work Request",
+            "reference": wr_no or "",
+            "date": row.get("doc_date", ""),
+            "requester": requester,
+            "executing_department": db.dept_en(row.get("exec_dept")) or "Not assigned",
+            "description": row.get("description") or "",
+            "priority": fmt_prio(row.get("priority")) or "—",
+            "status": state_label,
+            "status_key": state_key,
+            "action_required": action,
+            "notes": return_note or row.get("notes") or row.get("need") or row.get("planning_note") or row.get("remarks") or "",
+            "equipment": db.equipment_label(
+                row.get("tag_no"), row.get("equipment_name"), row.get("location")
+            ) or "—",
+            "requesting_dept": row.get("requesting_dept"),
+            "executing_dept": row.get("exec_dept"),
+            "doc_status": row.get("status"),
+        })
+
+    new_work_requests = wr_counts["new"]
+    under_study = wr_counts["under_review"]
+
+    long_suspended = 0
+    for row in all_jobs:
+        if row.get("status") != "P":
+            continue
+        pending_since = pending_starts.get(row["doc_no"])
+        pending_dt = _parse_event_time(pending_since)
+        if not pending_dt:
+            continue
+        elapsed_days = (now - pending_dt).total_seconds() / 86400
+        if elapsed_days < threshold_days:
+            continue
+        long_suspended += 1
+        requester = row.get("requesting_entity") or db.dept_en(row.get("requesting_dept")) or "—"
+        pending_days = int(elapsed_days)
+        queue.append({
+            "type": "Work Order",
+            "reference": row.get("doc_no", ""),
+            "date": row.get("doc_date", ""),
+            "requester": requester,
+            "executing_department": db.dept_en(row.get("exec_dept")) or "—",
+            "description": row.get("description") or "",
+            "priority": fmt_prio(row.get("priority")) or "—",
+            "status": "Suspended",
+            "action_required": f"Follow up — {pending_days} days suspended",
+            "notes": row.get("remarks") or row.get("notes") or "",
+            "equipment": db.equipment_label(
+                row.get("tag_no"), row.get("equipment_name"), row.get("location")
+            ) or "—",
+            "requesting_dept": row.get("requesting_dept"),
+            "executing_dept": row.get("exec_dept"),
+            "doc_status": row.get("status"),
+            "stock_checked": bool(row.get("stock_checked")),
+            "pending_since": pending_since,
+            "pending_days": pending_days,
+            "pending_reason": row.get("remarks") or row.get("notes") or "",
+        })
+
+    open_work_orders = []
+    for row in all_jobs:
+        if row.get("status") == "C":
+            continue
+        pending_since = pending_starts.get(row["doc_no"])
+        pending_dt = _parse_event_time(pending_since)
+        pending_days = (
+            int((now - pending_dt).total_seconds() / 86400)
+            if pending_dt else None
+        )
+        if row.get("status") == "O":
+            current_status = "In Progress"
+            status_key = "in_progress"
+        elif pending_since:
+            current_status = "Suspended"
+            status_key = "suspended"
+        elif not row.get("stock_checked"):
+            current_status = "Awaiting Initial Stock Check"
+            status_key = "awaiting_stock_check"
+        else:
+            current_status = "Needs Status Review"
+            status_key = "needs_status_review"
+
+        equipment = db.equipment_label(
+            row.get("tag_no"), row.get("equipment_name"), row.get("location")
+        ) or "—"
+        open_work_orders.append({
+            "type": "Work Order",
+            "reference": row.get("doc_no", ""),
+            "date": row.get("doc_date", ""),
+            "exec_dept": row.get("exec_dept"),
+            "executing_department": db.dept_en(row.get("exec_dept")) or "—",
+            "requester": row.get("requesting_entity")
+                or db.dept_en(row.get("requesting_dept")) or "—",
+            "equipment": equipment,
+            "description": row.get("description") or "",
+            "priority": fmt_prio(row.get("priority")) or "—",
+            "status": current_status,
+            "status_key": status_key,
+            "pending_days": pending_days,
+            "pending_days_label": pending_days if pending_days is not None else "—",
+            "pending_since": pending_since,
+            "pending_reason": row.get("remarks") or row.get("notes") or "—",
+        })
+
+    # Service Requests: remain open until requester acceptance, even when work is marked complete.
+    open_service_requests = []
+    for row in overview.get("open_sr", []):
+        status = row.get("status")
+        if status == "C" and not row.get("accepted_date"):
+            stage = "Awaiting Requester Acceptance"
+        elif status == "O":
+            stage = "In Progress"
+        else:
+            stage = "Pending"
+        open_service_requests.append({
+            "reference": row.get("doc_no", ""),
+            "date": row.get("doc_date", ""),
+            "requester": db.dept_en(row.get("requesting_dept")) or "—",
+            "executor": row.get("executor") or "—",
+            "service_type": row.get("service_type") or "—",
+            "priority": fmt_prio(row.get("priority")) or "—",
+            "status": stage,
+            "status_key": (
+                "awaiting_acceptance" if stage == "Awaiting Requester Acceptance"
+                else "in_progress" if stage == "In Progress" else "pending"
+            ),
+            "status_code": status,
+            "description": row.get("description") or "",
+            "equipment": db.equipment_label(row.get("tag_no"), row.get("equipment_name"), row.get("location")) or "—",
+            "notes": row.get("remarks") or row.get("notes") or "",
+        })
+
+    # Inspection reports remain open until Planning sends the completed report.
+    open_inspections = []
+    for row in db.list_tirs():
+        if row.get("stage") == "SENT":
+            continue
+        stage = row.get("stage")
+        open_inspections.append({
+            "reference": row.get("doc_no", ""),
+            "date": row.get("doc_date", ""),
+            "requester": db.dept_en(row.get("requesting_dept")) if row.get("requesting_dept") else "—",
+            "work_request": row.get("wr_no") or "—",
+            "work_order": row.get("job_no") or "—",
+            "equipment": row.get("equip") or "—",
+            "inspection_type": row.get("types_ar") or row.get("scope_ar") or "—",
+            "priority": fmt_prio(row.get("priority")) or "—",
+            "status": row.get("stage_ar") or stage or "—",
+            "stage": stage,
+            "description": row.get("reason") or row.get("requesting_note") or "",
+            "notes": row.get("notes") or row.get("findings") or "",
+        })
+
+    return {
+        "new_work_requests": new_work_requests,
+        "under_study": under_study,
+        "awaiting_stock_check": sum(
+            counts["awaiting_stock_check"] for counts in department_work_orders.values()
+        ),
+        "in_progress": sum(
+            counts["in_progress"] for counts in department_work_orders.values()
+        ),
+        "long_suspended": long_suspended,
+        "queue": queue,
+        "work_requests": [row for row in queue if row.get("type") == "Work Request"],
+        "open_work_orders": open_work_orders,
+        "open_service_requests": open_service_requests,
+        "open_inspections": open_inspections,
+        "work_request_counts": {
+            **wr_counts,
+            "open_total": (
+                wr_counts["new"] + wr_counts["under_review"]
+                + wr_counts["in_progress"] + wr_counts["awaiting_acceptance"]
+                + wr_counts["returned"]
+            ),
+        },
+        "work_order_counts": {
+            "awaiting_stock_check": sum(x["awaiting_stock_check"] for x in department_work_orders.values()),
+            "in_progress": sum(x["in_progress"] for x in department_work_orders.values()),
+            "suspended": sum(x["suspended"] for x in department_work_orders.values()),
+            "needs_status_review": sum(x["needs_status_review"] for x in department_work_orders.values()),
+            "suspended_14_days": long_suspended,
+            "open_total": len(open_work_orders),
+        },
+        "service_request_counts": {
+            "pending": sum(1 for x in open_service_requests if x["status"] == "Pending"),
+            "in_progress": sum(1 for x in open_service_requests if x["status"] == "In Progress"),
+            "awaiting_acceptance": sum(1 for x in open_service_requests if x["status"] == "Awaiting Requester Acceptance"),
+            "open_total": len(open_service_requests),
+        },
+        "inspection_counts": {
+            "awaiting_study": sum(1 for x in open_inspections if x["stage"] == "STUDY"),
+            "planning_preparation": sum(1 for x in open_inspections if x["stage"] in ("ISSUE", "PREP")),
+            "ready_in_progress": sum(1 for x in open_inspections if x["stage"] in ("READY", "INSP")),
+            "awaiting_dispatch": sum(1 for x in open_inspections if x["stage"] == "SEND"),
+            "open_total": len(open_inspections),
+        },
+        "maintenance_departments": maintenance_departments,
+        "department_labels": {dept: db.dept_en(dept) for dept in maintenance_departments},
+        "department_work_orders": department_work_orders,
+        "suspension_threshold_days": threshold_days,
+    }

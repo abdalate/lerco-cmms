@@ -24,3 +24,39 @@ def test_maintenance_counts_job_cards_as_done(today):
     jc = db.create_job("JC", today, "I", "calibration", requesting_dept="REF", actor="REF", tag_no="T-1")
     rep = monthly.report("I", today.year, today.month)
     assert jc and rep["index"]["value"] is not None
+
+
+
+def test_annual_plan_sections_are_in_monthly_reports(today):
+    maint = monthly.report("M", today.year, today.month)
+    plan = monthly.report("PLN", today.year, today.month)
+
+    assert any(s["title"] == "Annual Plan" for s in maint["sections"])
+    assert any(s["title"] == "Annual Plan by Production Department"
+               for s in plan["sections"])
+
+def test_daily_report_uses_configured_supervisor_hours_limit(monkeypatch, today):
+    monkeypatch.setattr(
+        db, "get_setting",
+        lambda key: "5" if key == "shift_hours" else "2.5",
+    )
+    payload = report.build_daily_xlsx(
+        "M", today, [], {"technicians": 4, "contract": 2, "supervisors": 3}
+    )
+    from io import BytesIO
+    from openpyxl import load_workbook
+
+    ws = load_workbook(BytesIO(payload), data_only=True).active
+    values = {
+        ws.cell(row, col).value: ws.cell(row + 1, col).value
+        for row in range(1, ws.max_row)
+        for col in range(1, ws.max_column + 1)
+        if ws.cell(row, col).value in (
+            "Available Technician Hours",
+            "Available Contractor Hours",
+            "Supervisor Administrative Hours",
+        )
+    }
+    assert values["Available Technician Hours"] == 20
+    assert values["Available Contractor Hours"] == 10
+    assert values["Supervisor Administrative Hours"] == 7.5
