@@ -566,6 +566,12 @@ def _migrate_admin(conn):
         PRIMARY KEY (dept, weekday, effective_from));
     CREATE INDEX IF NOT EXISTS ix_work_calendar_effective
         ON department_work_calendar(dept, effective_from);
+    CREATE TABLE IF NOT EXISTS department_calendar_exceptions(
+        dept TEXT NOT NULL, exception_date TEXT NOT NULL, reason TEXT NOT NULL,
+        updated_by TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (dept, exception_date));
+    CREATE INDEX IF NOT EXISTS ix_calendar_exception_date
+        ON department_calendar_exceptions(dept, exception_date);
     CREATE TABLE IF NOT EXISTS admin_audit_log(
         id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL,
         action TEXT NOT NULL, dept TEXT, old_value TEXT, new_value TEXT,
@@ -2113,6 +2119,69 @@ def set_department_work_schedule(dept, workdays, effective_from, admin_token):
                 "VALUES(?,?,?,?,?)",
                 (admin["username"], "DEPARTMENT_WORK_SCHEDULE_CHANGED", dept,
                  f"{effective}: {old_value}", f"{effective}: {new_value}"))
+
+
+def get_department_calendar_exceptions(dept, from_date=None):
+    """List exceptional non-working days for a maintenance department."""
+    if dept not in dept_codes("MAINTENANCE"):
+        raise ValueError("Select a valid maintenance department")
+    if from_date is None:
+        return query(
+            "SELECT exception_date,reason,updated_by,updated_at "
+            "FROM department_calendar_exceptions WHERE dept=? ORDER BY exception_date",
+            (dept,))
+    start = _iso(from_date)
+    return query(
+        "SELECT exception_date,reason,updated_by,updated_at "
+        "FROM department_calendar_exceptions WHERE dept=? AND exception_date>=? "
+        "ORDER BY exception_date", (dept, start))
+
+
+def set_department_calendar_exception(dept, exception_date, reason, admin_token):
+    """Record a dated exceptional rest day without changing the weekly schedule."""
+    if dept not in dept_codes("MAINTENANCE"):
+        raise ValueError("Select a valid maintenance department")
+    try:
+        day = _iso(exception_date)
+        date.fromisoformat(day)
+    except (TypeError, ValueError):
+        raise ValueError("Enter a valid exception date")
+    reason = " ".join((reason or "").split())
+    if not reason:
+        raise ValueError("Enter a reason for the exceptional rest day")
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        old = conn.execute(
+            "SELECT reason FROM department_calendar_exceptions "
+            "WHERE dept=? AND exception_date=?", (dept, day)).fetchone()
+        conn.execute(
+            "INSERT INTO department_calendar_exceptions"
+            "(dept,exception_date,reason,updated_by,updated_at) VALUES(?,?,?,?,?) "
+            "ON CONFLICT(dept,exception_date) DO UPDATE SET reason=excluded.reason,"
+            "updated_by=excluded.updated_by,updated_at=excluded.updated_at",
+            (dept, day, reason, admin["username"], NOW_FN().strftime("%Y-%m-%d %H:%M:%S")))
+        if not old or old["reason"] != reason:
+            conn.execute(
+                "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) "
+                "VALUES(?,?,?,?,?)",
+                (admin["username"], "DEPARTMENT_CALENDAR_EXCEPTION_CHANGED", dept,
+                 f"{day}: {old['reason']}" if old else None, f"{day}: {reason}"))
+
+
+def get_department_calendar_day(dept, day):
+    """Resolve a date to working day, weekly rest day or exceptional rest day."""
+    target = _as_date(day)
+    exception = query(
+        "SELECT reason FROM department_calendar_exceptions "
+        "WHERE dept=? AND exception_date=?", (dept, target.isoformat()))
+    if exception:
+        return {"day_type": "EXCEPTIONAL_REST", "reason": exception[0]["reason"]}
+    schedule = get_department_work_schedule(dept, target)
+    if target.weekday() in schedule["rest_days"]:
+        return {"day_type": "WEEKLY_REST", "reason": None}
+    return {"day_type": "WORKING", "reason": None}
 
 
 def create_department_user(admin_token, username, password, dept, display_name):
