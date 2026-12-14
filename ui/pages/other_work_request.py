@@ -109,9 +109,6 @@ def render_other_work_request(
         })
 
     states = [row["status_label"] for row in rows]
-    open_for_execution = sum(
-        row["status_label"] in ("Awaiting Execution", "In Progress") for row in rows
-    )
     metrics = [
         ("Total Requests", len(rows)),
         ("Pending Review", sum(s in ("Pending Review", "Under Review") for s in states)),
