@@ -118,10 +118,11 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
     shift_hours = float(db.get_setting("shift_hours") or 5)
     capacity_heads = ["Available Technician Hours", "Available Contractor Hours",
                       "Supervisor Administrative Hours"]
+    supervisor_hours_per_day = float(db.get_setting("supervisor_hours_per_day") or 4)
     capacity_values = [
         int(manpower.get("technicians", 0) or 0) * shift_hours,
         int(manpower.get("contract", 0) or 0) * shift_hours,
-        int(manpower.get("supervisors", 0) or 0) * shift_hours,
+        int(manpower.get("supervisors", 0) or 0) * supervisor_hours_per_day,
     ]
     ws.cell(r + 3, 4, "Available Daily Hours").font = Font(bold=True)
     ws.cell(r + 3, 4).fill = HEAD_FILL
