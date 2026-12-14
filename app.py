@@ -126,7 +126,6 @@ SHARED_PAGE_HELPERS = create_shared_page_helpers(
     db=db,
     dept_user=_dept_user,
     role=ROLE,
-    maintenance_departments=MAINT,
 )
 
 COMMON_HELPERS = SHARED_PAGE_HELPERS["common"]
