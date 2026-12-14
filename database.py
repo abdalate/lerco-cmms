@@ -787,7 +787,13 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
     maint = dept_codes("MAINTENANCE")
     exec_dept = exec_dept or ""
     requesting_entity = _clean(requesting_entity) or None
-    paper_request_date = _iso(paper_request_date) if paper_request_date else None
+    if requesting_dept == "OTH" and actor != "PLN":
+        raise ValueError("Only Planning can register external paper Work Requests")
+    if paper_request_date:
+        try:
+            paper_request_date = _iso(_as_date(paper_request_date))
+        except (TypeError, ValueError):
+            raise ValueError("Paper request date must be a valid date") from None
     if requesting_dept == "OTH":
         if not requesting_entity:
             raise ValueError("Requesting department / entity is required for Other requests")
