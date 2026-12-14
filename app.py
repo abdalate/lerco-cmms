@@ -10,6 +10,7 @@ import pandas as pd
 import streamlit as st
 
 import database as db
+from ui.database_runtime import initialize_database, cached_db_read
 import report
 import monthly
 import tir_form
@@ -65,26 +66,14 @@ st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
 apply_global_theme(st)
 
 
-@st.cache_resource
-def _init():
-    db.init_db()
-    return True
-
-
-_init()
+initialize_database()
 db.jc_auto_close()      # safety net: closes Job Cards left open at the end of their day
 db.auto_close_unaccepted_jobs()  # apply the requester acceptance deadline
 
 
-@st.cache_data(show_spinner=False, max_entries=64)
-def _cached(fn_name, args, ver, day):
-    return getattr(db, fn_name)(*args)
-
-
 def cdb(fn_name, *args):
-    """Cached read of a heavy db function. The cache key includes db.data_version(), which changes on
-    ANY write (from any user), so results are never stale; unchanged data is served from memory."""
-    return _cached(fn_name, args, db.data_version(), date.today().isoformat())
+    """Cached read of a heavy db function, invalidated by database writes and date changes."""
+    return cached_db_read(fn_name, *args)
 
 
 ROLES = ["REF", "OM", "PLN", "M", "E", "I", "INSP"]
