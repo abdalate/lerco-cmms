@@ -237,41 +237,6 @@ def render_other_work_request(
             st.caption("Planning Notes")
             st.write(request["notes"])
 
-        st.markdown("**Planning Actions**")
-        if request.get("status") == "REJECTED":
-            st.warning("This external request has been rejected.")
-        elif closed:
-            st.success("All related work documents have been accepted or administratively closed.")
-        else:
-            action_cols = st.columns(5)
-            if request.get("status") == "NEW" and action_cols[0].button(
-                "Start Review", key=f"external_review_{request['doc_no']}"
-            ):
-                try:
-                    db.wr_review(request["doc_no"], "STUDY", ROLE)
-                    rerun_current_page()
-                except ValueError as exc:
-                    st.error(str(exc))
-            if action_cols[1].button(
-                "Issue Work Order" if not jobs else "Additional Work Order",
-                type="primary", key=f"external_wo_{request['doc_no']}"
-            ):
-                dlg_wo(request)
-            if action_cols[2].button(
-                "Issue Service Request" if not service_requests else "Additional Service",
-                key=f"external_sr_{request['doc_no']}"
-            ):
-                dlg_sr(wr=request)
-            if action_cols[3].button(
-                "Inspection Request" if not inspections else "Additional Inspection",
-                key=f"external_tir_{request['doc_no']}"
-            ):
-                dlg_tir(request)
-            if request.get("status") in ("NEW", "STUDY") and action_cols[4].button(
-                "Reject Request", key=f"external_reject_{request['doc_no']}"
-            ):
-                dlg_reject(request["doc_no"])
-
         st.markdown("**Related Work Orders**")
         if jobs:
             show_df(
@@ -297,22 +262,26 @@ def render_other_work_request(
             if job.get("status") != "C" or job.get("accepted_date") or job.get("auto_closed_at"):
                 continue
             st.warning(f"Work Order {job['doc_no']} is complete and awaiting confirmation from the requesting department.")
-            return_reason = st.text_input(
-                "Return reason (required only when returning to Maintenance)",
-                key=f"external_wo_return_reason_{job['doc_no']}",
+            decision_note = st.text_area(
+                "Planning communication result / return reason *",
+                key=f"external_wo_decision_note_{job['doc_no']}",
+                height=80,
             )
             accept_col, return_col = st.columns(2)
             if accept_col.button("Confirm Work Order", type="primary",
                                  key=f"external_wo_accept_{job['doc_no']}"):
-                try:
-                    db.accept_job(job["doc_no"], ROLE, True)
-                    rerun_current_page()
-                except ValueError as exc:
-                    st.error(str(exc))
+                if not decision_note.strip():
+                    st.error("Record the result of contacting the requesting department.")
+                else:
+                    try:
+                        db.accept_job(job["doc_no"], ROLE, True, decision_note.strip())
+                        rerun_current_page()
+                    except ValueError as exc:
+                        st.error(str(exc))
             if return_col.button("Return Work Order to Maintenance",
                                  key=f"external_wo_return_{job['doc_no']}"):
                 try:
-                    db.accept_job(job["doc_no"], ROLE, False, return_reason)
+                    db.accept_job(job["doc_no"], ROLE, False, decision_note)
                     rerun_current_page()
                 except ValueError as exc:
                     st.error(str(exc))
@@ -340,22 +309,26 @@ def render_other_work_request(
             if service.get("status") != "C" or service.get("accepted_date"):
                 continue
             st.warning(f"Service Request {service['doc_no']} is complete and awaiting confirmation from the requesting department.")
-            return_reason = st.text_input(
-                "Return reason (required only when returning the service)",
-                key=f"external_sr_return_reason_{service['doc_no']}",
+            decision_note = st.text_area(
+                "Planning communication result / return reason *",
+                key=f"external_sr_decision_note_{service['doc_no']}",
+                height=80,
             )
             accept_col, return_col = st.columns(2)
             if accept_col.button("Confirm Service", type="primary",
                                  key=f"external_sr_accept_{service['doc_no']}"):
-                try:
-                    db.accept_sr(service["doc_no"], ROLE, True)
-                    rerun_current_page()
-                except ValueError as exc:
-                    st.error(str(exc))
+                if not decision_note.strip():
+                    st.error("Record the result of contacting the requesting department.")
+                else:
+                    try:
+                        db.accept_sr(service["doc_no"], ROLE, True, decision_note.strip())
+                        rerun_current_page()
+                    except ValueError as exc:
+                        st.error(str(exc))
             if return_col.button("Return Service to Execution",
                                  key=f"external_sr_return_{service['doc_no']}"):
                 try:
-                    db.accept_sr(service["doc_no"], ROLE, False, return_reason)
+                    db.accept_sr(service["doc_no"], ROLE, False, decision_note)
                     rerun_current_page()
                 except ValueError as exc:
                     st.error(str(exc))
