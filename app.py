@@ -62,15 +62,12 @@ from ui.pages.runtime_helpers import create_runtime_helpers
 from ui.pages.maintenance_page_renderers import create_maintenance_page_renderers
 from ui.authentication import resolve_department_user
 
-st.set_page_config(page_title="LERCO CMMS", page_icon="🛠️", layout="wide",
-                   initial_sidebar_state="collapsed")
-
-apply_global_theme(st)
-
-
-initialize_database()
-db.jc_auto_close()      # safety net: closes Job Cards left open at the end of their day
-db.auto_close_unaccepted_jobs()  # apply the requester acceptance deadline
+bootstrap_app(
+    st=st,
+    db=db,
+    initialize_database=initialize_database,
+    apply_global_theme=apply_global_theme,
+)
 
 
 def cdb(fn_name, *args):
