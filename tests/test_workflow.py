@@ -5,6 +5,7 @@ import pytest
 
 import database as db
 from ui.pages.job_details import active_job_return_event
+from ui.pages.other_work_request import _external_work_status
 
 from services.planning import build_planning_view_model
 
@@ -1272,6 +1273,14 @@ def test_set_daily_labor_enforces_supervisor_capacity_on_replacement(today):
     assert db.get_daily_labor_capacity(work_day, "M")["supervisor_used"] == 7
 
 def test_external_work_request_records_required_paper_reference(today):
+    with pytest.raises(ValueError, match="Only Planning can register external"):
+        db.create_wr(
+            today, "OTH", "E", "Unauthorized external lighting request",
+            tag_no="EXT-LIGHT-UNAUTHORIZED", actor="REF",
+            requesting_entity="Administration", legacy_no="ADM-REQ-16",
+            paper_request_date=today,
+        )
+
     with pytest.raises(ValueError, match="Paper request number is required"):
         db.create_wr(
             today, "OTH", "E", "Repair administration lighting",
@@ -1382,4 +1391,34 @@ def test_planning_can_accept_or_return_external_service_request(today):
     )[0]
     assert accepted["accepted_by"] == "PLN"
     assert accepted["accepted_date"]
+
+@pytest.mark.parametrize(
+    "request,jobs,service_requests,inspections,expected",
+    [
+        ({"status": "NEW"}, [], [], [], "Pending Review"),
+        ({"status": "STUDY"}, [], [], [], "Under Review"),
+        ({"status": "CONVERTED"},
+         [{"status": "P", "progress": 0}], [], [], "Awaiting Execution"),
+        ({"status": "CONVERTED"},
+         [{"status": "O", "progress": 40}], [], [], "In Progress"),
+        ({"status": "CONVERTED"},
+         [{"status": "C", "progress": 100}], [], [], "Awaiting Planning Confirmation"),
+        ({"status": "CONVERTED"},
+         [{"status": "C", "accepted_date": "2026-12-14"}], [], [], "Completed"),
+        ({"status": "CONVERTED"}, [], [],
+         [{"status": "P", "sent_at": None}], "Awaiting Inspection"),
+        ({"status": "CONVERTED"}, [], [],
+         [{"status": "O", "sent_at": None}], "Inspection in Progress"),
+        ({"status": "CONVERTED"}, [], [],
+         [{"status": "C", "sent_at": None}], "Awaiting Report Dispatch"),
+        ({"status": "CONVERTED"}, [], [],
+         [{"status": "C", "sent_at": "2026-12-14"}], "Completed"),
+    ],
+)
+def test_external_work_status_summarizes_workflow(
+    request, jobs, service_requests, inspections, expected
+):
+    assert _external_work_status(
+        request, jobs, service_requests, inspections
+    ) == expected
 
