@@ -187,6 +187,18 @@ def render_work_request_review(
             with st.expander("Full Details", expanded=False):
                 _render_my_request_record("Work Request Details", w)
 
+                if w.get("requesting_dept") == "OTH":
+                    st.markdown("**External Paper Request Details**")
+                    paper_cols = st.columns(2)
+                    with paper_cols[0]:
+                        st.caption("Paper Request Number")
+                        st.write(w.get("legacy_no") or "—")
+                    with paper_cols[1]:
+                        st.caption("Paper Request Date")
+                        st.write(w.get("paper_request_date") or "—")
+                    st.caption("Requesting Department / Entity")
+                    st.write(w.get("requesting_entity") or "—")
+
                 if pinfo:
                     st.markdown("**Annual Plan Link Details**")
                     plan_details = [
