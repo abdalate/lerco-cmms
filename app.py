@@ -17,8 +17,8 @@ from ui.charts import render_bar_chart, render_completion_bar, render_line_chart
 from ui.pages.planning_home_page_renderer import create_planning_home_page_renderer
 from ui.kpi import render_kpi_cards
 from ui.header import render_lerco_brand
-from ui.navigation import render_navigation
 from ui.pages.navigation_helpers import build_navigation_badges
+from ui.pages.department_workspace_renderer import render_department_workspace
 from ui.theme import apply_global_theme
 from ui.filters import apply_table_controls
 from services.planning import build_planning_view_model
@@ -445,34 +445,30 @@ def _badges(role, data_version, day):
     return build_navigation_badges(db=db, role=role, production_departments=PROD)
 
 
-MENU = build_department_menu(
-    role=ROLE,
-    production_departments=PROD,
-    pages={
-        "production_home": page_production_home,
-        "my_requests": page_my_requests,
-        "production_dashboard": page_production_dashboard,
-        "maintenance_plan": page_pm_plan,
-        "monthly_report": page_monthly,
-        "planning_home": page_planning_home,
-        "other_work_request": page_other_wr,
-        "work_request_review": page_wr_review,
-        "service_requests": page_sr,
-        "work_order_tracking": page_tracking,
-        "work_groups": page_groups,
-        "technical_inspection": page_tir,
-        "planning_daily_report": page_planning_daily,
-        "planning_settings": page_planning_settings,
-        "planning_dashboard": page_dashboard,
-        "inspection_home": page_inspection_home,
-        "inspection_dashboard": page_inspection_dashboard,
-        "inspection_daily_report": page_inspection_daily,
-        "maintenance_home": page_maint_home,
-        "daily_work_hours": page_hours,
-        "department_dashboard": page_department_dashboard,
-        "maintenance_daily_report": page_daily,
-    },
-)
+PAGES = {
+    "production_home": page_production_home,
+    "my_requests": page_my_requests,
+    "production_dashboard": page_production_dashboard,
+    "maintenance_plan": page_pm_plan,
+    "monthly_report": page_monthly,
+    "planning_home": page_planning_home,
+    "other_work_request": page_other_wr,
+    "work_request_review": page_wr_review,
+    "service_requests": page_sr,
+    "work_order_tracking": page_tracking,
+    "work_groups": page_groups,
+    "technical_inspection": page_tir,
+    "planning_daily_report": page_planning_daily,
+    "planning_settings": page_planning_settings,
+    "planning_dashboard": page_dashboard,
+    "inspection_home": page_inspection_home,
+    "inspection_dashboard": page_inspection_dashboard,
+    "inspection_daily_report": page_inspection_daily,
+    "maintenance_home": page_maint_home,
+    "daily_work_hours": page_hours,
+    "department_dashboard": page_department_dashboard,
+    "maintenance_daily_report": page_daily,
+}
 
 # Administrator functions are available only from the dedicated administrator sign-in screen.
 # Never expose the administrator page in a department user's navigation menu.
@@ -483,19 +479,11 @@ _badge = _badges(ROLE, _badge_version, _APP_DAY)
 # Deadline-based badge helpers may write to the database; read the final version
 # after calculating them so page caches use the latest committed state.
 _APP_DATA_VERSION = db.data_version()
-_choice = render_navigation(st, ROLE, MENU, _badge)
 
-_msg = st.session_state.pop("_flash", None)
-if _msg:
-    st.toast(_msg, icon="✅")
-
-{k: f for k, _, f in MENU}[_choice]()
-
-# Shared footer rendered after the active page on every department screen.
-st.markdown(
-    '<div class="lerco-dashboard-footer"><div class="lerco-footer-meta">'
-    '<span>LIBYAN EMIRATI REFINING COMPANY</span>'
-    '<span class="lerco-footer-credit">Designed &amp; Developed by ABDALATE ELZWEY</span>'
-    '</div></div>',
-    unsafe_allow_html=True,
+render_department_workspace(
+    st=st,
+    role=ROLE,
+    production_departments=PROD,
+    pages=PAGES,
+    badges=_badge,
 )
