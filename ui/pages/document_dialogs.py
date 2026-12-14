@@ -55,11 +55,16 @@ def create_document_dialogs(
             c1, c2, c3 = st.columns(3)
             d = c1.date_input("Issue Date", value=date.today(), disabled=True)
             requesting_entity = None
+            paper_request_no = None
+            paper_request_date = None
             if external:
                 req = "OTH"
                 requesting_entity = c2.text_input("Requesting Department / Entity *",
                                                    placeholder="Enter the external department or entity name")
                 c2.caption("Issued by Planning on behalf of a department outside the system.")
+                paper_request_no = st.text_input("Paper Request Number *",
+                                                 placeholder="Enter the reference number on the received letter")
+                paper_request_date = st.date_input("Paper Request Date", value=date.today())
             elif ROLE in PROD or maint_req:
                 req = ROLE
                 c2.markdown(f"**Requesting Department:** {db.dept_label(ROLE)}")
@@ -92,7 +97,9 @@ def create_document_dialogs(
                                       equipment_name=ename, location=eloc, actor=ROLE,
                                       parent_job=(parent or {}).get("doc_no"),
                                       cost_center=cc, materials=mats, special_equip=spec,
-                                      requesting_entity=requesting_entity, notes=notes)
+                                      requesting_entity=requesting_entity, notes=notes,
+                                      paper_request_no=paper_request_no,
+                                      paper_request_date=paper_request_date)
                     if from_jc:
                         db.link_wr_to_jc(no, from_jc["doc_no"], ROLE)
                     if from_tir:
