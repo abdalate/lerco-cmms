@@ -63,7 +63,7 @@ def render_other_work_request(
     *,
     st, db, ROLE, issue_work_request,
     fmt_status, fmt_prio, record_browser, table_height, show_df,
-    show_timeline, rerun_current_page,
+    show_timeline, rerun_current_page, _render_my_request_record, stepper,
 ):
     """Register external paper requests and follow them through Planning's workflow."""
     st.subheader("External Work")
@@ -182,7 +182,7 @@ def render_other_work_request(
         title="External Work Request List",
         height=table_height(len(filtered), 500),
         progress="Progress %", filter_rows=False,
-        panel_height=900, table_height=800,
+        panel_height=1100, table_height=1000,
     )
     if not selected:
         return
@@ -206,44 +206,41 @@ def render_other_work_request(
 
     with detail:
         with st.container(border=True):
-            st.markdown("### Request Details")
+            # Keep the same detail-panel structure used by My Requests.
 
-            # Document Header — aligned with the Work Request Review layout.
+            # Document Header.
             st.markdown("**Document Header**")
             header_cols = st.columns(3)
             header_values = (
-                ("Work Request", request.get("doc_no") or "—"),
-                ("Registered Date", request.get("doc_date") or "—"),
-                ("Document Type", "External Work Request"),
+                ("Document Number", request.get("doc_no") or "—"),
+                ("Issue Date", request.get("doc_date") or "—"),
+                ("Document Type", "Work Request"),
             )
             for col, (label, value) in zip(header_cols, header_values):
                 with col:
                     st.caption(label)
                     st.markdown(f"**{value}**")
 
-            # Basic Information — keep the paper reference visible for external requests.
+            # Basic Information — same field order as My Requests, with paper references.
             st.markdown("**Basic Information**")
             basic_left, basic_right = st.columns(2)
             with basic_left:
-                st.caption("Requesting Department / Entity")
-                st.write(request.get("requesting_entity") or "—")
-                st.caption("Paper Request Number")
-                st.write(request.get("legacy_no") or "—")
-                st.caption("Equipment / Location")
+                st.caption("Equipment")
                 st.write(db.equipment_label(
                     request.get("tag_no"), request.get("equipment_name"), request.get("location")
                 ) or "—")
+                st.caption("Requesting Department / Entity")
+                st.write(request.get("requesting_entity") or "—")
             with basic_right:
-                st.caption("Paper Request Date")
-                st.write(request.get("paper_request_date") or "—")
                 st.caption("Executing Department")
                 st.write(selected.get("exec_dept_label") or "Not assigned")
-                st.caption("Priority")
-                st.write(fmt_prio(request.get("priority")))
-            st.caption("Work Description")
+                st.caption("Paper Request Number")
+                st.write(request.get("legacy_no") or "—")
+            st.caption("Description")
             st.write(request.get("description") or "—")
 
             with st.expander("Full Details", expanded=False):
+                _render_my_request_record("Work Request Details", request)
                 st.markdown("**External Paper Request Details**")
                 paper_cols = st.columns(2)
                 with paper_cols[0]:
@@ -269,12 +266,18 @@ def render_other_work_request(
 
             with status_tab:
                 st.markdown("**Current Status**")
+                stage_info = db.my_items(request.get("requesting_dept") or "OTH", only=request["doc_no"])
+                stage_no, stage_label = (
+                    (stage_info[0]["step"], stage_info[0]["stage"])
+                    if stage_info else db.wr_stage(request)
+                )
+                stepper(stage_no)
                 status_col, progress_col = st.columns(2)
                 with status_col:
-                    st.caption("Workflow Status")
-                    st.markdown(f"**{_external_work_status(request, jobs, service_requests, inspections)}**")
+                    st.caption("Workflow Stage")
+                    st.markdown(f"**{stage_label or _external_work_status(request, jobs, service_requests, inspections)}**")
                 with progress_col:
-                    st.caption("Overall Progress")
+                    st.caption("Progress")
                     progress = _external_work_progress(jobs, service_requests)
                     st.markdown(f"**{progress}%**")
                 st.progress(progress / 100)
