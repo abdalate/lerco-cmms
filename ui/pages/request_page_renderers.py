@@ -33,6 +33,7 @@ def create_request_page_renderers(
             fmt_prio=priority_label, record_browser=record_browser,
             table_height=table_height, show_df=show_df,
             show_timeline=show_timeline, rerun_current_page=rerun_page,
+            _render_my_request_record=render_request_record, stepper=stepper,
         )
 
     def page_wr_review():
