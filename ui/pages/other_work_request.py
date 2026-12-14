@@ -205,151 +205,209 @@ def render_other_work_request(
     closed = db.is_wr_closed(request["doc_no"])
 
     with detail:
-        st.markdown("### External Request Details")
-        header_cols = st.columns(4)
-        header_values = (
-            ("Work Request", request.get("doc_no")),
-            ("Paper Request No.", request.get("legacy_no")),
-            ("Paper Request Date", request.get("paper_request_date")),
-            ("Registered Date", request.get("doc_date")),
-        )
-        for col, (label, value) in zip(header_cols, header_values):
-            with col:
-                st.caption(label)
-                st.markdown(f"**{value or '—'}**")
+        with st.container(border=True):
+            st.markdown("### Request Details")
 
-        identity_cols = st.columns(2)
-        with identity_cols[0]:
-            st.caption("Requesting Department")
-            st.write(request.get("requesting_entity") or "—")
-            st.caption("Equipment / Location")
-            st.write(db.equipment_label(
-                request.get("tag_no"), request.get("equipment_name"), request.get("location")
-            ) or "—")
-        with identity_cols[1]:
-            st.caption("Executing Department")
-            st.write(selected.get("exec_dept_label") or "Not assigned")
-            st.caption("Priority")
-            st.write(fmt_prio(request.get("priority")))
-        st.caption("Work Description")
-        st.write(request.get("description") or "—")
-        if request.get("notes"):
-            st.caption("Planning Notes")
-            st.write(request["notes"])
-
-        st.markdown("**Related Work Orders**")
-        if jobs:
-            show_df(
-                [{
-                    "doc_no": job["doc_no"],
-                    "exec_dept": db.dept_en(job.get("exec_dept")),
-                    "status": fmt_status(job.get("status")),
-                    "progress": 100 if job.get("status") == "C" else (job.get("progress") or 0),
-                    "acceptance": (
-                        "Accepted" if job.get("accepted_date")
-                        else "Administratively closed" if job.get("auto_closed_at")
-                        else "Awaiting Planning" if job.get("status") == "C"
-                        else "—"
-                    ),
-                } for job in jobs],
-                {"doc_no": "Work Order", "exec_dept": "Department", "status": "Status",
-                 "progress": "Progress %", "acceptance": "Acceptance"}, 180,
+            # Document Header — aligned with the Work Request Review layout.
+            st.markdown("**Document Header**")
+            header_cols = st.columns(3)
+            header_values = (
+                ("Work Request", request.get("doc_no") or "—"),
+                ("Registered Date", request.get("doc_date") or "—"),
+                ("Document Type", "External Work Request"),
             )
-        else:
-            st.caption("No Work Orders have been issued.")
+            for col, (label, value) in zip(header_cols, header_values):
+                with col:
+                    st.caption(label)
+                    st.markdown(f"**{value}**")
 
-        for job in jobs:
-            if job.get("status") != "C" or job.get("accepted_date") or job.get("auto_closed_at"):
-                continue
-            st.warning(f"Work Order {job['doc_no']} is complete and awaiting confirmation from the requesting department.")
-            decision_note = st.text_area(
-                "Planning communication result / return reason *",
-                key=f"external_wo_decision_note_{job['doc_no']}",
-                height=80,
+            # Basic Information — keep the paper reference visible for external requests.
+            st.markdown("**Basic Information**")
+            basic_left, basic_right = st.columns(2)
+            with basic_left:
+                st.caption("Requesting Department / Entity")
+                st.write(request.get("requesting_entity") or "—")
+                st.caption("Paper Request Number")
+                st.write(request.get("legacy_no") or "—")
+                st.caption("Equipment / Location")
+                st.write(db.equipment_label(
+                    request.get("tag_no"), request.get("equipment_name"), request.get("location")
+                ) or "—")
+            with basic_right:
+                st.caption("Paper Request Date")
+                st.write(request.get("paper_request_date") or "—")
+                st.caption("Executing Department")
+                st.write(selected.get("exec_dept_label") or "Not assigned")
+                st.caption("Priority")
+                st.write(fmt_prio(request.get("priority")))
+            st.caption("Work Description")
+            st.write(request.get("description") or "—")
+
+            with st.expander("Full Details", expanded=False):
+                st.markdown("**External Paper Request Details**")
+                paper_cols = st.columns(2)
+                with paper_cols[0]:
+                    st.caption("Paper Request Number")
+                    st.write(request.get("legacy_no") or "—")
+                with paper_cols[1]:
+                    st.caption("Paper Request Date")
+                    st.write(request.get("paper_request_date") or "—")
+                st.caption("Requesting Department / Entity")
+                st.write(request.get("requesting_entity") or "—")
+                st.caption("Planning Notes")
+                st.write(request.get("notes") or "—")
+                st.caption("Equipment Tag")
+                st.write(request.get("tag_no") or "—")
+                st.caption("Equipment Name")
+                st.write(request.get("equipment_name") or "—")
+                st.caption("Location")
+                st.write(request.get("location") or "—")
+
+            status_tab, documents_tab, timeline_tab = st.tabs(
+                ["Status", "Related Documents", "Activity Timeline"]
             )
-            accept_col, return_col = st.columns(2)
-            if accept_col.button("Confirm Work Order", type="primary",
-                                 key=f"external_wo_accept_{job['doc_no']}"):
-                if not decision_note.strip():
-                    st.error("Record the result of contacting the requesting department.")
+
+            with status_tab:
+                st.markdown("**Current Status**")
+                status_col, progress_col = st.columns(2)
+                with status_col:
+                    st.caption("Workflow Status")
+                    st.markdown(f"**{_external_work_status(request, jobs, service_requests, inspections)}**")
+                with progress_col:
+                    st.caption("Overall Progress")
+                    progress = _external_work_progress(jobs, service_requests)
+                    st.markdown(f"**{progress}%**")
+                st.progress(progress / 100)
+
+                if closed:
+                    st.success("External work request completed.")
                 else:
-                    try:
-                        db.accept_job(job["doc_no"], ROLE, True, decision_note.strip())
-                        rerun_current_page()
-                    except ValueError as exc:
-                        st.error(str(exc))
-            if return_col.button("Return Work Order to Maintenance",
-                                 key=f"external_wo_return_{job['doc_no']}"):
-                try:
-                    db.accept_job(job["doc_no"], ROLE, False, decision_note)
-                    rerun_current_page()
-                except ValueError as exc:
-                    st.error(str(exc))
+                    st.caption("Planning confirms completion or returns the document after contacting the requesting department outside the system.")
 
-        st.markdown("**Related Service Requests**")
-        if service_requests:
-            show_df(
-                [{
-                    "doc_no": sr["doc_no"],
-                    "service": db.SERVICE_TYPES.get(sr.get("service_type"), sr.get("service_type") or "—"),
-                    "executor": sr.get("executor") or "—",
-                    "status": fmt_status(sr.get("status")),
-                    "progress": 100 if sr.get("status") == "C" else (sr.get("progress") or 0),
-                    "acceptance": "Accepted" if sr.get("accepted_date")
-                    else "Awaiting Planning" if sr.get("status") == "C" else "—",
-                } for sr in service_requests],
-                {"doc_no": "Service Request", "service": "Service Type",
-                 "executor": "Executing Party", "status": "Status",
-                 "progress": "Progress %", "acceptance": "Acceptance"}, 180,
-            )
-        else:
-            st.caption("No Service Requests have been issued.")
+                for job in jobs:
+                    if job.get("status") != "C" or job.get("accepted_date") or job.get("auto_closed_at"):
+                        continue
+                    st.warning(
+                        f"Work Order {job['doc_no']} is complete and awaiting Planning confirmation."
+                    )
+                    decision_note = st.text_area(
+                        "Planning communication result / return reason *",
+                        key=f"external_wo_decision_note_{job['doc_no']}",
+                        height=80,
+                    )
+                    accept_col, return_col = st.columns(2)
+                    if accept_col.button(
+                        "Confirm Work Order", type="primary",
+                        key=f"external_wo_accept_{job['doc_no']}",
+                    ):
+                        if not decision_note.strip():
+                            st.error("Record the result of contacting the requesting department.")
+                        else:
+                            try:
+                                db.accept_job(job["doc_no"], ROLE, True, decision_note.strip())
+                                rerun_current_page()
+                            except ValueError as exc:
+                                st.error(str(exc))
+                    if return_col.button(
+                        "Return Work Order to Maintenance",
+                        key=f"external_wo_return_{job['doc_no']}",
+                    ):
+                        try:
+                            db.accept_job(job["doc_no"], ROLE, False, decision_note)
+                            rerun_current_page()
+                        except ValueError as exc:
+                            st.error(str(exc))
 
-        for service in service_requests:
-            if service.get("status") != "C" or service.get("accepted_date"):
-                continue
-            st.warning(f"Service Request {service['doc_no']} is complete and awaiting confirmation from the requesting department.")
-            decision_note = st.text_area(
-                "Planning communication result / return reason *",
-                key=f"external_sr_decision_note_{service['doc_no']}",
-                height=80,
-            )
-            accept_col, return_col = st.columns(2)
-            if accept_col.button("Confirm Service", type="primary",
-                                 key=f"external_sr_accept_{service['doc_no']}"):
-                if not decision_note.strip():
-                    st.error("Record the result of contacting the requesting department.")
+                for service in service_requests:
+                    if service.get("status") != "C" or service.get("accepted_date"):
+                        continue
+                    st.warning(
+                        f"Service Request {service['doc_no']} is complete and awaiting Planning confirmation."
+                    )
+                    decision_note = st.text_area(
+                        "Planning communication result / return reason *",
+                        key=f"external_sr_decision_note_{service['doc_no']}",
+                        height=80,
+                    )
+                    accept_col, return_col = st.columns(2)
+                    if accept_col.button(
+                        "Confirm Service", type="primary",
+                        key=f"external_sr_accept_{service['doc_no']}",
+                    ):
+                        if not decision_note.strip():
+                            st.error("Record the result of contacting the requesting department.")
+                        else:
+                            try:
+                                db.accept_sr(service["doc_no"], ROLE, True, decision_note.strip())
+                                rerun_current_page()
+                            except ValueError as exc:
+                                st.error(str(exc))
+                    if return_col.button(
+                        "Return Service to Execution",
+                        key=f"external_sr_return_{service['doc_no']}",
+                    ):
+                        try:
+                            db.accept_sr(service["doc_no"], ROLE, False, decision_note)
+                            rerun_current_page()
+                        except ValueError as exc:
+                            st.error(str(exc))
+
+            with documents_tab:
+                st.markdown("**Related Work Orders**")
+                if jobs:
+                    show_df(
+                        [{
+                            "doc_no": job["doc_no"],
+                            "exec_dept": db.dept_en(job.get("exec_dept")),
+                            "status": fmt_status(job.get("status")),
+                            "progress": 100 if job.get("status") == "C" else (job.get("progress") or 0),
+                            "acceptance": (
+                                "Accepted" if job.get("accepted_date")
+                                else "Administratively closed" if job.get("auto_closed_at")
+                                else "Awaiting Planning" if job.get("status") == "C"
+                                else "—"
+                            ),
+                        } for job in jobs],
+                        {"doc_no": "Work Order", "exec_dept": "Department", "status": "Status",
+                         "progress": "Progress %", "acceptance": "Acceptance"}, 180,
+                    )
                 else:
-                    try:
-                        db.accept_sr(service["doc_no"], ROLE, True, decision_note.strip())
-                        rerun_current_page()
-                    except ValueError as exc:
-                        st.error(str(exc))
-            if return_col.button("Return Service to Execution",
-                                 key=f"external_sr_return_{service['doc_no']}"):
-                try:
-                    db.accept_sr(service["doc_no"], ROLE, False, decision_note)
-                    rerun_current_page()
-                except ValueError as exc:
-                    st.error(str(exc))
+                    st.caption("No Work Orders have been issued.")
 
-        st.markdown("**Related Inspection Requests**")
-        if inspections:
-            show_df(
-                [{
-                    "doc_no": item["doc_no"],
-                    "scope": item.get("scope") or "—",
-                    "status": db.TIR_STATUS.get(item.get("status"), item.get("status") or "—"),
-                    "due_date": item.get("due_date") or "—",
-                    "sent_at": item.get("sent_at") or "Awaiting dispatch",
-                } for item in inspections],
-                {"doc_no": "Inspection Request", "scope": "Scope", "status": "Status",
-                 "due_date": "Required By", "sent_at": "Sent to Requester"}, 180,
-            )
-        else:
-            st.caption("No Inspection Requests have been issued.")
+                st.markdown("**Related Service Requests**")
+                if service_requests:
+                    show_df(
+                        [{
+                            "doc_no": sr["doc_no"],
+                            "service": db.SERVICE_TYPES.get(sr.get("service_type"), sr.get("service_type") or "—"),
+                            "executor": sr.get("executor") or "—",
+                            "status": fmt_status(sr.get("status")),
+                            "progress": 100 if sr.get("status") == "C" else (sr.get("progress") or 0),
+                            "acceptance": "Accepted" if sr.get("accepted_date")
+                            else "Awaiting Planning" if sr.get("status") == "C" else "—",
+                        } for sr in service_requests],
+                        {"doc_no": "Service Request", "service": "Service Type",
+                         "executor": "Executing Party", "status": "Status",
+                         "progress": "Progress %", "acceptance": "Acceptance"}, 180,
+                    )
+                else:
+                    st.caption("No Service Requests have been issued.")
 
-        if closed:
-            st.success("External work request completed.")
-        st.markdown("**Activity Timeline**")
-        show_timeline(request["doc_no"])
+                st.markdown("**Related Inspection Requests**")
+                if inspections:
+                    show_df(
+                        [{
+                            "doc_no": item["doc_no"],
+                            "scope": item.get("scope") or "—",
+                            "status": db.TIR_STATUS.get(item.get("status"), item.get("status") or "—"),
+                            "due_date": item.get("due_date") or "—",
+                            "sent_at": item.get("sent_at") or "Awaiting dispatch",
+                        } for item in inspections],
+                        {"doc_no": "Inspection Request", "scope": "Scope", "status": "Status",
+                         "due_date": "Required By", "sent_at": "Sent to Requester"}, 180,
+                    )
+                else:
+                    st.caption("No Inspection Requests have been issued.")
+
+            with timeline_tab:
+                show_timeline(request["doc_no"])
