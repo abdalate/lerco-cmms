@@ -51,7 +51,6 @@ from ui.pages.admin_helpers import create_admin_helpers
 from ui.pages.admin_page_renderers import create_admin_page_renderers
 from ui.pages.specialized_page_renderers import create_specialized_page_renderers
 from ui.pages.document_dialogs import create_document_dialogs
-from ui.pages.annual_plan_dashboard_helpers import create_annual_plan_dashboard_helpers
 from ui.pages.activity_timeline_helpers import create_activity_timeline_helpers
 from ui.pages.equipment_helpers import create_equipment_helpers
 from ui.pages.table_helpers import create_table_helpers
@@ -249,29 +248,18 @@ page_admin_control = ADMIN_PAGE_RENDERERS["page_admin_control"]
 page_master = ADMIN_PAGE_RENDERERS["page_master"]
 
 # ----------------------------------------------------------------------------
-# Annual Plan dashboard summary (shared across Planning, Production and Maintenance)
-# ----------------------------------------------------------------------------
-ANNUAL_PLAN_DASHBOARD_HELPERS = create_annual_plan_dashboard_helpers(
-    st=st, date=date, db=db, PROD=PROD, render_kpi_cards=render_kpi_cards,
-    show_df=show_df, table_height=_h,
-)
-_render_annual_plan_dashboard = ANNUAL_PLAN_DASHBOARD_HELPERS["render_annual_plan_dashboard"]
-_annual_plan_dashboard_rows = ANNUAL_PLAN_DASHBOARD_HELPERS["annual_plan_dashboard_rows"]
-
-
-# ----------------------------------------------------------------------------
 # Dashboard page adapters
 # ----------------------------------------------------------------------------
 from ui.pages.dashboard_page_renderers import create_dashboard_page_renderers
 
 DASHBOARD_PAGE_RENDERERS = create_dashboard_page_renderers(
     st=st, pd=pd, db=db, date=date, role=ROLE, cdb=cdb,
+    production_departments=PROD,
     render_planning_dashboard=render_planning_dashboard,
     render_department_dashboard=render_department_dashboard,
     render_production_dashboard=render_production_dashboard,
     render_inspection_dashboard=render_inspection_dashboard,
     render_inspection_daily=render_inspection_daily,
-    render_annual_plan_dashboard=_render_annual_plan_dashboard,
     render_kpi_cards=render_kpi_cards, render_bar_chart=render_bar_chart,
     render_completion_bar=render_completion_bar, fmt_status=fmt_status,
     show_df=show_df, table_height=_h, style_priority_df=style_priority_df,
@@ -281,6 +269,8 @@ page_department_dashboard = DASHBOARD_PAGE_RENDERERS["page_department_dashboard"
 page_inspection_dashboard = DASHBOARD_PAGE_RENDERERS["page_inspection_dashboard"]
 page_inspection_daily = DASHBOARD_PAGE_RENDERERS["page_inspection_daily"]
 page_production_dashboard = DASHBOARD_PAGE_RENDERERS["page_production_dashboard"]
+_render_annual_plan_dashboard = DASHBOARD_PAGE_RENDERERS["render_annual_plan_dashboard"]
+_annual_plan_dashboard_rows = DASHBOARD_PAGE_RENDERERS["annual_plan_dashboard_rows"]
 
 MY_REQUEST_HELPERS = create_my_request_helpers(
     st=st, db=db, fmt_status=fmt_status, fmt_cat=fmt_cat, NEED_LABELS=NEED_LABELS,
