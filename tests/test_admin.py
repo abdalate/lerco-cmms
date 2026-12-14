@@ -127,3 +127,57 @@ def test_legacy_equipment_and_executor_values_are_backfilled_to_shared_catalog()
     assert ("EQUIPMENT_NAME", "Legacy Pump") in values
     assert ("LOCATION", "Old Tank Farm") in values
     assert ("EXECUTOR", "Legacy Workshop 9001") in values
+
+
+
+def test_department_work_schedule_is_department_specific_and_effective_dated():
+    from datetime import date
+    try:
+        db.create_admin_account("calendar_admin", "CalendarPassword2026")
+    except ValueError:
+        pass
+    token = db.admin_login("calendar_admin", "CalendarPassword2026")
+    assert token
+
+    # Before configuration, preserve legacy behavior: every weekday is a workday.
+    initial = db.get_department_work_schedule("M", date(2026, 12, 1))
+    assert initial["workdays"] == list(range(7))
+    assert initial["rest_days"] == []
+
+    db.set_department_work_schedule("M", [6, 0, 1, 2, 3], date(2026, 12, 10), token)
+    db.set_department_work_schedule("E", [6, 0, 1, 2, 3, 4], date(2026, 12, 10), token)
+
+    mechanical = db.get_department_work_schedule("M", date(2026, 12, 14))
+    electrical = db.get_department_work_schedule("E", date(2026, 12, 14))
+    assert mechanical["workdays"] == [0, 1, 2, 3, 6]
+    assert mechanical["rest_days"] == [4, 5]
+    assert electrical["workdays"] == [0, 1, 2, 3, 4, 6]
+    assert electrical["rest_days"] == [5]
+
+    # A later schedule applies only from its effective date onward.
+    db.set_department_work_schedule("M", [6, 0, 1, 2, 3, 4], date(2027, 1, 1), token)
+    before_change = db.get_department_work_schedule("M", date(2026, 12, 31))
+    after_change = db.get_department_work_schedule("M", date(2027, 1, 1))
+    assert before_change["rest_days"] == [4, 5]
+    assert after_change["rest_days"] == [5]
+    db.admin_logout(token)
+
+
+def test_department_work_schedule_requires_admin_and_valid_department():
+    import pytest
+    from datetime import date
+    with pytest.raises(PermissionError):
+        db.set_department_work_schedule("M", [0, 1, 2, 3, 6], date.today(), None)
+    with pytest.raises(ValueError, match="maintenance department"):
+        db.get_department_work_schedule("PLN", date.today())
+    try:
+        db.create_admin_account("calendar_admin2", "CalendarPassword2026")
+    except ValueError:
+        pass
+    token = db.admin_login("calendar_admin2", "CalendarPassword2026")
+    assert token
+    with pytest.raises(ValueError, match="at least one weekly rest day"):
+        db.set_department_work_schedule("M", list(range(7)), date.today(), token)
+    with pytest.raises(ValueError, match="valid weekdays"):
+        db.set_department_work_schedule("M", [0, 1, 7], date.today(), token)
+    db.admin_logout(token)
