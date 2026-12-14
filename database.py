@@ -1426,7 +1426,6 @@ def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
             raise ValueError("Contractor hours cannot be recorded against a Job Card. Raise a Work Request for a Work Order and Service Request.")
         _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
         _validate_daily_contract_hours(conn, job_no, work_date, cont_hours, replacing=True)
-        day = _iso(work_date)
         _validate_daily_supervisor_hours(conn, job_no, work_date, spv_hours, replacing=True)
         # One daily labor row exists per job/date. Treat a changed resubmission as
         # an update, and do not create another event when the saved values are identical.
