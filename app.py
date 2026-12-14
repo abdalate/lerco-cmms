@@ -51,6 +51,7 @@ from ui.pages.my_requests_helpers import create_my_request_helpers
 from ui.pages.job_details import create_job_detail_helpers
 from ui.pages.master_data import render_master_data
 from ui.pages.admin_helpers import create_admin_helpers
+from ui.pages.admin_page_renderers import create_admin_page_renderers
 from ui.pages.document_dialogs import create_document_dialogs
 from ui.pages.annual_plan_dashboard_helpers import create_annual_plan_dashboard_helpers
 from ui.pages.activity_timeline_helpers import create_activity_timeline_helpers
@@ -234,6 +235,21 @@ dlg_equipment = DOCUMENT_DIALOGS["equipment"]
 dlg_labor = DOCUMENT_DIALOGS["labor"]
 dlg_spare = DOCUMENT_DIALOGS["spare"]
 
+ADMIN_PAGE_RENDERERS = create_admin_page_renderers(
+    st=st, db=db, dept_user=_dept_user,
+    admin_session=_admin_session,
+    rerun_current_page=rerun_current_page,
+    render_department_user_admin=_render_department_user_admin,
+    render_master_data_admin=_render_master_data_admin,
+    render_admin_operations=_render_admin_operations,
+    render_master_data=render_master_data,
+    role=ROLE, dlg_equipment=dlg_equipment,
+    record_browser=record_browser, show_df=show_df,
+    table_height=_h, done=done,
+)
+page_admin_control = ADMIN_PAGE_RENDERERS["page_admin_control"]
+page_master = ADMIN_PAGE_RENDERERS["page_master"]
+
 # ----------------------------------------------------------------------------
 # Annual Plan dashboard summary (shared across Planning, Production and Maintenance)
 # ----------------------------------------------------------------------------
@@ -349,53 +365,8 @@ page_other_wr = REQUEST_PAGE_RENDERERS["page_other_wr"]
 page_wr_review = REQUEST_PAGE_RENDERERS["page_wr_review"]
 
 # ----------------------------------------------------------------------------
-# Master Data
+# Master Data page adapters
 # ----------------------------------------------------------------------------
-def page_admin_control():
-    st.header("Admin Control Panel")
-
-    # Defense in depth: a department account can never open administrator functions,
-    # even if an old menu selection or stale session state points to this page.
-    if _dept_user or st.session_state.get("department_token"):
-        st.error("Access denied. Sign out of the department account before administrator access.")
-        return
-
-    token = _admin_session()
-    if not token:
-        st.caption("Administrator authentication is required.")
-        with st.form("admin_login_form"):
-            username = st.text_input("Administrator username")
-            password = st.text_input("Password", type="password")
-            submitted = st.form_submit_button("Sign in", type="primary")
-        if submitted:
-            token = db.admin_login(username, password)
-            if token:
-                st.session_state["admin_token"] = token
-                rerun_current_page()
-            else:
-                st.error("Invalid administrator username or password.")
-        return
-
-    head = st.columns([7, 2])
-    head[0].success("Administrator session is active.")
-    if head[1].button("Sign out", key="admin_signout"):
-        db.admin_logout(token)
-        st.session_state.pop("admin_token", None)
-        rerun_current_page()
-
-    _render_department_user_admin(token)
-    _render_master_data_admin(token)
-    _render_admin_operations(token)
-
-
-def page_master():
-    render_master_data(
-        st=st, db=db, role=ROLE, dlg_equipment=dlg_equipment,
-        record_browser=record_browser, show_df=show_df,
-        table_height=_h, done=done,
-    )
-
-
 # ----------------------------------------------------------------------------
 # Work Groups: Link الطلبات والأوامر وحساب Overall Progress
 # ----------------------------------------------------------------------------
