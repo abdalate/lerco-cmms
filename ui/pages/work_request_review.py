@@ -21,12 +21,17 @@ def render_work_request_review(
 ):
     st.markdown("## Work Request Review")
     st.caption("Browse requests by status, then select a request to view its details and available actions.")
-    cnt = {k: db.query("SELECT COUNT(*) n FROM work_requests WHERE status IN (%s)" %
-                       ",".join("?" * len(v[1])), v[1])[0]["n"] for k, v in REVIEW_VIEWS.items()}
+    cnt = {k: db.query(
+        "SELECT COUNT(*) n FROM work_requests WHERE requesting_dept!='OTH' AND status IN (%s)" %
+        ",".join("?" * len(v[1])), v[1]
+    )[0]["n"] for k, v in REVIEW_VIEWS.items()}
 
     all_statuses = tuple(dict.fromkeys(code for _, codes in REVIEW_VIEWS.values() for code in codes))
-    wrs = db.query("SELECT * FROM work_requests WHERE status IN (%s) ORDER BY doc_date DESC,"
-                   " doc_no DESC" % ",".join("?" * len(all_statuses)), all_statuses)
+    wrs = db.query(
+        "SELECT * FROM work_requests WHERE requesting_dept!='OTH' AND status IN (%s) "
+        "ORDER BY doc_date DESC, doc_no DESC" % ",".join("?" * len(all_statuses)),
+        all_statuses,
+    )
     if not wrs:
         st.success("No Work Requests recorded.")
         return
