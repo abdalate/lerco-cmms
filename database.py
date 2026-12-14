@@ -1174,8 +1174,8 @@ def accept_job(doc_no, actor=None, accept=True, note=None):
         if job["status"] != "C":
             raise ValueError("The job is not yet complete")
         authorized_requester = (
-            actor == job["requesting_dept"]
-            or (job["requesting_dept"] == "OTH" and actor == "PLN")
+            actor == "PLN" if job["requesting_dept"] == "OTH"
+            else actor == job["requesting_dept"]
         )
         if not actor or not authorized_requester:
             raise ValueError(
@@ -1832,8 +1832,8 @@ def accept_sr(doc_no, actor=None, accept=True, note=None):
         if sr["status"] != "C":
             raise ValueError("Service Request is not yet complete")
         authorized_requester = (
-            actor == sr["requesting_dept"]
-            or (sr["requesting_dept"] == "OTH" and actor == "PLN")
+            actor == "PLN" if sr["requesting_dept"] == "OTH"
+            else actor == sr["requesting_dept"]
         )
         if not actor or not authorized_requester:
             raise ValueError(
