@@ -136,7 +136,7 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
                 format_func=weekday_labels.get,
                 key=f"admin_calendar_workdays_{calendar_dept}")
             effective_from = st.date_input(
-                "Schedule effective from", value=calendar_today,
+                "Schedule effective from", value=calendar_today, min_value=calendar_today,
                 key=f"admin_calendar_effective_{calendar_dept}")
             save_calendar = st.form_submit_button("Save Department Calendar", type="primary")
         if save_calendar:
