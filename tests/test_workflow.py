@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 import pytest
 
 import database as db
+from ui.pages.job_details import active_job_return_event
 
 from services.planning import build_planning_view_model
 
@@ -165,6 +166,39 @@ def test_wr_to_wo_to_acceptance(today):
     db.accept_job(wo, "REF", True)
     with pytest.raises(ValueError):                      # closed after acceptance
         db.set_job_status(wo, "O", 10, actor="M")
+
+
+def test_job_return_reason_is_visible_and_return_history_is_preserved(today):
+    wr = db.create_wr(today, "REF", "M", "Requester return reason",
+                      tag_no="RETURN-REASON-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Requester return reason",
+                       wr_no=wr, actor="PLN", requesting_dept="REF",
+                       tag_no="RETURN-REASON-01")
+    db.set_stock_checked(wo, True, actor="M")
+    db.set_job_status(wo, "O", 25, actor="M")
+
+    first_reason = "Equipment was not tested under operating conditions"
+    db.set_job_status(wo, "C", 100, remarks="Initial work completion", actor="M")
+    db.accept_job(wo, "REF", False, first_reason)
+
+    events = db.timeline(wo)
+    assert active_job_return_event(events, wo)["note"] == first_reason
+
+    second_reason = "Leak remains at the flange connection"
+    db.set_job_status(wo, "C", 100, remarks="Follow-up completion", actor="M")
+    db.accept_job(wo, "REF", False, second_reason)
+
+    events = db.timeline(wo)
+    returned = [event for event in events if event["event"] == "JOB_RETURNED"]
+    assert [event["note"] for event in returned] == [first_reason, second_reason]
+    assert active_job_return_event(events, wo)["note"] == second_reason
+
+    db.set_job_status(wo, "C", 100, remarks="Corrective work completed", actor="M")
+    events = db.timeline(wo)
+    assert active_job_return_event(events, wo) is None
+    assert [event["note"] for event in events if event["event"] == "JOB_RETURNED"] == [
+        first_reason, second_reason
+    ]
 
 
 def test_labor_entry_updates_existing_job_date_instead_of_duplicate(today):
