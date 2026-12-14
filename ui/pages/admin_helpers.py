@@ -142,7 +142,7 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
         if save_calendar:
             try:
                 db.set_department_work_schedule(
-                    calendar_dept, workdays, effective_from, token)
+                    calendar_dept, workdays, effective_from, admin_token)
                 st.success(f"Weekly work calendar saved for {db.dept_en(calendar_dept)}.")
                 st.rerun()
             except (ValueError, PermissionError) as exc:
@@ -160,7 +160,7 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
         if save_exception:
             try:
                 db.set_department_calendar_exception(
-                    calendar_dept, exception_date, exception_reason, token)
+                    calendar_dept, exception_date, exception_reason, admin_token)
                 st.success("Exceptional rest day saved.")
                 st.rerun()
             except (ValueError, PermissionError) as exc:
