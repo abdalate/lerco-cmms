@@ -6,15 +6,14 @@ def _external_work_status(request, jobs, service_requests, inspections):
     request_status = request.get("status")
     if request_status == "REJECTED":
         return "Rejected"
-    if request_status == "NEW":
-        return "Pending Review"
-    if request_status == "STUDY":
-        return "Under Review"
 
     documents = list(jobs or []) + list(service_requests or [])
     inspections = list(inspections or [])
     if not documents and not inspections:
-        return "Awaiting Documents"
+        return {
+            "NEW": "Pending Review",
+            "STUDY": "Under Review",
+        }.get(request_status, "Awaiting Documents")
 
     active = [item for item in documents if item.get("status") != "C"]
     active_inspections = [
