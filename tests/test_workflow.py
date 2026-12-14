@@ -143,6 +143,69 @@ def test_child_document_issuance_is_shown_once_in_related_timelines(today):
         assert (sr_issue[0]["doc_no"], sr_issue[0]["event"]) == (sr, "SR_ISSUED")
 
 
+def test_external_work_request_paper_reference_and_planning_acceptance(today):
+    with pytest.raises(ValueError, match="Paper request number"):
+        db.create_wr(today, "OTH", "M", "Repair office air conditioner",
+                     requesting_entity="Administration", actor="PLN",
+                     paper_request_date=today)
+    with pytest.raises(ValueError, match="Paper request date"):
+        db.create_wr(today, "OTH", "M", "Repair office air conditioner",
+                     requesting_entity="Administration", actor="PLN",
+                     paper_request_no="ADM-55")
+
+    wr = db.create_wr(
+        today, "OTH", "M", "Repair office air conditioner",
+        requesting_entity="Administration", actor="PLN",
+        paper_request_no="ADM-55", paper_request_date=today,
+    )
+    saved = db.query(
+        "SELECT requesting_dept, requesting_entity, paper_request_no, paper_request_date "
+        "FROM work_requests WHERE doc_no=?", (wr,)
+    )[0]
+    assert saved["requesting_dept"] == "OTH"
+    assert saved["requesting_entity"] == "Administration"
+    assert saved["paper_request_no"] == "ADM-55"
+    assert saved["paper_request_date"] == today.isoformat()
+
+    wo = db.create_job("WO", today, "M", "Repair office air conditioner",
+                       wr_no=wr, actor="PLN", requesting_dept="OTH")
+    db.set_stock_checked(wo, True, actor="M")
+    db.set_job_status(wo, "O", 35, actor="M")
+    db.set_job_status(wo, "C", 100, actor="M")
+    with pytest.raises(ValueError, match="Only Planning"):
+        db.accept_job(wo, "REF", True, "Requester confirmed by phone")
+    with pytest.raises(ValueError, match="confirmation"):
+        db.accept_job(wo, "PLN", True)
+    db.accept_job(wo, "PLN", True, "Confirmed with Administration by phone")
+    saved_job = db.get_job(wo)
+    assert saved_job["accepted_date"] == today.isoformat()
+    assert saved_job["accepted_by"] == "PLN"
+    assert any(event["event"] == "JOB_ACCEPTED" and
+               event["note"] == "Confirmed with Administration by phone"
+               for event in db.timeline(wo))
+
+
+def test_external_work_order_can_be_returned_by_planning(today):
+    wr = db.create_wr(
+        today, "OTH", "E", "Repair external office lighting",
+        requesting_entity="Facilities Department", actor="PLN",
+        paper_request_no="FAC-12", paper_request_date=today,
+    )
+    wo = db.create_job("WO", today, "E", "Repair external office lighting",
+                       wr_no=wr, actor="PLN", requesting_dept="OTH")
+    db.set_stock_checked(wo, True, actor="E")
+    db.set_job_status(wo, "O", 50, actor="E")
+    db.set_job_status(wo, "C", 100, actor="E")
+    with pytest.raises(ValueError, match="Only Planning"):
+        db.accept_job(wo, "REF", False, "Lighting still faulty")
+    with pytest.raises(ValueError, match="reason"):
+        db.accept_job(wo, "PLN", False, "")
+    reason = "Facilities confirmed that two lighting points remain out of service"
+    db.accept_job(wo, "PLN", False, reason)
+    assert db.get_job(wo)["status"] == "O"
+    assert any(event["event"] == "JOB_RETURNED" and event["note"] == reason
+               for event in db.timeline(wo))
+
 def test_wr_to_wo_to_acceptance(today):
     wr = db.create_wr(today, "REF", "M", "Repair pump", tag_no="P-101", actor="REF")
     wo = db.create_job("WO", today, "M", "Repair pump", wr_no=wr, actor="PLN", requesting_dept="REF",
