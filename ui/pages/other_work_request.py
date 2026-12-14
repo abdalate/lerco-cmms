@@ -1,7 +1,7 @@
 """Planning workspace for registering and following up external work requests."""
 
 
-def _external_work_status(request, jobs, service_requests):
+def _external_work_status(request, jobs, service_requests, inspections):
     """Summarize the full request chain without changing its underlying workflow."""
     request_status = request.get("status")
     if request_status == "REJECTED":
@@ -12,13 +12,20 @@ def _external_work_status(request, jobs, service_requests):
         return "Under Review"
 
     documents = list(jobs or []) + list(service_requests or [])
-    if not documents:
+    inspections = list(inspections or [])
+    if not documents and not inspections:
         return "Awaiting Documents"
 
     active = [item for item in documents if item.get("status") != "C"]
-    if active:
-        if any(item.get("status") == "O" for item in active):
+    active_inspections = [
+        item for item in inspections
+        if item.get("status") != "C" or not item.get("sent_at")
+    ]
+    if active or active_inspections:
+        if any(item.get("status") == "O" for item in active + active_inspections):
             return "In Progress"
+        if active_inspections and all(item.get("status") == "C" for item in active_inspections):
+            return "Awaiting Report Dispatch"
         return "Awaiting Execution"
 
     awaiting_confirmation = any(
@@ -71,6 +78,10 @@ def render_other_work_request(
     rows = []
     for request in requests:
         jobs, service_requests = db.wr_children(request["doc_no"])
+        inspections = db.query(
+            "SELECT * FROM inspection_reports WHERE wr_no=? ORDER BY doc_no",
+            (request["doc_no"],),
+        )
         executors = sorted({
             db.dept_en(item.get("exec_dept"))
             for item in jobs if item.get("exec_dept")
@@ -82,9 +93,10 @@ def render_other_work_request(
             "requesting_entity": request.get("requesting_entity") or "—",
             "doc_date": request.get("doc_date") or "—",
             "exec_dept_label": " + ".join(executors) if executors else "Not assigned",
-            "status_label": _external_work_status(request, jobs, service_requests),
+            "status_label": _external_work_status(request, jobs, service_requests, inspections),
             "progress": _external_work_progress(jobs, service_requests),
             "priority_label": fmt_prio(request.get("priority")),
+            "inspection_count": len(inspections),
             "description": request.get("description") or "",
             "equipment": db.equipment_label(
                 request.get("tag_no"), request.get("equipment_name"), request.get("location")
@@ -219,7 +231,7 @@ def render_other_work_request(
         elif closed:
             st.success("All related work documents have been accepted or administratively closed.")
         else:
-            action_cols = st.columns(4)
+                    action_cols = st.columns(5)
             if request.get("status") == "NEW" and action_cols[0].button(
                 "Start Review", key=f"external_review_{request['doc_no']}"
             ):
@@ -238,7 +250,12 @@ def render_other_work_request(
                 key=f"external_sr_{request['doc_no']}"
             ):
                 dlg_sr(wr=request)
-            if request.get("status") in ("NEW", "STUDY") and action_cols[3].button(
+            if action_cols[3].button(
+                "Inspection Request" if not inspections else "Additional Inspection",
+                key=f"external_tir_{request['doc_no']}"
+            ):
+                dlg_tir(request)
+            if request.get("status") in ("NEW", "STUDY") and action_cols[4].button(
                 "Reject Request", key=f"external_reject_{request['doc_no']}"
             ):
                 dlg_reject(request["doc_no"])
@@ -330,6 +347,22 @@ def render_other_work_request(
                     rerun_current_page()
                 except ValueError as exc:
                     st.error(str(exc))
+
+        st.markdown("**Related Inspection Requests**")
+        if inspections:
+            show_df(
+                [{
+                    "doc_no": item["doc_no"],
+                    "scope": item.get("scope") or "—",
+                    "status": db.TIR_STATUS.get(item.get("status"), item.get("status") or "—"),
+                    "due_date": item.get("due_date") or "—",
+                    "sent_at": item.get("sent_at") or "Awaiting dispatch",
+                } for item in inspections],
+                {"doc_no": "Inspection Request", "scope": "Scope", "status": "Status",
+                 "due_date": "Required By", "sent_at": "Sent to Requester"}, 180,
+            )
+        else:
+            st.caption("No Inspection Requests have been issued.")
 
         if closed:
             st.success("External work request completed.")
