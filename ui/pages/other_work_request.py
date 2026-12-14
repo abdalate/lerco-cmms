@@ -61,7 +61,7 @@ def _external_work_progress(jobs, service_requests):
 
 def render_other_work_request(
     *,
-    st, db, ROLE, issue_work_request, dlg_wo, dlg_sr, dlg_tir, dlg_reject,
+    st, db, ROLE, issue_work_request,
     fmt_status, fmt_prio, record_browser, table_height, show_df,
     show_timeline, rerun_current_page,
 ):
