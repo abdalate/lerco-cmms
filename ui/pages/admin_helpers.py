@@ -108,6 +108,46 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
             except (ValueError, PermissionError) as exc:
                 st.error(str(exc))
 
+        st.subheader("Department Weekly Work Calendar")
+        st.caption("Configure working and weekly rest days separately for Mechanical, Electrical and Instrumentation. Each saved schedule has an effective date; earlier schedules remain available for historical reporting.")
+        calendar_dept = st.selectbox(
+            "Calendar Department", MAINT, format_func=db.dept_en,
+            key="admin_calendar_dept")
+        calendar_today = db.NOW_FN().date()
+        current_schedule = db.get_department_work_schedule(calendar_dept, calendar_today)
+        weekday_labels = {
+            0: "Monday", 1: "Tuesday", 2: "Wednesday", 3: "Thursday",
+            4: "Friday", 5: "Saturday", 6: "Sunday",
+        }
+        if current_schedule["effective_from"]:
+            st.caption(
+                f"Current schedule effective from {current_schedule['effective_from']}. "
+                f"Working days: {', '.join(weekday_labels[d] for d in current_schedule['workdays'])}. "
+                f"Rest days: {', '.join(weekday_labels[d] for d in current_schedule['rest_days'])}.")
+            default_workdays = current_schedule["workdays"]
+        else:
+            st.info("No schedule has been configured for this department. Until one is saved, the system retains its existing behavior and treats all weekdays as working days.")
+            default_workdays = []
+        with st.form(f"admin_calendar_form_{calendar_dept}"):
+            workdays = st.multiselect(
+                "Working days (unselected days will be weekly rest days)",
+                options=list(weekday_labels),
+                default=default_workdays,
+                format_func=weekday_labels.get,
+                key=f"admin_calendar_workdays_{calendar_dept}")
+            effective_from = st.date_input(
+                "Schedule effective from", value=calendar_today,
+                key=f"admin_calendar_effective_{calendar_dept}")
+            save_calendar = st.form_submit_button("Save Department Calendar", type="primary")
+        if save_calendar:
+            try:
+                db.set_department_work_schedule(
+                    calendar_dept, workdays, effective_from, token)
+                st.success(f"Weekly work calendar saved for {db.dept_en(calendar_dept)}.")
+                st.rerun()
+            except (ValueError, PermissionError) as exc:
+                st.error(str(exc))
+
         st.subheader("Administrative Audit Log")
         audit = db.admin_audit_log()
         if audit:
