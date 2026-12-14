@@ -30,7 +30,8 @@ def create_request_page_renderers(
         render_other_work_request(
             st=st, db=db, ROLE=role, issue_work_request=work_request_dialog,
             dlg_wo=work_order_dialog, dlg_sr=service_request_dialog,
-            dlg_reject=reject_dialog, fmt_status=status_label,
+            dlg_tir=inspection_dialog, dlg_reject=reject_dialog,
+            fmt_status=status_label,
             fmt_prio=priority_label, record_browser=record_browser,
             table_height=table_height, show_df=show_df,
             show_timeline=show_timeline, rerun_current_page=rerun_page,
