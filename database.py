@@ -791,6 +791,8 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
     exec_dept = exec_dept or ""
     requesting_entity = _clean(requesting_entity) or None
     if requesting_dept == "OTH":
+        if actor != "PLN":
+            raise ValueError("Only Planning can register external Work Requests")
         if not requesting_entity:
             raise ValueError("Requesting department / entity is required for Other requests")
         if not (paper_request_no or "").strip():
