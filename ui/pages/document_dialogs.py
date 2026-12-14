@@ -80,7 +80,15 @@ def create_document_dialogs(
             cc = k1.text_input("Benefiting Cost Center", value=(from_jc or {}).get("cost_center") or "")
             mats = k2.text_input("Materials (if known)")
             spec = k3.text_input("Special equipment (if known)")
-            legacy = st.text_input("Legacy Reference (optional)")
+            paper_request_date = None
+            if external:
+                paper_cols = st.columns(2)
+                legacy = paper_cols[0].text_input("Paper Request Number *")
+                paper_request_date = paper_cols[1].date_input(
+                    "Paper Request Date *", value=date.today()
+                )
+            else:
+                legacy = st.text_input("Legacy Reference (optional)")
             notes = st.text_area("Notes", height=60)
             if st.form_submit_button("Save & Submit to Planning", type="primary"):
                 try:
@@ -92,7 +100,8 @@ def create_document_dialogs(
                                       equipment_name=ename, location=eloc, actor=ROLE,
                                       parent_job=(parent or {}).get("doc_no"),
                                       cost_center=cc, materials=mats, special_equip=spec,
-                                      requesting_entity=requesting_entity, notes=notes)
+                                      requesting_entity=requesting_entity, notes=notes,
+                                      paper_request_date=paper_request_date)
                     if from_jc:
                         db.link_wr_to_jc(no, from_jc["doc_no"], ROLE)
                     if from_tir:
