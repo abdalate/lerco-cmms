@@ -11,6 +11,7 @@ import streamlit as st
 
 import database as db
 from ui.database_runtime import initialize_database, cached_db_read
+from ui.app_config import build_app_config
 import report
 import monthly
 import tir_form
@@ -76,9 +77,16 @@ def cdb(fn_name, *args):
     return cached_db_read(fn_name, *args)
 
 
-ROLES = ["REF", "OM", "PLN", "M", "E", "I", "INSP"]
-PROD = db.dept_codes("PRODUCTION")
-MAINT = db.dept_codes("MAINTENANCE")
+APP_CONFIG = build_app_config(db)
+ROLES = APP_CONFIG["ROLES"]
+PROD = APP_CONFIG["PROD"]
+MAINT = APP_CONFIG["MAINT"]
+NEED_LABELS = APP_CONFIG["NEED_LABELS"]
+RECORD_BROWSER_PANEL_HEIGHT = APP_CONFIG["RECORD_BROWSER_PANEL_HEIGHT"]
+RECORD_BROWSER_TABLE_HEIGHT = APP_CONFIG["RECORD_BROWSER_TABLE_HEIGHT"]
+JOB_COLS = APP_CONFIG["JOB_COLS"]
+MP_LABELS = APP_CONFIG["MP_LABELS"]
+KIND_LABELS = APP_CONFIG["KIND_LABELS"]
 
 
 def ltr(x):
@@ -156,14 +164,6 @@ def _cached_planning_home_view_model(data_version, day):
 
 
 
-NEED_LABELS = {"": "", "WO": "Work Order (Maintenance)", "SR": "Service Request",
-           "BOTH": "Work Order + Service Request"}
-
-
-
-RECORD_BROWSER_PANEL_HEIGHT = 900
-RECORD_BROWSER_TABLE_HEIGHT = 800
-
 TABLE_HELPERS = create_table_helpers(
     st=st, pd=pd, _show_blank=_show_blank, fmt_prio=fmt_prio, _h=_h,
     rerun_current_page=rerun_current_page,
@@ -190,11 +190,6 @@ EVENT_CATEGORY = ACTIVITY_TIMELINE_HELPERS["event_categories"]
 stepper = ACTIVITY_TIMELINE_HELPERS["stepper"]
 show_timeline = ACTIVITY_TIMELINE_HELPERS["show_timeline"]
 show_timeline_section = ACTIVITY_TIMELINE_HELPERS["show_timeline_section"]
-
-JOB_COLS = {"doc_no": "No.", "doc_type": "Type", "doc_date": "Date", "equip": "Equipment",
-            "description": "Description", "category": "Maintenance", "priority": "Priority",
-            "stage": "Stage", "progress": "Progress %", "age": "Age (days)"}
-
 
 # ============================================================================
 # النوافذ المنبثقة (كل إصدار جديد في أي قسم)
@@ -289,12 +284,6 @@ page_planning_home = create_planning_home_page_renderer(
 # الصيانة (M / E / I): Work Orders + Today's Hours
 # ----------------------------------------------------------------------------
 
-MP_LABELS = {"approved": "Approved", "supervisors": "Available Supervisors",
-             "technicians": "Available Technicians", "leave_n": "Leave", "absent": "Absent",
-             "sick": "Sick", "in_train": "Internal Training", "ex_train": "External Training",
-             "shift_rest": "Shift Rest", "other": "Other", "contract": "Contracts"}
-
-
 MAINTENANCE_PAGE_RENDERERS = create_maintenance_page_renderers(
     st=st, db=db, pd=pd, date=date, role=ROLE, dept_user=_dept_user,
     maint_depts=MAINT, manpower_labels=MP_LABELS,
@@ -346,12 +335,6 @@ page_wr_review = REQUEST_PAGE_RENDERERS["page_wr_review"]
 # ----------------------------------------------------------------------------
 # Work Groups: Link الطلبات والأوامر وحساب Overall Progress
 # ----------------------------------------------------------------------------
-KIND_LABELS = {"WG": "Work Group", "WR": "Work Request", "WO": "Work Order", "SR": "Service Request",
-           "TIR": "Inspection Request"}
-
-
-
-
 from ui.pages.work_management_page_renderers import create_work_management_page_renderers
 
 WORK_MANAGEMENT_PAGE_RENDERERS = create_work_management_page_renderers(
