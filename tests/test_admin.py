@@ -181,3 +181,36 @@ def test_department_work_schedule_requires_admin_and_valid_department():
     with pytest.raises(ValueError, match="valid weekdays"):
         db.set_department_work_schedule("M", [0, 1, 7], date.today(), token)
     db.admin_logout(token)
+
+
+def test_department_calendar_exception_is_scoped_and_audited():
+    from datetime import date
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+    db.set_department_work_schedule("M", [6, 0, 1, 2, 3], date(2026, 12, 10), token)
+
+    # Friday is already a weekly rest day; a dated exception also marks a normal workday as rest.
+    db.set_department_calendar_exception("M", date(2026, 12, 14), "Annual mechanical shutdown", token)
+    assert db.get_department_calendar_day("M", date(2026, 12, 14)) == {
+        "day_type": "EXCEPTIONAL_REST", "reason": "Annual mechanical shutdown"}
+    assert db.get_department_calendar_day("E", date(2026, 12, 14))["day_type"] == "WORKING"
+    assert db.get_department_calendar_day("M", date(2026, 12, 18))["day_type"] == "WEEKLY_REST"
+    rows = db.get_department_calendar_exceptions("M", date(2026, 12, 14))
+    assert len(rows) == 1
+    assert rows[0]["reason"] == "Annual mechanical shutdown"
+    assert any(x["action"] == "DEPARTMENT_CALENDAR_EXCEPTION_CHANGED"
+               for x in db.admin_audit_log(50))
+    db.admin_logout(token)
+
+
+def test_department_calendar_exception_requires_reason_and_admin():
+    import pytest
+    from datetime import date
+    with pytest.raises(ValueError, match="reason"):
+        db.set_department_calendar_exception("M", date.today(), "", None)
+    with pytest.raises(PermissionError):
+        db.set_department_calendar_exception("M", date.today(), "Plant stoppage", None)
