@@ -54,12 +54,8 @@ from ui.pages.admin_helpers import create_admin_helpers
 from ui.pages.admin_page_renderers import create_admin_page_renderers
 from ui.pages.specialized_page_renderers import create_specialized_page_renderers
 from ui.pages.document_dialogs import create_document_dialogs
-from ui.pages.activity_timeline_helpers import create_activity_timeline_helpers
-from ui.pages.equipment_helpers import create_equipment_helpers
-from ui.pages.table_helpers import create_table_helpers
-from ui.pages.common_helpers import create_common_helpers
-from ui.pages.runtime_helpers import create_runtime_helpers
 from ui.pages.maintenance_page_renderers import create_maintenance_page_renderers
+from ui.pages.shared_page_helpers import create_shared_page_helpers
 from ui.authentication import resolve_department_user
 
 bootstrap_app(
@@ -85,11 +81,6 @@ RECORD_BROWSER_TABLE_HEIGHT = APP_CONFIG["RECORD_BROWSER_TABLE_HEIGHT"]
 JOB_COLS = APP_CONFIG["JOB_COLS"]
 MP_LABELS = APP_CONFIG["MP_LABELS"]
 KIND_LABELS = APP_CONFIG["KIND_LABELS"]
-
-
-def ltr(x):
-    """Return a value without RTL isolation; the interface is left-to-right."""
-    return str(x)
 
 
 # ----------------------------------------------------------------------------
@@ -129,7 +120,16 @@ if _signout_clicked:
     st.rerun()
 
 
-COMMON_HELPERS = create_common_helpers(st=st, pd=pd, db=db)
+SHARED_PAGE_HELPERS = create_shared_page_helpers(
+    st=st,
+    pd=pd,
+    db=db,
+    dept_user=_dept_user,
+    role=ROLE,
+    maintenance_departments=MAINT,
+)
+
+COMMON_HELPERS = SHARED_PAGE_HELPERS["common"]
 fmt_status = COMMON_HELPERS["fmt_status"]
 fmt_cat = COMMON_HELPERS["fmt_cat"]
 fmt_prio = COMMON_HELPERS["fmt_prio"]
@@ -142,30 +142,13 @@ rerun_current_page = COMMON_HELPERS["rerun_current_page"]
 done = COMMON_HELPERS["done"]
 phone_is_valid = COMMON_HELPERS["phone_is_valid"]
 
-RUNTIME_HELPERS = create_runtime_helpers(
-    st=st, pd=pd, with_equip=with_equip, fmt_cat=fmt_cat, fmt_prio=fmt_prio,
-)
+RUNTIME_HELPERS = SHARED_PAGE_HELPERS["runtime"]
 _show_blank = RUNTIME_HELPERS["show_blank"]
 seg = RUNTIME_HELPERS["seg"]
 _num = RUNTIME_HELPERS["number_value"]
 job_rows = RUNTIME_HELPERS["job_rows"]
 
-
-@st.cache_data(show_spinner=False, max_entries=8)
-def _cached_planning_home_view_model(data_version, day):
-    """Cache the expensive Planning home data until the database or day changes."""
-    return build_planning_view_model(
-        cdb=cdb, db=db, job_rows=job_rows,
-        fmt_prio=fmt_prio, fmt_status=fmt_status
-    )
-
-
-
-
-TABLE_HELPERS = create_table_helpers(
-    st=st, pd=pd, _show_blank=_show_blank, fmt_prio=fmt_prio, _h=_h,
-    rerun_current_page=rerun_current_page,
-)
+TABLE_HELPERS = SHARED_PAGE_HELPERS["table"]
 style_priority_df = TABLE_HELPERS["style_priority_df"]
 add_priority_column = TABLE_HELPERS["add_priority_column"]
 filter_bar = TABLE_HELPERS["filter_bar"]
@@ -174,15 +157,12 @@ table_pick = TABLE_HELPERS["table_pick"]
 record_browser = TABLE_HELPERS["record_browser"]
 hint = TABLE_HELPERS["hint"]
 
-
-EQUIPMENT_HELPERS = create_equipment_helpers(
-    st=st, db=db, dept_user=_dept_user, role=ROLE,
-)
+EQUIPMENT_HELPERS = SHARED_PAGE_HELPERS["equipment"]
 _master_select = EQUIPMENT_HELPERS["master_select"]
 equip_inputs = EQUIPMENT_HELPERS["equipment_inputs"]
 _register_equipment_master_values = EQUIPMENT_HELPERS["register_equipment_master_values"]
 
-ACTIVITY_TIMELINE_HELPERS = create_activity_timeline_helpers(st=st, db=db)
+ACTIVITY_TIMELINE_HELPERS = SHARED_PAGE_HELPERS["activity_timeline"]
 EVENT_AR = ACTIVITY_TIMELINE_HELPERS["event_labels"]
 EVENT_CATEGORY = ACTIVITY_TIMELINE_HELPERS["event_categories"]
 stepper = ACTIVITY_TIMELINE_HELPERS["stepper"]
