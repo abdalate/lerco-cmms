@@ -1295,6 +1295,14 @@ def test_external_work_request_records_required_paper_reference(today):
             requesting_entity="Administration", legacy_no="ADM-REQ-17",
         )
 
+    with pytest.raises(ValueError, match="Paper request date must be a valid date"):
+        db.create_wr(
+            today, "OTH", "E", "Repair administration lighting",
+            tag_no="EXT-LIGHT-INVALID-DATE", actor="PLN",
+            requesting_entity="Administration", legacy_no="ADM-REQ-17",
+            paper_request_date="not-a-date",
+        )
+
     wr = db.create_wr(
         today, "OTH", "E", "Repair administration lighting",
         tag_no="EXT-LIGHT-01", actor="PLN",
@@ -1397,6 +1405,8 @@ def test_planning_can_accept_or_return_external_service_request(today):
     [
         ({"status": "NEW"}, [], [], [], "Pending Review"),
         ({"status": "STUDY"}, [], [], [], "Under Review"),
+        ({"status": "NEW"}, [], [],
+         [{"status": "P", "sent_at": None}], "Awaiting Inspection"),
         ({"status": "CONVERTED"},
          [{"status": "P", "progress": 0}], [], [], "Awaiting Execution"),
         ({"status": "CONVERTED"},
