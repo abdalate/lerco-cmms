@@ -168,6 +168,15 @@ stepper = ACTIVITY_TIMELINE_HELPERS["stepper"]
 show_timeline = ACTIVITY_TIMELINE_HELPERS["show_timeline"]
 show_timeline_section = ACTIVITY_TIMELINE_HELPERS["show_timeline_section"]
 
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def _cached_planning_home_view_model(data_version, day):
+    """Cache the expensive Planning home data until the database or day changes."""
+    return build_planning_view_model(
+        cdb=cdb, db=db, job_rows=job_rows,
+        fmt_prio=fmt_prio, fmt_status=fmt_status
+    )
+
 # ============================================================================
 # النوافذ المنبثقة (كل إصدار جديد في أي قسم)
 # ============================================================================
