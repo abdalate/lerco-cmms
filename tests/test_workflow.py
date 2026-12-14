@@ -397,7 +397,8 @@ def test_job_card_status_cannot_be_updated_after_issue_date(today):
 
 
 def test_workflow_status_updates_require_authorized_department(today):
-    wr = db.create_wr(today, "REF", "M", "Role protection", tag_no="AUTH-01", actor="REF")    wo = db.create_job("WO", today, "M", "Role protection", wr_no=wr,
+    wr = db.create_wr(today, "REF", "M", "Role protection", tag_no="AUTH-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Role protection", wr_no=wr,
                        actor="PLN", requesting_dept="REF", tag_no="AUTH-01")
 
     with pytest.raises(ValueError, match="assigned maintenance department"):
@@ -801,7 +802,8 @@ def test_work_group_timeline_keeps_historical_members_after_unlink(today):
 def test_job_card_source_link_requires_matching_requesting_department(today):
     jc = db.create_job("JC", today, "M", "Follow-up", requesting_dept="REF",
                        actor="REF", tag_no="AUTH-JC-01")
-    db.close_job_planning(jc, "OTHER", "Requires planning", "M")    wr = db.create_wr(today, "REF", "M", "Follow-up", tag_no="AUTH-JC-01", actor="REF")
+    db.close_job_planning(jc, "OTHER", "Requires planning", "M")
+    wr = db.create_wr(today, "REF", "M", "Follow-up", tag_no="AUTH-JC-01", actor="REF")
     for actor in (None, "PLN", "OM", "M"):
         with pytest.raises(ValueError, match="original requesting department"):
             db.link_wr_to_jc(wr, jc, actor)
@@ -1200,6 +1202,7 @@ def test_set_daily_labor_enforces_technician_capacity_on_replacement(today):
     with pytest.raises(ValueError, match="Regular technician hours exceed daily capacity"):
         db.set_daily_labor(first, work_day, tech_hours=5, actor_dept="M")
     assert db.get_daily_labor_capacity(work_day, "M")["used"] == 4
+
 
 def test_set_daily_labor_enforces_contractor_capacity_on_replacement(today):
     work_day = today + timedelta(days=7001)
