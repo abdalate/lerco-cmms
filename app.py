@@ -11,6 +11,8 @@ import streamlit as st
 
 import database as db
 from ui.database_runtime import initialize_database, cached_db_read
+from ui.app_bootstrap import bootstrap_app
+from ui.theme import apply_global_theme
 from ui.app_config import build_app_config
 import report
 import monthly
@@ -21,7 +23,6 @@ from ui.kpi import render_kpi_cards
 from ui.header import render_lerco_brand
 from ui.pages.navigation_helpers import build_navigation_badges
 from ui.pages.department_workspace_renderer import render_department_workspace
-from ui.theme import apply_global_theme
 from ui.filters import apply_table_controls
 from services.planning import build_planning_view_model
 from ui.pages.production_dashboard import render_production_dashboard
