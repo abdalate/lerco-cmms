@@ -5,7 +5,6 @@ Run: streamlit run app.py --server.address 0.0.0.0 --server.port 8501
 """
 from datetime import date
 
-import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -17,7 +16,7 @@ from ui.app_config import build_app_config
 import report
 import monthly
 import tir_form
-from ui.charts import render_bar_chart, render_completion_bar, render_line_chart
+from ui.charts import render_bar_chart, render_completion_bar
 from ui.pages.planning_home_page_renderer import create_planning_home_page_renderer
 from ui.kpi import render_kpi_cards
 from ui.header import render_lerco_brand
