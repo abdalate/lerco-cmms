@@ -148,6 +148,33 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
             except (ValueError, PermissionError) as exc:
                 st.error(str(exc))
 
+        st.subheader("Exceptional Rest Days")
+        st.caption("Record one-off holidays or department stoppages. These dates apply only to the selected department and do not alter its weekly schedule.")
+        with st.form(f"admin_calendar_exception_form_{calendar_dept}"):
+            exception_date = st.date_input(
+                "Exceptional rest date", value=calendar_today, min_value=calendar_today,
+                key=f"admin_calendar_exception_date_{calendar_dept}")
+            exception_reason = st.text_input(
+                "Reason / occasion", key=f"admin_calendar_exception_reason_{calendar_dept}")
+            save_exception = st.form_submit_button("Save Exceptional Rest Day")
+        if save_exception:
+            try:
+                db.set_department_calendar_exception(
+                    calendar_dept, exception_date, exception_reason, token)
+                st.success("Exceptional rest day saved.")
+                st.rerun()
+            except (ValueError, PermissionError) as exc:
+                st.error(str(exc))
+        exceptions = db.get_department_calendar_exceptions(
+            calendar_dept, from_date=calendar_today)
+        if exceptions:
+            st.dataframe(pd.DataFrame(exceptions).rename(columns={
+                "exception_date": "Date", "reason": "Reason",
+                "updated_by": "Updated By", "updated_at": "Updated At"
+            }), hide_index=True, width="stretch")
+        else:
+            st.info("No upcoming exceptional rest days are recorded for this department.")
+
         st.subheader("Administrative Audit Log")
         audit = db.admin_audit_log()
         if audit:
