@@ -1,6 +1,34 @@
 """Work Order and Job Card detail rendering helpers."""
 
 
+def active_job_return_event(events, doc_no):
+    """Return the latest requester-return event unless a later completion resolved it."""
+    relevant = [
+        event for event in (events or [])
+        if event.get("doc_no") == doc_no
+        and event.get("event") in ("JOB_RETURNED", "JOB_COMPLETED")
+    ]
+
+    def event_order(event):
+        return (str(event.get("ts") or ""), int(event.get("id") or 0))
+
+    latest_return = max(
+        (event for event in relevant if event.get("event") == "JOB_RETURNED"),
+        key=event_order,
+        default=None,
+    )
+    latest_completion = max(
+        (event for event in relevant if event.get("event") == "JOB_COMPLETED"),
+        key=event_order,
+        default=None,
+    )
+    if latest_return and (
+        not latest_completion or event_order(latest_return) > event_order(latest_completion)
+    ):
+        return latest_return
+    return None
+
+
 def create_job_detail_helpers(
     *,
     st, db, tir_form, ROLE, MAINT, done, fmt_status, fmt_cat,
@@ -326,6 +354,27 @@ def create_job_detail_helpers(
             _render_job_full_details(detail_record)
     
     
+    def _show_active_job_return_reason(job):
+        """Show the current requester return reason prominently to the executing department."""
+        if job.get("doc_type") != "WO":
+            return
+        event = active_job_return_event(db.timeline(job["doc_no"]), job["doc_no"])
+        if not event:
+            return
+        reason = (event.get("note") or "").strip() or "No return reason was recorded."
+        st.warning(
+            "**Returned by the requesting department — action required**\n\n"
+            f"**Return reason:** {reason}"
+        )
+        details = []
+        if event.get("ts"):
+            details.append(f"Returned at {event['ts']}")
+        if event.get("actor"):
+            details.append(f"Returned by {event['actor']}")
+        if details:
+            st.caption(" · ".join(details))
+
+
     def _job_readonly(job):
         """Display a selected Work Order or Job Card in its document-specific read-only layout."""
         if job["doc_type"] == "WO":
@@ -445,6 +494,7 @@ def create_job_detail_helpers(
             return
         if job["doc_type"] == "WO":
             _render_job_overview(job)
+            _show_active_job_return_reason(job)
         else:
             _render_job_card_overview(job)
         tabs = ["Status" if job["doc_type"] == "WO" else "Work Details", "Work Hours"] + (["Spare Parts"] if job["doc_type"] == "WO" else []) + ["Related Requests", "Activity Timeline"]
