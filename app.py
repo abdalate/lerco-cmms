@@ -56,7 +56,6 @@ from ui.pages.equipment_helpers import create_equipment_helpers
 from ui.pages.table_helpers import create_table_helpers
 from ui.pages.common_helpers import create_common_helpers
 from ui.pages.runtime_helpers import create_runtime_helpers
-from ui.pages.menu_helpers import build_department_menu
 from ui.pages.maintenance_page_renderers import create_maintenance_page_renderers
 from ui.authentication import resolve_department_user
 
