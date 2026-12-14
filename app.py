@@ -40,8 +40,7 @@ from ui.pages.planning_daily_report import render_planning_daily_report
 from ui.pages.work_order_tracking import render_work_order_tracking
 from ui.pages.other_work_request import render_other_work_request
 from ui.pages.technical_inspection import render_technical_inspection
-from ui.pages.work_groups import render_work_groups, create_work_group_dialogs
-from ui.pages.work_hierarchy import create_work_hierarchy_helpers
+from ui.pages.work_groups import render_work_groups
 from ui.pages.work_request_review import render_work_request_review
 from ui.pages.service_requests import render_service_requests
 from ui.pages.my_requests import render_my_requests
@@ -373,27 +372,20 @@ KIND_LABELS = {"WG": "Work Group", "WR": "Work Request", "WO": "Work Order", "SR
            "TIR": "Inspection Request"}
 
 
-hier_rows = create_work_hierarchy_helpers(db=db, fmt_status=fmt_status)
-
-dlg_group, dlg_link = create_work_group_dialogs(
-    st=st, db=db, date=date, ROLE=ROLE, PROD=PROD, seg=seg,
-    equip_inputs=equip_inputs,
-    register_equipment_master_values=_register_equipment_master_values,
-    done=done, table_pick=table_pick,
-)
-
-
 
 
 from ui.pages.work_management_page_renderers import create_work_management_page_renderers
 
 WORK_MANAGEMENT_PAGE_RENDERERS = create_work_management_page_renderers(
-    st=st, db=db, cdb=cdb, date=date, pd=pd, hierarchy_rows=hier_rows,
+    st=st, db=db, cdb=cdb, date=date, pd=pd, role=ROLE,
+    production_departments=PROD, seg=seg, equip_inputs=equip_inputs,
+    register_equipment_master_values=_register_equipment_master_values,
+    table_pick=table_pick, done=done,
     render_work_groups=render_work_groups,
     render_planning_daily_report=render_planning_daily_report,
     fmt_status=fmt_status, record_browser=record_browser, table_height=_h,
-    group_dialog=dlg_group, link_dialog=dlg_link, show_df=show_df,
-    show_timeline=show_timeline, excel_builder=report.build_planning_daily_xlsx,
+    show_df=show_df, show_timeline=show_timeline,
+    excel_builder=report.build_planning_daily_xlsx,
     render_kpi_cards=render_kpi_cards,
 )
 page_groups = WORK_MANAGEMENT_PAGE_RENDERERS["page_groups"]
