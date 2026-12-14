@@ -22,10 +22,15 @@ def _external_work_status(request, jobs, service_requests, inspections):
         if item.get("status") != "C" or not item.get("sent_at")
     ]
     if active or active_inspections:
-        if any(item.get("status") == "O" for item in active + active_inspections):
+        if any(item.get("status") == "O" for item in active):
             return "In Progress"
-        if active_inspections and all(item.get("status") == "C" for item in active_inspections):
+        if any(item.get("status") == "O" for item in active_inspections):
+            return "Inspection in Progress"
+        if any(item.get("status") == "C" and not item.get("sent_at")
+               for item in active_inspections):
             return "Awaiting Report Dispatch"
+        if any(item.get("status") == "P" for item in active_inspections):
+            return "Awaiting Inspection"
         return "Awaiting Execution"
 
     awaiting_confirmation = any(
@@ -57,7 +62,7 @@ def _external_work_progress(jobs, service_requests):
 
 def render_other_work_request(
     *,
-    st, db, ROLE, issue_work_request, dlg_wo, dlg_sr, dlg_reject,
+    st, db, ROLE, issue_work_request, dlg_wo, dlg_sr, dlg_tir, dlg_reject,
     fmt_status, fmt_prio, record_browser, table_height, show_df,
     show_timeline, rerun_current_page,
 ):
@@ -65,7 +70,7 @@ def render_other_work_request(
     st.subheader("External Work")
     st.caption(
         "Register paper requests received from departments outside the system. "
-        "Planning manages the request and follows the same Work Order and Service Request workflows."
+        "Planning manages the request and follows the existing Work Order, Service Request, and Inspection workflows."
     )
 
     if st.button("➕ Register External Work Request", type="primary", key="issue_external_wr"):
@@ -110,7 +115,11 @@ def render_other_work_request(
     metrics = [
         ("Total Requests", len(rows)),
         ("Pending Review", sum(s in ("Pending Review", "Under Review") for s in states)),
-        ("Open for Execution", open_for_execution),
+        ("Open for Execution", sum(
+            s in ("Awaiting Execution", "In Progress", "Inspection in Progress",
+                  "Awaiting Inspection", "Awaiting Report Dispatch")
+            for s in states
+        )),
         ("Awaiting Confirmation", states.count("Awaiting Planning Confirmation")),
         ("Completed", states.count("Completed")),
     ]
@@ -190,6 +199,10 @@ def render_other_work_request(
 
     request = request_rows[0]
     jobs, service_requests = db.wr_children(request["doc_no"])
+    inspections = db.query(
+        "SELECT * FROM inspection_reports WHERE wr_no=? ORDER BY doc_no",
+        (request["doc_no"],),
+    )
     closed = db.is_wr_closed(request["doc_no"])
 
     with detail:
@@ -231,7 +244,7 @@ def render_other_work_request(
         elif closed:
             st.success("All related work documents have been accepted or administratively closed.")
         else:
-                    action_cols = st.columns(5)
+            action_cols = st.columns(5)
             if request.get("status") == "NEW" and action_cols[0].button(
                 "Start Review", key=f"external_review_{request['doc_no']}"
             ):
