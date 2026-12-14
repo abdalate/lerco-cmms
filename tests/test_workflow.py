@@ -1166,3 +1166,68 @@ def test_supervisor_daily_limit_is_configurable_by_planning(today):
         assert capacity["supervisor_limit"] == 3
     finally:
         db.set_setting("supervisor_hours_per_day", 4, actor="PLN")
+
+
+def _make_daily_capacity_work_orders(work_day, tag):
+    wr = db.create_wr(work_day, "REF", "M", f"Daily capacity {tag}", tag_no=tag, actor="REF")
+    first = db.create_job(
+        "WO", work_day, "M", f"Daily capacity {tag} first", wr_no=wr,
+        actor="PLN", requesting_dept="REF", tag_no=tag,
+    )
+    second = db.create_job(
+        "WO", work_day, "M", f"Daily capacity {tag} second", wr_no=wr,
+        actor="PLN", requesting_dept="REF", tag_no=tag,
+    )
+    return first, second
+
+
+def test_set_daily_labor_enforces_technician_capacity_on_replacement(today):
+    work_day = today + timedelta(days=7000)
+    set_approved_headcount("M", 1)
+    db.save_manpower(work_day, "M", actor_dept="M", technicians=1)
+    first, second = _make_daily_capacity_work_orders(work_day, "EDIT-TECH-01")
+
+    db.add_labor(first, work_day, tech_hours=4, actor_dept="M")
+    db.add_labor(second, work_day, tech_hours=1, actor_dept="M")
+
+    # A replacement must exclude the current row, not add the new value to its old value.
+    db.set_daily_labor(first, work_day, tech_hours=3, actor_dept="M")
+    assert db.get_daily_labor_capacity(work_day, "M")["used"] == 4
+
+    with pytest.raises(ValueError, match="Regular technician hours exceed daily capacity"):
+        db.set_daily_labor(first, work_day, tech_hours=5, actor_dept="M")
+    assert db.get_daily_labor_capacity(work_day, "M")["used"] == 4
+
+
+def test_set_daily_labor_enforces_contractor_capacity_on_replacement(today):
+    work_day = today + timedelta(days=7001)
+    set_approved_headcount("M", 1)
+    db.save_manpower(work_day, "M", actor_dept="M", technicians=1, contract=1)
+    first, second = _make_daily_capacity_work_orders(work_day, "EDIT-CONT-01")
+
+    db.add_labor(first, work_day, cont_hours=4, actor_dept="M")
+    db.add_labor(second, work_day, cont_hours=1, actor_dept="M")
+
+    db.set_daily_labor(first, work_day, cont_hours=3, actor_dept="M")
+    assert db.get_daily_labor_capacity(work_day, "M")["contractor_used"] == 4
+
+    with pytest.raises(ValueError, match="Contractor hours exceed daily capacity"):
+        db.set_daily_labor(first, work_day, cont_hours=5, actor_dept="M")
+    assert db.get_daily_labor_capacity(work_day, "M")["contractor_used"] == 4
+
+
+def test_set_daily_labor_enforces_supervisor_capacity_on_replacement(today):
+    work_day = today + timedelta(days=7002)
+    set_approved_headcount("M", 1)
+    db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=2)
+    first, second = _make_daily_capacity_work_orders(work_day, "EDIT-SPV-01")
+
+    db.add_labor(first, work_day, spv_hours=4, actor_dept="M")
+    db.add_labor(second, work_day, spv_hours=4, actor_dept="M")
+
+    db.set_daily_labor(first, work_day, spv_hours=3, actor_dept="M")
+    assert db.get_daily_labor_capacity(work_day, "M")["supervisor_used"] == 7
+
+    with pytest.raises(ValueError, match="Supervisor hours exceed the daily limit"):
+        db.set_daily_labor(first, work_day, spv_hours=5, actor_dept="M")
+    assert db.get_daily_labor_capacity(work_day, "M")["supervisor_used"] == 7
