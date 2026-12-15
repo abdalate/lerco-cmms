@@ -22,6 +22,8 @@ def render_daily_work_hours(
                 st=st, db=db, role=role, actor_name=actor_name,
                 work_date=d, key_prefix=f"manpower_{dept}_{d}",
             )
+        else:
+            st.info("The shared day type is selected from the Planning workspace.")
         mp = db.get_manpower(d, dept)
         st.caption(f"Approved Technicians (administrator-controlled): {approved_technicians}")
         with st.form(f"mp_{dept}_{d}"):
