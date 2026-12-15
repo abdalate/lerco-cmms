@@ -430,6 +430,11 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "completed_date": row.get("end_date") or row.get("completed_at"),
         })
 
+    wr_by_job = {
+        row.get("doc_no"): row.get("wr_no")
+        for row in all_jobs if row.get("doc_no") and row.get("wr_no")
+    }
+
     # Service Requests: remain open until requester acceptance, even when work is marked complete.
     open_service_requests = []
     for row in overview.get("open_sr", []):
@@ -443,7 +448,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         open_service_requests.append({
             "reference": row.get("doc_no", ""),
             "date": row.get("doc_date", ""),
-            "work_request": row.get("wr_no") or "—",
+            "work_request": row.get("wr_no") or wr_by_job.get(row.get("job_no")) or "—",
             "requester": db.dept_en(row.get("requesting_dept")) or "—",
             "executor": row.get("executor") or "—",
             "service_type": row.get("service_type") or "—",
@@ -470,7 +475,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "reference": row.get("doc_no", ""),
             "date": row.get("doc_date", ""),
             "requester": db.dept_en(row.get("requesting_dept")) if row.get("requesting_dept") else "—",
-            "work_request": row.get("wr_no") or "—",
+            "work_request": row.get("wr_no") or wr_by_job.get(row.get("job_no")) or "—",
             "work_order": row.get("job_no") or "—",
             "equipment": row.get("equip") or "—",
             "inspection_type": row.get("types_ar") or row.get("scope_ar") or "—",
@@ -575,6 +580,28 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
                 "date": row.get("date") or "",
             })
 
+    # A single document can meet more than one attention condition.
+    # Keep one row per document and combine the reasons rather than duplicating it.
+    attention_by_document = {}
+    for item in needs_attention:
+        key = (item.get("type"), item.get("reference"))
+        existing = attention_by_document.get(key)
+        if existing is None:
+            attention_by_document[key] = dict(item)
+            continue
+        if item.get("reason") and item["reason"] not in existing.get("reason", ""):
+            existing["reason"] = " · ".join(
+                value for value in (existing.get("reason"), item["reason"]) if value
+            )
+        if item.get("notes") and item["notes"] not in existing.get("notes", ""):
+            existing["notes"] = " · ".join(
+                value for value in (existing.get("notes"), item["notes"]) if value
+            )
+        existing["duration_days"] = max(
+            existing.get("duration_days") or 0,
+            item.get("duration_days") or 0,
+        )
+    needs_attention = list(attention_by_document.values())
     needs_attention.sort(
         key=lambda item: (
             priority_rank.get(item.get("priority"), 4),
