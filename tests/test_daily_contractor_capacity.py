@@ -53,16 +53,16 @@ def test_manpower_cannot_be_reduced_below_recorded_contractor_hours(today):
         db.save_manpower(day, "M", actor_dept="M", technicians=1, other=2, contract=1)
 
 
-def test_manpower_requires_full_approved_technician_distribution():
-    values = {"technicians": 10, "leave_n": 5, "absent": 3, "sick": 2,
-              "in_train": 4, "ex_train": 1, "shift_rest": 3, "other": 50}
+def test_manpower_requires_full_approved_technician_and_supervisor_distribution():
+    values = {"technicians": 10, "supervisors": 2, "leave_n": 5, "absent": 3, "sick": 2,
+              "in_train": 4, "ex_train": 1, "shift_rest": 3, "other": 48}
     db.validate_manpower_distribution(78, values)
 
 
-def test_manpower_rejects_unaccounted_approved_technicians():
-    values = {"technicians": 10, "leave_n": 0, "absent": 0, "sick": 0,
+def test_manpower_rejects_unaccounted_approved_technicians_and_supervisors():
+    values = {"technicians": 10, "supervisors": 2, "leave_n": 0, "absent": 0, "sick": 0,
               "in_train": 0, "ex_train": 0, "shift_rest": 0, "other": 0}
-    with pytest.raises(ValueError, match="account for all 78 approved technicians"):
+    with pytest.raises(ValueError, match="account for all 78 approved maintenance personnel"):
         db.validate_manpower_distribution(78, values)
 
 def test_daily_manpower_save_requires_matching_department(today):
