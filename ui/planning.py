@@ -100,47 +100,51 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None):
     execution_documents = view_model.get("open_execution_documents") or []
     attention = view_model.get("needs_attention") or []
 
-    st.subheader(f"Work Requests Follow-up ({len(work_requests)})")
-    _render_home_table(
-        st,
-        work_requests,
-        {
-            "reference": "Work Request",
-            "requester": "Requesting Department / Entity",
-            "equipment": "Equipment / Location",
-            "description": "Description",
-            "executing_department": "Executing Department",
-            "status": "Current Status",
-            "action_required": "Required Action",
-            "priority": "Priority",
-            "age_days": "Age (Days)",
-            "notes": "Notes",
-        },
-        key="planning_home_work_requests",
-        empty_message="No work requests require follow-up.",
-    )
+    if work_requests:
+        st.subheader(f"Work Requests Follow-up ({len(work_requests)})")
+        _render_home_table(
+            st,
+            work_requests,
+            {
+                "reference": "Work Request",
+                "requester": "Requesting Department / Entity",
+                "equipment": "Equipment / Location",
+                "description": "Description",
+                "executing_department": "Executing Department",
+                "status": "Current Status",
+                "action_required": "Required Action",
+                "priority": "Priority",
+                "age_days": "Age (Days)",
+                "notes": "Notes",
+            },
+            key="planning_home_work_requests",
+            empty_message="No work requests require follow-up.",
+        )
 
-    st.divider()
-    st.subheader(f"Open Execution Documents ({len(execution_documents)})")
-    _render_home_table(
-        st,
-        execution_documents,
-        {
-            "reference": "Document No.",
-            "type": "Type",
-            "work_request": "Work Request",
-            "executing_party": "Executing Party",
-            "work_equipment": "Equipment / Description",
-            "status": "Current Status",
-            "priority": "Priority",
-            "age_days": "Age (Days)",
-        },
-        key="planning_home_execution_documents",
-        empty_message="No open execution documents.",
-    )
+    if execution_documents:
+        if work_requests:
+            st.divider()
+        st.subheader(f"Open Execution Documents ({len(execution_documents)})")
+        _render_home_table(
+            st,
+            execution_documents,
+            {
+                "reference": "Document No.",
+                "type": "Type",
+                "work_request": "Work Request",
+                "executing_party": "Executing Party",
+                "work_equipment": "Equipment / Description",
+                "status": "Current Status",
+                "priority": "Priority",
+                "age_days": "Age (Days)",
+            },
+            key="planning_home_execution_documents",
+            empty_message="No open execution documents.",
+        )
 
     if attention:
-        st.divider()
+        if work_requests or execution_documents:
+            st.divider()
         st.subheader(f"Needs Attention ({len(attention)})")
         _render_home_table(
             st,
