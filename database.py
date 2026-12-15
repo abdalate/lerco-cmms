@@ -3599,50 +3599,144 @@ def list_groups(include_closed=False):
 # لا يعني اكتمال العمل ما دامت فيه مستندات أخرى لم تكتمل.
 # ----------------------------------------------------------------------------
 def _apply_daily_historical_state(docs, report_day, events):
-    """Project current WO/SR/TIR rows to their last known state at the end of report_day."""
+    """Replay document events to project WO/SR/TIR status and progress at report-day end."""
     by_doc = {}
     for event in events:
         by_doc.setdefault(event["doc_no"], []).append(event)
+
     for rows in docs.values():
         for row in rows:
-            history = by_doc.get(row["doc_no"], [])
-            status_events = [e for e in history if e["event"] in
-                             ("JOB_STATUS", "SR_STATUS", "TIR_STATUS", "TIR_SUBMITTED")]
-            progress_events = [e for e in history if e["event"] == "JOB_PROGRESS"]
-            status = status_events[-1]["new_value"] if status_events else "P"
-            if row["kind"] == "TIR" and any(e["event"] == "TIR_SUBMITTED" for e in status_events):
-                status = "C"
+            kind = row["kind"]
+            status = "P"
+            progress = 0
+            completion = None
+
+            for event in by_doc.get(row["doc_no"], []):
+                name = event["event"]
+                event_day = str(event.get("ts") or "")[:10] or None
+
+                if kind == "WO":
+                    if name == "JOB_STATUS":
+                        status = event.get("new_value") or status
+                        if status == "C":
+                            completion = event_day
+                            progress = 100
+                        else:
+                            completion = None
+                    elif name == "JOB_PROGRESS":
+                        try:
+                            progress = int(str(event.get("new_value") or "0").rstrip("%"))
+                        except (TypeError, ValueError):
+                            pass
+                    elif name == "JOB_RETURNED":
+                        status = "O"
+                        progress = min(progress, 90)
+                        completion = None
+
+                elif kind == "SR":
+                    if name == "SR_STATUS":
+                        status = event.get("new_value") or status
+                        if status == "C":
+                            completion = event_day
+                            progress = 100
+                        else:
+                            completion = None
+                    elif name == "SR_PROGRESS":
+                        try:
+                            progress = int(str(event.get("new_value") or "0").rstrip("%"))
+                        except (TypeError, ValueError):
+                            pass
+                    elif name == "SR_RETURNED":
+                        status = "O"
+                        progress = min(progress, 90)
+                        completion = None
+
+                elif kind == "TIR":
+                    is_form_status = name == "TIR_FORM_SAVED" and event.get("field") == "Status"
+                    if name == "TIR_STATUS" or is_form_status:
+                        next_status = event.get("new_value") or status
+                        if next_status in ("P", "O", "C"):
+                            status = next_status
+                            completion = event_day if status == "C" else None
+                            progress = _STEP_PCT.get(status, 0)
+                    elif name == "TIR_SUBMITTED":
+                        status = "C"
+                        completion = event_day
+                        progress = 100
+
             row["status"] = status or "P"
-            if progress_events:
-                try:
-                    row["progress"] = int(str(progress_events[-1]["new_value"]).rstrip("%"))
-                except (TypeError, ValueError):
-                    pass
-            if row["status"] == "C":
-                completion = next((e["ts"][:10] for e in reversed(status_events)
-                                   if e["event"] in ("JOB_STATUS", "SR_STATUS", "TIR_SUBMITTED")
-                                   and e.get("new_value") == "C"), None)
-                row["done_date"] = completion
-                row["end_date"] = completion
-                if row["kind"] != "TIR":
-                    row["progress"] = 100
-            else:
-                row["done_date"] = None
-                row["end_date"] = None
-                row["closed"] = False
+            row["progress"] = 100 if row["status"] == "C" else progress
+            row["done_date"] = completion if row["status"] == "C" else None
+            row["end_date"] = completion if row["status"] == "C" else None
+
             if row.get("start_date") and row["start_date"] > report_day:
                 row["start_date"] = None
-            if row.get("end_date") and row["end_date"] > report_day:
-                row["end_date"] = None
-            if row["kind"] == "WO":
+
+            # This flag is also historical: a later return/recompletion must not
+            # change whether the document completed on the selected report day.
+            row["closed_today"] = bool(
+                row["status"] == "C" and completion and completion == report_day
+            )
+            if kind == "WO":
                 accepted = row.get("accepted_date") or row.get("auto_closed_at")
-                row["closed"] = row["status"] == "C" and bool(accepted) and accepted[:10] <= report_day
-            elif row["kind"] == "SR":
+                row["closed"] = (
+                    row["status"] == "C" and bool(accepted)
+                    and str(accepted)[:10] <= report_day
+                )
+            elif kind == "SR":
                 accepted = row.get("accepted_date")
-                row["closed"] = row["status"] == "C" and bool(accepted) and accepted[:10] <= report_day
-            elif row["kind"] == "TIR":
+                row["closed"] = (
+                    row["status"] == "C" and bool(accepted)
+                    and str(accepted)[:10] <= report_day
+                )
+            elif kind == "TIR":
                 row["closed"] = row["status"] == "C"
+
     return docs
+
+
+def _apply_daily_work_request_history(work_requests, events):
+    """Replay parent Work Request workflow events to its state at the selected day."""
+    by_doc = {}
+    for event in events:
+        by_doc.setdefault(event["doc_no"], []).append(event)
+
+    for request in work_requests:
+        status = "NEW"
+        reviewed_at = None
+        reject_reason = None
+
+        for event in by_doc.get(request["doc_no"], []):
+            name = event["event"]
+            event_day = str(event.get("ts") or "")[:10] or None
+
+            if name == "WR_STATUS":
+                status = event.get("new_value") or status
+                if status in ("STUDY", "REJECTED", "CONVERTED", "SERVICE") and reviewed_at is None:
+                    reviewed_at = event_day
+            elif name == "WR_STUDY":
+                status = "STUDY"
+                if reviewed_at is None:
+                    reviewed_at = event_day
+            elif name == "WR_REJECTED":
+                status = "REJECTED"
+                reject_reason = event.get("note") or ""
+                if reviewed_at is None:
+                    reviewed_at = event_day
+            elif name == "WR_CONVERTED":
+                status = "CONVERTED"
+                if reviewed_at is None:
+                    reviewed_at = event_day
+            elif name == "WR_TO_SR" and status in ("NEW", "STUDY"):
+                status = "SERVICE"
+                if reviewed_at is None:
+                    reviewed_at = event_day
+
+        request["status"] = status
+        request["reviewed_at"] = reviewed_at
+        request["reject_reason"] = reject_reason
+
+    return work_requests
 
 
 def planning_daily_report(report_date):
@@ -3654,14 +3748,28 @@ def planning_daily_report(report_date):
     if doc_nos:
         marks = ",".join("?" for _ in doc_nos)
         history = query(
-            f"SELECT doc_no, ts, event, old_value, new_value FROM events "
+            f"SELECT doc_no, ts, event, field, old_value, new_value FROM events "
             f"WHERE doc_no IN ({marks}) AND substr(ts,1,10)<=? "
-            "AND event IN ('JOB_STATUS','SR_STATUS','TIR_STATUS','TIR_SUBMITTED','JOB_PROGRESS') "
+            "AND event IN ('JOB_STATUS','JOB_PROGRESS','JOB_RETURNED',"
+            "'SR_STATUS','SR_PROGRESS','SR_RETURNED','TIR_STATUS','TIR_FORM_SAVED','TIR_SUBMITTED') "
             "ORDER BY ts, id",
             (*doc_nos, d),
         )
         _apply_daily_historical_state(docs, d, history)
+
     wrs = query("SELECT * FROM work_requests WHERE doc_date<=? ORDER BY doc_date, doc_no", (d,))
+    wr_nos = [row["doc_no"] for row in wrs]
+    if wr_nos:
+        wr_marks = ",".join("?" for _ in wr_nos)
+        wr_history = query(
+            f"SELECT doc_no, ts, event, note, old_value, new_value FROM events "
+            f"WHERE doc_no IN ({wr_marks}) AND substr(ts,1,10)<=? "
+            "AND event IN ('WR_STATUS','WR_STUDY','WR_REJECTED','WR_CONVERTED','WR_TO_SR') "
+            "ORDER BY ts, id",
+            (*wr_nos, d),
+        )
+        _apply_daily_work_request_history(wrs, wr_history)
+
     entries = {w["doc_no"]: _wr_entry(w, docs.get(w["doc_no"], [])) for w in wrs}
     gmap = {g["group_no"]: g for g in query("SELECT * FROM work_groups")}
 
