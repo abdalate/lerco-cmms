@@ -1475,10 +1475,20 @@ def test_non_working_day_allows_emergency_hours_without_attendance(monkeypatch):
         wo, day, workers=2, tech_hours=12, ot_hours=2,
         actor="M", actor_dept="M",
     )
+    set_approved_headcount("M", 5)
+    db.save_manpower(
+        day, "M", actor_dept="M", technicians=1, shift_rest=4,
+    )
+    manpower = db.get_manpower(day, "M")
+    assert manpower["approved"] == 5
+    assert manpower["technicians"] == 1
+    assert manpower["shift_rest"] == 4
+
     capacity = db.get_daily_labor_capacity(day, "M")
     assert capacity["is_non_working_day"] is True
     assert capacity["attendance_required"] is False
     assert capacity["used"] == 12
+    assert capacity["capacity"] == db._shift_hours_per_day()
 
 
 def test_maintenance_departments_require_shared_day_type_and_can_record_rest_day_work(monkeypatch):
