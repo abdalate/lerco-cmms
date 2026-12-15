@@ -2177,10 +2177,13 @@ def request_daily_workday_type_change(work_date, requested_type, reason, actor, 
             raise ValueError("The requested type is already the current day type")
         pending = conn.execute(
             "SELECT id FROM daily_workday_type_change_requests "
-            "WHERE work_date=? AND status='PENDING'", (day,)
+            "WHERE work_date=? AND requested_dept=? AND status='PENDING'",
+            (day, actor_dept)
         ).fetchone()
         if pending:
-            raise ValueError("A correction request for this date is already awaiting Admin review")
+            raise ValueError(
+                "Your department already has an objection awaiting Admin review for this date."
+            )
         cur = conn.execute(
             "INSERT INTO daily_workday_type_change_requests("
             "work_date,current_type,requested_type,reason,requested_by,requested_dept) "
