@@ -2935,8 +2935,7 @@ def get_manpower(report_date, dept):
 # التقرير اليومي لقسم صيانة واحد
 # ----------------------------------------------------------------------------
 def daily_report(dept, report_date):
-    """الأعمال المفتوحة (معلق/مستمر) حتى التاريخ + المكتملة في نفس اليوم،
-    مع ساعات اليوم المستهلكة من سجل العمالة."""
+    """Snapshot of jobs as they stood at the end of report_date, with that day's labor hours."""
     d = _iso(report_date)
     rows = query(
         """
@@ -2952,16 +2951,48 @@ def daily_report(dept, report_date):
                    FROM labor_log WHERE work_date=? GROUP BY job_no) l
                ON l.job_no = j.doc_no
         WHERE j.exec_dept=? AND j.doc_date<=?
-           AND (j.start_date IS NULL OR j.start_date<=?)
-           AND (j.status!='C' OR j.end_date=?)
-         ORDER BY j.doc_date, j.doc_no
-         """, (d, dept, d, d, d))
+        ORDER BY j.doc_date, j.doc_no
+        """, (d, dept, d))
+    doc_nos = [r["doc_no"] for r in rows]
+    history = {}
+    if doc_nos:
+        marks = ",".join("?" for _ in doc_nos)
+        events = query(
+            f"SELECT doc_no, ts, event, old_value, new_value FROM events "
+            f"WHERE doc_no IN ({marks}) AND substr(ts,1,10)<=? "
+            "AND event IN ('JOB_STATUS','JOB_PROGRESS') ORDER BY ts, id",
+            (*doc_nos, d),
+        )
+        for event in events:
+            history.setdefault(event["doc_no"], []).append(event)
+
     for r in rows:
+        events = history.get(r["doc_no"], [])
+        status_events = [e for e in events if e["event"] == "JOB_STATUS"]
+        progress_events = [e for e in events if e["event"] == "JOB_PROGRESS"]
+        # A newly issued job starts in Pending with zero progress until its first
+        # recorded status/progress change. Never use today's mutable row as history.
+        r["status"] = status_events[-1]["new_value"] if status_events else "P"
+        r["status"] = r["status"] or "P"
+        r["progress"] = 0
+        if progress_events:
+            try:
+                r["progress"] = int(str(progress_events[-1]["new_value"]).rstrip("%"))
+            except (TypeError, ValueError):
+                r["progress"] = 0
+        if r["status"] == "C":
+            r["progress"] = 100
+            completion = next((e["ts"][:10] for e in reversed(status_events)
+                               if e.get("new_value") == "C"), None)
+            r["end_date"] = completion
+        elif r.get("end_date") and r["end_date"] > d:
+            r["end_date"] = None
+        if r.get("start_date") and r["start_date"] > d:
+            r["start_date"] = None
         r["equip"] = equipment_label(r["tag_no"], r["equipment_name"], r["location"])
         if not r["cat_set"]:
             r["category"] = ""
     return rows
-
 
 def stats(doc_type=None):
     """doc_type='WO' لتقارير التخطيط العامة (بطاقات العمل السريع لا تمر على التخطيط)."""
