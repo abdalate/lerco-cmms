@@ -4,8 +4,13 @@
 def render_maintenance_home(
     *, st, db, date, dept, render_kpi_cards, job_rows,
     apply_table_controls, record_browser, table_height, job_readonly,
+    render_home_daily_workday_settings=None,
 ):
     """Render maintenance work-order KPIs and the open work register."""
+    st.header(f"{db.dept_en(dept)} — Home")
+    st.caption(f"Current operational status · {date.today().strftime('%d %b %Y')}")
+    if render_home_daily_workday_settings:
+        render_home_daily_workday_settings()
     g = db.maint_overview(dept)
     all_open = sum(len(g[k]) for k in ("new", "ready", "waiting_sr", "in_progress", "awaiting"))
     today_capacity = db.get_daily_labor_capacity(date.today(), dept)
