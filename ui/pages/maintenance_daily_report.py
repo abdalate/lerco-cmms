@@ -64,6 +64,11 @@ def render_maintenance_daily_report(
     ot_total = sum((r["ot"] or 0) for r in rows)
     cont_total = sum((r["cont"] or 0) for r in rows)
     total = spv_total + tech_total + ot_total + cont_total
+    if capacity.get("is_non_working_day"):
+        if total > 0:
+            st.warning(f"Emergency work recorded on this non-working day: {total:g} actual hours.")
+        else:
+            st.info("No emergency work hours were recorded on this non-working day.")
     st.subheader("Consumed Man-Hours Breakdown")
     consumed_metrics = [
         ("Supervisor Used", f"{spv_total:g} h", "Supervisor hours in this daily report", "", "hours"),
