@@ -348,6 +348,44 @@ def test_daily_report_excludes_jobs_that_start_after_selected_date(today):
     assert job_no in {row["doc_no"] for row in db.daily_report("M", later_start)}
 
 
+def test_daily_report_uses_status_and_progress_as_of_selected_date(today):
+    from datetime import timedelta
+
+    job_no = db.create_job(
+        "JC", today, "M", "Historical daily report snapshot test",
+        actor="REF", requesting_dept="REF",
+    )
+    next_day = today + timedelta(days=1)
+    with db.tx() as conn:
+        conn.execute(
+            "UPDATE jobs SET status='P', progress=75, start_date=?, end_date=NULL WHERE doc_no=?",
+            (today.isoformat(), job_no),
+        )
+        conn.execute(
+            "INSERT INTO events(doc_no,ts,event,old_value,new_value) VALUES(?,?,?,?,?)",
+            (job_no, today.isoformat() + "T10:00:00", "JOB_STATUS", "P", "O"),
+        )
+        conn.execute(
+            "INSERT INTO events(doc_no,ts,event,old_value,new_value) VALUES(?,?,?,?,?)",
+            (job_no, today.isoformat() + "T11:00:00", "JOB_PROGRESS", "0", "25"),
+        )
+        conn.execute(
+            "INSERT INTO events(doc_no,ts,event,old_value,new_value) VALUES(?,?,?,?,?)",
+            (job_no, next_day.isoformat() + "T10:00:00", "JOB_STATUS", "O", "P"),
+        )
+        conn.execute(
+            "INSERT INTO events(doc_no,ts,event,old_value,new_value) VALUES(?,?,?,?,?)",
+            (job_no, next_day.isoformat() + "T11:00:00", "JOB_PROGRESS", "25", "75"),
+        )
+
+    first_day = {row["doc_no"]: row for row in db.daily_report("M", today)}[job_no]
+    second_day = {row["doc_no"]: row for row in db.daily_report("M", next_day)}[job_no]
+    assert first_day["status"] == "O"
+    assert first_day["progress"] == 25
+    assert second_day["status"] == "P"
+    assert second_day["progress"] == 75
+
+
 def test_daily_report_available_hours_breakdown(today):
     work_day = today + timedelta(days=100)
     set_approved_headcount("M", 3)
