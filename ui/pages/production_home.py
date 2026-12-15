@@ -1,7 +1,7 @@
 """Home page for a Production requesting department."""
 
 
-def render_production_home(*, st, db, date, dept, render_kpi_cards, render_my_requests):
+def render_production_home(*, st, db, date, dept, render_kpi_cards, render_my_requests, render_home_daily_workday_settings=None):
     """Render concise Production KPIs and the department's request register."""
     counts = {r["status"]: int(r["n"] or 0) for r in db.query(
         "SELECT status, COUNT(*) n FROM work_requests WHERE requesting_dept=? GROUP BY status",
@@ -37,6 +37,8 @@ def render_production_home(*, st, db, date, dept, render_kpi_cards, render_my_re
 
     st.header(f"{db.dept_en(dept)} — Home")
     st.caption(f"Key operational indicators · {today_iso}")
+    if render_home_daily_workday_settings:
+        render_home_daily_workday_settings()
     render_kpi_cards(st, [
         ("Total Work Requests", sum(counts.values()), "All requests submitted by this department", "", "request"),
         ("New Requests", counts.get("NEW", 0), "Requests awaiting Planning review", "", "clock"),
