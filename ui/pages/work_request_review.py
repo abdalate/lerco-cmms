@@ -20,6 +20,23 @@ def _request_review_bucket(status, workflow_step):
     return "Pending Review"
 
 
+def _request_review_status(status, workflow_step, workflow_stage=""):
+    """Display the lifecycle state independently from the stored request submission code."""
+    if status == "REJECTED":
+        return "Rejected"
+    if status == "CLOSED" or workflow_step >= 6:
+        return "Closed"
+    if workflow_step == 5:
+        if "Requester Closure" in workflow_stage:
+            return "Completed — Awaiting Requester Closure"
+        return "Completed — Awaiting Requester Acceptance"
+    if workflow_step >= 3:
+        return "In Progress"
+    if status == "STUDY" or workflow_step == 2:
+        return "Under Review"
+    return "New"
+
+
 def render_work_request_review(
     *,
     st, db, ROLE, MAINT, NEED_LABELS, with_equip, ex_label, fmt_prio,
@@ -57,9 +74,8 @@ def render_work_request_review(
         workflow = workflow_by_wr.get(w["doc_no"], {})
         workflow_step = int(workflow.get("step") or 0)
         bucket = _request_review_bucket(w.get("status"), workflow_step)
-        display_status = (
-            workflow.get("stage")
-            or db.WR_STATUS.get(w.get("status"), w.get("status") or "—")
+        display_status = _request_review_status(
+            w.get("status"), workflow_step, workflow.get("stage") or ""
         )
         request_rows.append(dict(
             w,
@@ -171,8 +187,8 @@ def render_work_request_review(
                 (info[0]["step"], info[0]["stage"])
                 if info else db.wr_stage(w)
             )
-            request_status = stage_label or db.WR_STATUS.get(
-                w.get("doc_status"), w.get("doc_status") or "—"
+            request_status = _request_review_status(
+                w.get("doc_status"), stage_no, stage_label or ""
             )
 
             jobs, srs = db.wr_children(w["doc_no"])
