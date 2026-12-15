@@ -1,6 +1,27 @@
 """Focused tests for Planning home status-filter behavior."""
 
 from ui.planning import _filter_status_rows, _next_metric_filter
+from ui.pages.work_request_review import _request_review_bucket
+
+
+def test_inspection_based_request_leaves_pending_review_when_inspection_is_issued():
+    assert _request_review_bucket("NEW", 3) == "Converted — Follow-up"
+
+
+def test_completed_inspection_waiting_for_requester_is_shown_as_follow_up():
+    assert _request_review_bucket("NEW", 5) == "Converted — Follow-up"
+
+
+def test_requester_closed_work_request_uses_closed_filter():
+    assert _request_review_bucket("CLOSED", 6) == "Closed"
+
+
+def test_completed_and_accepted_child_documents_use_closed_filter():
+    assert _request_review_bucket("CONVERTED", 6) == "Closed"
+
+
+def test_unprocessed_request_remains_in_pending_review():
+    assert _request_review_bucket("NEW", 1) == "Pending Review"
 
 
 def test_clicking_another_metric_selects_that_filter():
