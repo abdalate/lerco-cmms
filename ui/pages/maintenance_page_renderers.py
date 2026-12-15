@@ -4,7 +4,7 @@
 def create_maintenance_page_renderers(
     *,
     st, db, pd, date, role, dept_user, maint_depts, manpower_labels,
-    render_maintenance_home, render_daily_work_hours,
+    render_maintenance_home, render_home_daily_workday_settings, render_daily_work_hours,
     render_maintenance_daily_report, render_service_requests,
     render_planning_settings, render_kpi_cards, job_rows,
     apply_table_controls, record_browser, table_height, job_readonly,
@@ -17,6 +17,7 @@ def create_maintenance_page_renderers(
     def page_maint_home():
         render_maintenance_home(
             st=st, db=db, date=date, dept=role,
+            render_home_daily_workday_settings=render_home_daily_workday_settings,
             render_kpi_cards=render_kpi_cards, job_rows=job_rows,
             apply_table_controls=apply_table_controls, record_browser=record_browser,
             table_height=table_height, job_readonly=job_readonly,
