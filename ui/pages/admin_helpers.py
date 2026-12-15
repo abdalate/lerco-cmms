@@ -197,7 +197,7 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
                 except (ValueError, PermissionError) as exc:
                     st.error(str(exc))
 
-        st.subheader("Shared Daily Workday Type — Correction Requests")
+        st.subheader("Shared Daily Workday Type — Requests and Objections")
         st.caption(
             "The department that initially selected the shared day type may submit a correction "
             "request if it discovers an error. Other departments may submit objections. "
@@ -272,7 +272,7 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
 
         request_history = db.list_daily_workday_type_change_requests(None)
         if request_history:
-            st.subheader("Correction Request History")
+            st.subheader("Day-Type Request History")
             st.dataframe(pd.DataFrame([{
                 "Request": r["id"], "Date": r["work_date"],
                 "Current Type at Request": db.DAILY_WORKDAY_TYPE_LABELS[r["current_type"]],
