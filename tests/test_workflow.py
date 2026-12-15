@@ -1489,6 +1489,7 @@ def test_non_working_day_allows_emergency_hours_without_attendance(monkeypatch):
     assert capacity["attendance_required"] is False
     assert capacity["used"] == 12
     assert capacity["capacity"] == db._shift_hours_per_day()
+    assert capacity["used"] > capacity["capacity"]
 
 
 def test_maintenance_departments_require_shared_day_type_and_can_record_rest_day_work(monkeypatch):
