@@ -891,7 +891,7 @@ def test_work_group_reassignment_logs_unlink_and_link_once(today):
     assert wr in db.related_docs(new_group)
 
 
-def test_work_group_timeline_keeps_historical_members_after_unlink(today):
+def test_work_group_related_members_remain_linked_after_unlink(today):
     wr = db.create_wr(today, "REF", "M", "Grouped repair", tag_no="TL-WG-01", actor="REF")
     group = db.create_group(today, "Grouped repair", requesting_dept="REF",
                             tag_no="TL-WG-01", actor="PLN", wr_nos=[wr])
@@ -932,7 +932,7 @@ def test_job_card_source_link_requires_matching_requesting_department(today):
     assert [e["note"] for e in db.timeline(wr) if e["event"] == "WR_FROM_JC"] == [jc, second]
 
 
-def test_job_card_source_relationship_is_visible_from_both_sides(today):
+def test_job_card_source_relationship_remains_linked_with_separate_timelines(today):
     jc = db.create_job("JC", today, "M", "Follow-up repair", requesting_dept="REF",
                        actor="REF", tag_no="TL-JC-01")
     db.close_job_planning(jc, "OTHER", "Requires planning", "M")
