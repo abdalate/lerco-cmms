@@ -11,6 +11,15 @@ REVIEW_VIEWS = {
 }
 
 
+def _request_review_bucket(status, workflow_step):
+    """Filter a WR by its actual child-document workflow, not its original submission code."""
+    if status in ("REJECTED", "CLOSED") or workflow_step >= 6:
+        return "Closed"
+    if workflow_step >= 3:
+        return "Converted — Follow-up"
+    return "Pending Review"
+
+
 def render_work_request_review(
     *,
     st, db, ROLE, MAINT, NEED_LABELS, with_equip, ex_label, fmt_prio,
@@ -21,14 +30,6 @@ def render_work_request_review(
 ):
     st.markdown("## Work Request Review")
     st.caption("Browse requests by status, then select a request to view its details and available actions.")
-    cnt = {k: db.query(
-        "SELECT COUNT(*) n FROM work_requests WHERE status IN (%s)" %
-        ",".join("?" * len(v[1])), v[1]
-    )[0]["n"] for k, v in REVIEW_VIEWS.items()}
-    cnt["closed"] = db.query(
-        "SELECT COUNT(*) n FROM work_requests WHERE status='CLOSED'"
-    )[0]["n"]
-
     all_statuses = tuple(dict.fromkeys(code for _, codes in REVIEW_VIEWS.values() for code in codes))
     wrs = db.query(
         "SELECT * FROM work_requests WHERE status IN (%s) "
@@ -39,14 +40,45 @@ def render_work_request_review(
         st.success("No Work Requests recorded.")
         return
 
-    rows = with_equip([dict(w, req=(w.get("requesting_entity") or db.dept_en(w["requesting_dept"])),
-                            src=("External" if w["requesting_dept"] == "OTH" else
-                                 "Maintenance" if w["requesting_dept"] in MAINT else "Production"),
-                            ex=ex_label(w["exec_dept"], True),
-                            need_ar=NEED_LABELS.get(w["need"], w["need"] or ""),
-                            prio=fmt_prio(w["priority"]),
-                            status=w["status"],
-                            st_ar=db.WR_STATUS.get(w["status"], w["status"])) for w in wrs])
+    # Derive the displayed state and filter from linked execution documents,
+    # including Inspection Requests. The parent row can remain NEW in storage
+    # when Planning has issued an inspection-only request.
+    workflow_by_wr = {}
+    requesting_departments = sorted({
+        row["requesting_dept"] for row in wrs if row.get("requesting_dept")
+    })
+    for requesting_dept in requesting_departments:
+        for item in db.my_items(requesting_dept):
+            if item.get("kind") == "WR":
+                workflow_by_wr[item["doc_no"]] = item
+
+    request_rows = []
+    for w in wrs:
+        workflow = workflow_by_wr.get(w["doc_no"], {})
+        workflow_step = int(workflow.get("step") or 0)
+        bucket = _request_review_bucket(w.get("status"), workflow_step)
+        display_status = (
+            workflow.get("stage")
+            or db.WR_STATUS.get(w.get("status"), w.get("status") or "—")
+        )
+        request_rows.append(dict(
+            w,
+            req=(w.get("requesting_entity") or db.dept_en(w["requesting_dept"])),
+            src=("External" if w["requesting_dept"] == "OTH" else
+                 "Maintenance" if w["requesting_dept"] in MAINT else "Production"),
+            ex=ex_label(w["exec_dept"], True),
+            need_ar=NEED_LABELS.get(w["need"], w["need"] or ""),
+            prio=fmt_prio(w["priority"]),
+            status=bucket,
+            st_ar=display_status,
+            workflow_step=workflow_step,
+        ))
+    cnt = {
+        "pending": sum(1 for row in request_rows if row["status"] == "Pending Review"),
+        "follow": sum(1 for row in request_rows if row["status"] == "Converted — Follow-up"),
+        "closed": sum(1 for row in request_rows if row["status"] == "Closed"),
+    }
+    rows = with_equip(request_rows)
     rename = {"doc_no": "No.", "doc_date": "Date", "src": "Source",
               "req": "Requester", "st_ar": "Status", "ex": "Executor",
               "equip": "Equipment", "description": "Description",
@@ -69,10 +101,10 @@ def render_work_request_review(
                                            else f"{value} ({cnt['closed']})" if value == "Closed"
                                            else value),
              "predicate": lambda row, value: (
-                 row.get("status") in REVIEW_VIEWS["pending"][1] if value == "Pending Review"
-                 else row.get("status") in REVIEW_VIEWS["follow"][1] if value == "Converted — Follow-up"
-                 else row.get("status") == "CLOSED" if value == "Closed"
-                 else row.get("status") in REVIEW_VIEWS["all"][1])},
+                 row.get("status") == "Pending Review" if value == "Pending Review"
+                 else row.get("status") == "Converted — Follow-up" if value == "Converted — Follow-up"
+                 else row.get("status") == "Closed" if value == "Closed"
+                 else True)},
             {"key": "priority", "label": "Priority", "field": "prio"},
             {"key": "requester", "label": "Requesting Department / Entity", "field": "req"},
             {"key": "executor", "label": "Executing Department", "field": "ex"},
@@ -133,11 +165,13 @@ def render_work_request_review(
                 or db.dept_label(w.get("requesting_dept"))
                 or "—"
             )
-            request_status = db.WR_STATUS.get(w.get("status"), w.get("status") or "—")
             info = db.my_items(w["requesting_dept"], only=w["doc_no"])
             stage_no, stage_label = (
                 (info[0]["step"], info[0]["stage"])
                 if info else db.wr_stage(w)
+            )
+            request_status = stage_label or db.WR_STATUS.get(
+                w.get("status"), w.get("status") or "—"
             )
 
             jobs, srs = db.wr_children(w["doc_no"])
@@ -288,7 +322,7 @@ def render_work_request_review(
                 elif w_closed:
                     st.caption("This Work Request is closed and cannot receive additional documents.")
                 else:
-                    done_st = w.get("status") in ("CONVERTED", "SERVICE")
+                    done_st = w.get("status") in ("CONVERTED", "SERVICE") or bool(jobs or srs or tirs)
                     buttons = st.columns(3)
                     need = w.get("need") or ""
                     if buttons[0].button(
@@ -309,7 +343,7 @@ def render_work_request_review(
                     ):
                         dlg_tir(w)
 
-                    if w.get("status") in ("NEW", "STUDY"):
+                    if w.get("status") in ("NEW", "STUDY") and not (jobs or srs or tirs):
                         review_cols = st.columns(2)
                         if w.get("status") == "NEW" and review_cols[0].button(
                             "🔎 Start Review", key=f"study_{w['doc_no']}",
