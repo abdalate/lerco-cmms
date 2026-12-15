@@ -2306,6 +2306,11 @@ def auto_suspend_unworked_work_orders(as_of=None, from_date=None):
                             conn, job["doc_no"], "JOB_STATUS", "SYSTEM", reason,
                             field="Status", old_value="O", new_value="P",
                         )
+                        if int(job["progress"] or 0) != 0:
+                            log_event(
+                                conn, job["doc_no"], "JOB_PROGRESS", "SYSTEM", "0%",
+                                field="Progress %", old_value=job["progress"], new_value=0,
+                            )
                         log_event(
                             conn, job["doc_no"], "JOB_PENDING", "SYSTEM", reason,
                             field="Status", old_value="O", new_value="P",
