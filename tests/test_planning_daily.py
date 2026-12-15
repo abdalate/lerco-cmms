@@ -1,5 +1,6 @@
 """Historical snapshot projection for the Planning Daily report."""
 
+from copy import deepcopy
 from datetime import datetime, timedelta
 
 import database as db
@@ -110,12 +111,14 @@ def test_planning_daily_projection_reconstructs_tir_status_and_progress():
          "old_value": "O", "new_value": "C"},
     ]
 
-    before = _apply_daily_historical_state(docs, "2026-02-01", [])
+    # Each projection must start from the same unmodified current-state fixture.
+    # The helper intentionally updates rows in place, so retain independent snapshots.
+    before = _apply_daily_historical_state(deepcopy(docs), "2026-02-01", [])
     during = _apply_daily_historical_state(
-        docs, "2026-02-02", _events_through(events, "2026-02-02")
+        deepcopy(docs), "2026-02-02", _events_through(events, "2026-02-02")
     )
     complete = _apply_daily_historical_state(
-        docs, "2026-02-03", _events_through(events, "2026-02-03")
+        deepcopy(docs), "2026-02-03", _events_through(events, "2026-02-03")
     )
 
     assert (before["WR-1"][0]["status"], before["WR-1"][0]["progress"]) == ("P", 0)
