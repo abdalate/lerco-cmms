@@ -2417,6 +2417,18 @@ def auto_classify_unselected_days(as_of=None, from_date=None):
     return classified
 
 
+def list_auto_classified_non_working_days(limit=30):
+    """Show recent system-classified rest days that Admin may need to verify."""
+    return query(
+        "SELECT h.work_date,h.reason,h.created_at "
+        "FROM daily_workday_type_history h "
+        "JOIN daily_workday_types d ON d.work_date=h.work_date "
+        "WHERE h.action='AUTO_NON_WORKING' AND d.day_type='NON_WORKING' "
+        "ORDER BY h.work_date DESC LIMIT ?",
+        (max(1, min(int(limit), 100)),),
+    )
+
+
 def list_unclassified_active_workdays(as_of=None):
     """List recent dates with four-department activity but no shared day classification."""
     today = _as_date(as_of or NOW_FN().date())
