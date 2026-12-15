@@ -272,16 +272,37 @@ def test_daily_workday_type_correction_can_be_rejected():
     db.admin_logout(token)
 
 
-def test_non_working_day_allows_manpower_without_attendance_distribution():
+def test_non_working_day_requires_balanced_manpower_but_not_normal_capacity():
     from datetime import date
+
     day = date(2098, 4, 15)
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+    db.set_department_approved("M", 5, token)
+    db.admin_logout(token)
+
     db.set_daily_workday_type(day, "NON_WORKING", "Mechanical User", "M")
-    db.save_manpower(day, "M", actor_dept="M", technicians=3, supervisors=1,
-                     contract=2, leave_n=1)
+    db.save_manpower(
+        day, "M", actor_dept="M", technicians=3, supervisors=1,
+        contract=2, shift_rest=2,
+    )
     manpower = db.get_manpower(day, "M")
+    assert manpower["approved"] == 5
     assert manpower["technicians"] == 3
+    assert manpower["shift_rest"] == 2
     assert manpower["supervisors"] == 1
     assert manpower["contract"] == 2
+
+    with pytest.raises(ValueError, match="account for all 5 approved technicians"):
+        db.save_manpower(
+            day, "M", actor_dept="M", technicians=3, supervisors=1,
+            contract=2, shift_rest=1,
+        )
+
     capacity = db.get_daily_labor_capacity(day, "M")
     assert capacity["is_non_working_day"] is True
     assert capacity["attendance_required"] is False
