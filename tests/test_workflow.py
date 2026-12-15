@@ -1132,7 +1132,7 @@ def test_work_request_stays_open_after_inspection_dispatch_until_requester_close
     assert db.wr_ready_for_requester_close(wr)
 
     item = db.my_items("REF", only=wr)[0]
-    assert item["step"] == 4
+    assert item["step"] == 5
     assert item["stage"] == "Inspection report sent — awaiting requester closure"
 
     with pytest.raises(ValueError, match="Only the requesting department"):
@@ -1141,7 +1141,7 @@ def test_work_request_stays_open_after_inspection_dispatch_until_requester_close
     db.accept_wr(wr, actor="REF")
     assert db.is_wr_closed(wr)
     closed_item = db.my_items("REF", only=wr)[0]
-    assert closed_item["step"] == 5
+    assert closed_item["step"] == 6
     assert closed_item["stage"] == "Closed — accepted by requesting department"
     accepted = db.query(
         "SELECT accepted_date, accepted_by FROM work_requests WHERE doc_no=?",
