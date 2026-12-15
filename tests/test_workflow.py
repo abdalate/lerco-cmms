@@ -344,8 +344,12 @@ def test_daily_report_excludes_jobs_that_start_after_selected_date(today):
             (later_start.isoformat(), job_no),
         )
 
-    assert job_no not in {row["doc_no"] for row in db.daily_report("M", today)}
-    assert job_no in {row["doc_no"] for row in db.daily_report("M", later_start)}
+    before_start = {row["doc_no"]: row for row in db.daily_report("M", today)}[job_no]
+    on_start = {row["doc_no"]: row for row in db.daily_report("M", later_start)}[job_no]
+    assert before_start["status"] == "P"
+    assert before_start["progress"] == 0
+    assert before_start["start_date"] is None
+    assert on_start["doc_no"] == job_no
 
 
 def test_daily_report_uses_status_and_progress_as_of_selected_date(today):
