@@ -3247,6 +3247,7 @@ def create_group(doc_date, title, requesting_dept=None, tag_no=None,
     """عمل رئيسي جديد؛ يُربط عند الإنشاء بطلبات عمل (WR) فقط."""
     if actor != "PLN":
         raise ValueError("Only Planning can create Work Groups")
+    _require_daily_workday_type(_today(), actor, "creating Work Groups")
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
     if not _clean(title):
         raise ValueError("Work title is required")
@@ -3265,6 +3266,7 @@ def create_group(doc_date, title, requesting_dept=None, tag_no=None,
 
 def link_to_group(wr_no, group_no, actor=None):
     """يربط طلب عمل بعمل رئيسي (group_no=None لفك الربط)."""
+    _require_daily_workday_type(_today(), actor, "linking Work Requests to Work Groups")
     with tx() as conn:
         _link_wr(conn, wr_no, group_no, actor)
 
@@ -3964,6 +3966,7 @@ def tir_sent_for_wr(wr_no):
 
 def link_wr_to_tir(wr_no, tir_no, actor=None):
     """طلب عمل جديد من الجهة الطالبة لتنفيذ توصيات تقرير تفتيش أُرسل إليها."""
+    _require_daily_workday_type(_today(), actor, "linking Work Requests to Inspection reports")
     with tx() as conn:
         t = conn.execute("SELECT sent_at, sent_with_recs, wr_no FROM inspection_reports WHERE doc_no=?",
                          (tir_no,)).fetchone()
@@ -4596,6 +4599,7 @@ def plan_keep(code, reason, actor):
     """يسجل قرار التخطيط: البند غير المنفذ يبقى في خطته مع السبب (يمكن تحديث السبب لاحقاً)."""
     if actor != "PLN":
         raise ValueError("Only Planning & Programming can decide on overdue plan items")
+    _require_daily_workday_type(_today(), actor, "recording annual-plan retention decisions")
     reason = " ".join((reason or "").split())
     if not reason:
         raise ValueError("Enter a retention reason — required")
