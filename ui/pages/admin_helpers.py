@@ -141,9 +141,11 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
             key="admin_direct_day_type_date",
         )
         existing_type = db.get_daily_workday_type(correction_date)
+        correction_revision = (
+            (existing_type.get("updated_at") or "saved") if existing_type else "new"
+        )
         correction_widget_key = (
-            f"admin_direct_day_type_{correction_date.isoformat()}_"
-            f"{existing_type.get('updated_at') or 'new' if existing_type else 'new'}"
+            f"admin_direct_day_type_{correction_date.isoformat()}_{correction_revision}"
         )
         if existing_type:
             st.caption(
