@@ -1670,7 +1670,7 @@ def test_admin_rest_day_correction_restores_work_orders_auto_suspended_for_that_
     assert "Automatically moved to Pending" not in (restored["remarks"] or "")
     timeline = db.timeline(wo)
     assert any(
-        event["event"] == "JOB_STATUS"
+        event["event"] == "JOB_STARTED"
         and event["actor"] == "admin"
         and event["old_value"] == "P"
         and event["new_value"] == "O"
