@@ -2432,6 +2432,8 @@ def list_auto_classified_non_working_days(limit=30):
         "FROM daily_workday_type_history h "
         "JOIN daily_workday_types d ON d.work_date=h.work_date "
         "WHERE h.action='AUTO_NON_WORKING' AND d.day_type='NON_WORKING' "
+        "AND h.id=(SELECT MAX(h2.id) FROM daily_workday_type_history h2 "
+        "WHERE h2.work_date=h.work_date) "
         "ORDER BY h.work_date DESC LIMIT ?",
         (max(1, min(int(limit), 100)),),
     )
