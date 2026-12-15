@@ -1481,6 +1481,55 @@ def test_non_working_day_allows_emergency_hours_without_attendance(monkeypatch):
     assert capacity["used"] == 12
 
 
+def test_maintenance_departments_require_shared_day_type_and_can_record_rest_day_work(monkeypatch):
+    from datetime import date, datetime
+
+    day = date(2098, 6, 3)
+    monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(day, datetime.min.time()))
+
+    with pytest.raises(ValueError, match="shared day type has not been set"):
+        db.create_wr(
+            day, "M", "E", "Electrical emergency request",
+            tag_no="DAYTYPE-MAINT-GATE-01", actor="M",
+        )
+
+    # Electrical is the first department to classify the shared day.
+    db.set_daily_workday_type(day, "NON_WORKING", "Electrical User", "E")
+
+    # The selecting department cannot object to its own classification.
+    with pytest.raises(ValueError, match="another department"):
+        db.request_daily_workday_type_change(
+            day, "NORMAL", "Same-department objection", "Electrical User", "E"
+        )
+
+    # Mechanical can object; this does not change the active non-working type.
+    objection_id = db.request_daily_workday_type_change(
+        day, "NORMAL", "Mechanical considers this a regular workday",
+        "Mechanical User", "M",
+    )
+    assert objection_id
+    assert db.get_daily_workday_type(day)["day_type"] == "NON_WORKING"
+
+    # Work remains possible as an emergency while the Admin decision is pending.
+    wr = db.create_wr(
+        day, "M", "E", "Electrical emergency request",
+        tag_no="DAYTYPE-MAINT-GATE-01", actor="M",
+    )
+    wo = db.create_job(
+        "WO", day, "E", "Electrical emergency repair",
+        wr_no=wr, actor="PLN", tag_no="DAYTYPE-MAINT-GATE-01",
+    )
+    db.set_stock_checked(wo, True, actor="E")
+    db.set_daily_labor(
+        wo, day, workers=2, tech_hours=10, ot_hours=2,
+        actor="Electrical User", actor_dept="E",
+    )
+    capacity = db.get_daily_labor_capacity(day, "E")
+    assert capacity["is_non_working_day"] is True
+    assert capacity["attendance_required"] is False
+    assert capacity["used"] == 10
+
+
 
 def test_auto_suspend_only_runs_for_unworked_normal_days(monkeypatch):
     from datetime import date, datetime, timedelta
