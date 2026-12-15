@@ -2960,7 +2960,7 @@ def daily_report(dept, report_date):
         events = query(
             f"SELECT doc_no, ts, event, old_value, new_value FROM events "
             f"WHERE doc_no IN ({marks}) AND substr(ts,1,10)<=? "
-            "AND event IN ('JOB_STATUS','JOB_PROGRESS') ORDER BY ts, id",
+            "AND event IN ('JOB_STATUS','JOB_PROGRESS','JOB_RETURNED') ORDER BY ts, id",
             (*doc_nos, d),
         )
         for event in events:
@@ -2968,25 +2968,36 @@ def daily_report(dept, report_date):
 
     for r in rows:
         events = history.get(r["doc_no"], [])
-        status_events = [e for e in events if e["event"] == "JOB_STATUS"]
-        progress_events = [e for e in events if e["event"] == "JOB_PROGRESS"]
+        # Replay events in order rather than independently taking the last status
+        # and progress values. A requester return is a later state transition:
+        # it reopens the job and caps its progress at 90%, including legacy returns
+        # that did not store old/new values as separate progress events.
+        status = "P"
+        progress = 0
+        completion = None
+        for event in events:
+            if event["event"] == "JOB_STATUS":
+                next_status = event.get("new_value") or status
+                status = next_status
+                if status == "C":
+                    completion = event["ts"][:10]
+                else:
+                    completion = None
+            elif event["event"] == "JOB_PROGRESS":
+                try:
+                    progress = int(str(event.get("new_value") or "0").rstrip("%"))
+                except (TypeError, ValueError):
+                    progress = 0
+            elif event["event"] == "JOB_RETURNED":
+                status = "O"
+                progress = min(progress, 90)
+                completion = None
+
         # A newly issued job starts in Pending with zero progress until its first
         # recorded status/progress change. Never use today's mutable row as history.
-        r["status"] = status_events[-1]["new_value"] if status_events else "P"
-        r["status"] = r["status"] or "P"
-        r["progress"] = 0
-        if progress_events:
-            try:
-                r["progress"] = int(str(progress_events[-1]["new_value"]).rstrip("%"))
-            except (TypeError, ValueError):
-                r["progress"] = 0
-        if r["status"] == "C":
-            r["progress"] = 100
-            completion = next((e["ts"][:10] for e in reversed(status_events)
-                               if e.get("new_value") == "C"), None)
-            r["end_date"] = completion
-        elif r.get("end_date") and r["end_date"] > d:
-            r["end_date"] = None
+        r["status"] = status or "P"
+        r["progress"] = 100 if r["status"] == "C" else progress
+        r["end_date"] = completion if r["status"] == "C" else None
         if r.get("start_date") and r["start_date"] > d:
             r["start_date"] = None
         r["equip"] = equipment_label(r["tag_no"], r["equipment_name"], r["location"])
