@@ -2863,10 +2863,12 @@ def save_manpower(report_date, dept, actor_dept=None, **vals):
             "SELECT approved FROM department_approvals WHERE dept=?", (dept,)
         ).fetchone()
         row[MANPOWER_FIELDS.index("approved")] = int(approval["approved"]) if approval else 0
+        # Headcount distribution always reconciles to Approved, including non-working days.
+        # Non-working days remain exempt from normal operational capacity limits below.
+        validate_manpower_distribution(
+            row[MANPOWER_FIELDS.index("approved")], dict(zip(MANPOWER_FIELDS, row))
+        )
         if not non_working:
-            validate_manpower_distribution(
-                row[MANPOWER_FIELDS.index("approved")], dict(zip(MANPOWER_FIELDS, row))
-            )
             used = conn.execute(
                 """SELECT COALESCE(SUM(l.tech_hours), 0) AS used
                    FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
