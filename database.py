@@ -1284,6 +1284,8 @@ def auto_close_unaccepted_jobs(now=None):
 
 def wr_review(doc_no, action, actor=None, reason=None):
     """مراجعة التخطيط لطلب العمل: STUDY (قيد الدراسة) أو REJECT (رفض بسبب)."""
+    if actor == "PLN":
+        _require_daily_workday_type(_today(), actor, "reviewing Work Requests")
     if is_wr_closed(doc_no):
         raise ValueError("Work Request is closed and cannot be reviewed or modified")
     with tx() as conn:
@@ -2542,9 +2544,9 @@ def save_manpower(report_date, dept, actor_dept=None, **vals):
         raise ValueError("Manpower values cannot be negative")
     day = _iso(report_date)
     day_type = get_daily_workday_type(report_date)
-    if not day_type:
+    if not day_type and day == _today().isoformat():
         raise ValueError("Select the shared day type before saving daily manpower.")
-    non_working = day_type["day_type"] == "NON_WORKING"
+    non_working = bool(day_type and day_type["day_type"] == "NON_WORKING")
     technicians = row[MANPOWER_FIELDS.index("technicians")]
     with tx() as conn:
         approval = conn.execute(
