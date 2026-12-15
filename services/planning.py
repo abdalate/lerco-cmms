@@ -492,6 +492,9 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
 
     open_execution_documents = []
     for row in open_work_orders:
+        # A closed WO requiring Planning review belongs only in Needs Attention.
+        if row.get("status_key") == "needs_planning_review":
+            continue
         open_execution_documents.append({
             "reference": row["reference"], "type": "Work Order",
             "work_request": row.get("work_request") or "—",
