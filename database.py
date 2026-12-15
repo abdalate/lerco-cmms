@@ -585,6 +585,8 @@ def _migrate_admin(conn):
         reviewed_at TEXT);
     CREATE INDEX IF NOT EXISTS ix_workday_type_requests_status
         ON daily_workday_type_change_requests(status, work_date, id);
+    CREATE TABLE IF NOT EXISTS daily_workday_type_settings(
+        setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS daily_workday_auto_suspend_log(
         work_date TEXT PRIMARY KEY,
         suspended_count INTEGER NOT NULL DEFAULT 0,
@@ -611,6 +613,11 @@ def init_db():
         _migrate(conn)
         _migrate_plans(conn)
         _migrate_admin(conn)
+        conn.execute(
+            "INSERT OR IGNORE INTO daily_workday_type_settings(setting_key,setting_value) "
+            "VALUES('activation_date',?)",
+            (NOW_FN().date().isoformat(),),
+        )
         conn.executescript(SCHEMA)
         _migrate_event_details(conn)
         _migrate_notes(conn)
@@ -974,6 +981,8 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
         raise ValueError("Only Planning can issue Work Orders")
     if doc_type == "WO":
         _require_daily_workday_type(doc_date, actor, "issuing Work Orders")
+    elif doc_type == "JC":
+        _require_daily_workday_type(doc_date, actor, "issuing Job Cards")
     if doc_type == "JC" and data.get("wr_no"):
         raise ValueError("A Job Card cannot be linked directly to a Work Request; close it and raise a new Work Request if more work is needed")
     if exec_dept not in dept_codes("MAINTENANCE"):
@@ -1052,6 +1061,7 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
 
 def set_job_category(doc_no, category, actor=None):
     """تصنيف نوع الصيانة (CM/PM/PD) — من صلاحية التخطيط والبرمجة فقط."""
+    _require_daily_workday_type(_today(), actor, "classifying Work Orders")
     if actor != "PLN":
         raise ValueError("Only Planning can classify Work Orders")
     if category not in CATEGORY:
@@ -1086,6 +1096,7 @@ def get_job(doc_no):
 
 
 def set_stock_checked(doc_no, flag, actor=None):
+    _require_daily_workday_type(_today(), actor, "performing the preliminary stock check")
     with tx() as conn:
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
         if not job:
@@ -1113,6 +1124,7 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
     if progress is not None and not 0 <= int(progress) <= 100:
         raise ValueError("Progress must be between 0 and 100")
     on_date = _iso(on_date or date.today())
+    _require_daily_workday_type(on_date, actor, "updating Work Order status or progress")
     with tx() as conn:
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
         if not job:
@@ -1485,6 +1497,7 @@ def get_daily_labor_capacity(report_date, dept):
 
 def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
               ot_hours=0, cont_hours=0, note=None, actor=None, actor_dept=None):
+    _require_daily_workday_type(work_date, actor_dept, "recording today's work hours")
     for v in (workers, spv_hours, tech_hours, ot_hours, cont_hours):
         if v is None or v < 0:
             raise ValueError("Values cannot be negative")
@@ -1555,9 +1568,8 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
         if job["doc_type"] == "JC" and float(cont_hours or 0) > 0:
             raise ValueError("Contractor hours cannot be recorded against a Job Card. Raise a Work Request for a Work Order and Service Request.")
         day = _iso(work_date)
+        _require_daily_workday_type(work_date, actor_dept, "recording today's work hours")
         day_type = get_daily_workday_type(work_date)
-        if not day_type and day == _today().isoformat():
-            raise ValueError("Select the shared day type before recording today's work hours.")
         if not day_type or day_type["day_type"] == "NORMAL":
             _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
             _validate_daily_contract_hours(conn, job_no, work_date, cont_hours, replacing=True)
@@ -1603,6 +1615,7 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
 
 
 def add_spare(job_no, stock_no, description, unit, qty, returned=0, actor=None, actor_dept=None):
+    _require_daily_workday_type(_today(), actor_dept, "recording spare-part usage")
     with tx() as conn:
         job = conn.execute("SELECT doc_type, exec_dept, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
         if not job:
@@ -1966,6 +1979,7 @@ def set_sr_daily_hours(sr_no, work_date, workers=0, hours=0, note=None, actor=No
 
 
 def add_sr_material(sr_no, stock_no, description, unit, qty, returned=0, actor=None):
+    _require_daily_workday_type(_today(), actor, "recording Service Request materials")
     if actor != "PLN":
         raise ValueError("Only Planning can record materials against a Service Request")
     if not _clean(description):
@@ -2153,10 +2167,14 @@ def request_daily_workday_type_change(work_date, requested_type, reason, actor, 
         raise ValueError("Only Planning, Mechanical, Electrical or Instrumentation can request a correction")
     with tx() as conn:
         current = conn.execute(
-            "SELECT day_type FROM daily_workday_types WHERE work_date=?", (day,)
+            "SELECT day_type,created_dept FROM daily_workday_types WHERE work_date=?", (day,)
         ).fetchone()
         if not current:
             raise ValueError("No day type has been set for this date yet")
+        if current["created_dept"] == actor_dept:
+            raise ValueError(
+                "Only another department may object to the shared day type selected by this department."
+            )
         if current["day_type"] == requested_type:
             raise ValueError("The requested type is already the current day type")
         pending = conn.execute(
@@ -2187,7 +2205,9 @@ def list_daily_workday_type_change_requests(status="PENDING"):
 
 def review_daily_workday_type_change(request_id, admin_token, approve, review_note=None):
     """Approve/reject a correction request and preserve the before/after history."""
-    note = (review_note or "").strip() or None
+    note = (review_note or "").strip()
+    if not note:
+        raise ValueError("Enter the Admin decision and its reason before reviewing the objection.")
     with tx() as conn:
         admin = _admin_session_row(conn, admin_token)
         if not admin:
@@ -2217,7 +2237,8 @@ def review_daily_workday_type_change(request_id, admin_token, approve, review_no
                 "work_date,old_type,new_type,action,actor,actor_dept,reason) "
                 "VALUES(?,?,?,'ADMIN_CORRECTION',?,'ADMIN',?)",
                 (request["work_date"], old_type, request["requested_type"],
-                 admin["username"], request["reason"]))
+                 admin["username"],
+                 f"Admin decision: {note}; department objection: {request['reason']}"))
             new_status = "APPROVED"
             action = "DAILY_WORKDAY_TYPE_CORRECTION_APPROVED"
             conn.execute(
@@ -2241,17 +2262,100 @@ def review_daily_workday_type_change(request_id, admin_token, approve, review_no
 
 
 def _require_daily_workday_type(work_date, actor, action):
-    """Require the shared day type before Planning records a transaction for today."""
+    """Require a shared day type before any of the four departments records today's work."""
+    department = (actor or "").strip()
     if (
-        actor == "PLN"
+        department in DAILY_WORKDAY_DEPARTMENTS
         and _as_date(work_date) == NOW_FN().date()
         and not get_daily_workday_type(work_date)
     ):
         raise ValueError(
             "The shared day type has not been set for today. "
-            "Select Normal workday or Non-working day in the Daily Workday Type section before "
+            "The first of Mechanical, Electrical, Instrumentation or Planning must select "
+            "Normal workday or Non-working day in the Daily Workday Type section before "
             + action + "."
         )
+
+
+def _has_daily_workday_department_activity(conn, work_date):
+    """Return True when a four-department action exists for a date without a classification."""
+    day = _iso(work_date)
+    actor_filter = (
+        "(actor IN ('M','E','I','PLN') "
+        "OR actor LIKE '% — M' OR actor LIKE '% — E' "
+        "OR actor LIKE '% — I' OR actor LIKE '% — PLN')"
+    )
+    event = conn.execute(
+        "SELECT 1 FROM events WHERE substr(ts,1,10)=? AND "
+        + actor_filter + " LIMIT 1", (day,)
+    ).fetchone()
+    if event:
+        return True
+
+    checks = (
+        ("SELECT 1 FROM manpower_daily WHERE report_date=? AND dept IN ('M','E','I') LIMIT 1", (day,)),
+        ("SELECT 1 FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no "
+         "WHERE l.work_date=? AND j.exec_dept IN ('M','E','I') LIMIT 1", (day,)),
+        ("SELECT 1 FROM jobs WHERE doc_date=? AND doc_type='WO' LIMIT 1", (day,)),
+        ("SELECT 1 FROM service_requests WHERE doc_date=? LIMIT 1", (day,)),
+        ("SELECT 1 FROM inspection_reports WHERE doc_date=? LIMIT 1", (day,)),
+        ("SELECT 1 FROM work_requests WHERE doc_date=? "
+         "AND requesting_dept IN ('M','E','I','OTH') LIMIT 1", (day,)),
+    )
+    return any(conn.execute(sql, params).fetchone() for sql, params in checks)
+
+
+def auto_classify_unselected_days(as_of=None, from_date=None):
+    """Classify past dates with no four-department activity as non-working days.
+
+    The activation date prevents old historical dates from being reclassified.
+    Dates containing recorded activity but lacking a day type are deliberately
+    left untouched because the system cannot safely infer normal vs emergency work.
+    """
+    today = _as_date(as_of or NOW_FN().date())
+    last_completed_day = today - timedelta(days=1)
+    setting = query(
+        "SELECT setting_value FROM daily_workday_type_settings "
+        "WHERE setting_key='activation_date'"
+    )
+    if not setting:
+        with tx() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO daily_workday_type_settings(setting_key,setting_value) "
+                "VALUES('activation_date',?)", (NOW_FN().date().isoformat(),)
+            )
+        activation_date = today
+    else:
+        activation_date = _as_date(setting[0]["setting_value"])
+    start = max(activation_date, _as_date(from_date)) if from_date else activation_date
+    if start > last_completed_day:
+        return 0
+
+    classified = 0
+    for offset in range((last_completed_day - start).days + 1):
+        day = start + timedelta(days=offset)
+        with tx() as conn:
+            exists = conn.execute(
+                "SELECT 1 FROM daily_workday_types WHERE work_date=?", (day.isoformat(),)
+            ).fetchone()
+            if exists or _has_daily_workday_department_activity(conn, day):
+                continue
+            inserted = conn.execute(
+                "INSERT OR IGNORE INTO daily_workday_types("
+                "work_date,day_type,created_by,created_dept) VALUES(?, 'NON_WORKING','SYSTEM','SYSTEM')",
+                (day.isoformat(),)
+            ).rowcount
+            if inserted:
+                conn.execute(
+                    "INSERT INTO daily_workday_type_history("
+                    "work_date,old_type,new_type,action,actor,actor_dept,reason) "
+                    "VALUES(?,NULL,'NON_WORKING','AUTO_NON_WORKING','SYSTEM','SYSTEM',?)",
+                    (day.isoformat(),
+                     "Automatically classified as non-working: no activity was recorded "
+                     "by Mechanical, Electrical, Instrumentation or Planning before the day ended."),
+                )
+                classified += 1
+    return classified
 
 
 def auto_suspend_unworked_work_orders(as_of=None, from_date=None):
@@ -2508,13 +2612,12 @@ def validate_manpower_distribution(approved, vals):
 def save_manpower(report_date, dept, actor_dept=None, **vals):
     if actor_dept != dept:
         raise ValueError("Only the assigned department can save its daily manpower")
+    _require_daily_workday_type(report_date, actor_dept, "saving daily manpower")
     row = [int(vals.get(k, 0) or 0) for k in MANPOWER_FIELDS]
     if any(v < 0 for v in row):
         raise ValueError("Manpower values cannot be negative")
     day = _iso(report_date)
     day_type = get_daily_workday_type(report_date)
-    if not day_type and day == _today().isoformat():
-        raise ValueError("Select the shared day type before saving daily manpower.")
     non_working = bool(day_type and day_type["day_type"] == "NON_WORKING")
     technicians = row[MANPOWER_FIELDS.index("technicians")]
     with tx() as conn:
@@ -3697,6 +3800,7 @@ def tir_link_req(tir_no, req_id, doc_no, actor=None):
     """التخطيط يربط المستند الصادر (WO / SR على نفس طلب العمل) بمتطلب التفتيش."""
     if actor != "PLN":
         raise ValueError("Only Planning links documents to inspection requirements")
+    _require_daily_workday_type(_today(), actor, "linking documents to inspection requirements")
     with tx() as conn:
         t = conn.execute("SELECT * FROM inspection_reports WHERE doc_no=?", (tir_no,)).fetchone()
         if not t:
@@ -4442,6 +4546,7 @@ def set_setting(key, value, actor=None):
 # ----------------------------------------------------------------------------
 def close_job_planning(doc_no, reason, note, actor=None):
     """قسم الصيانة يغلق بطاقة لم يكتمل عملها لأنها تحتاج التخطيط. السبب والملاحظات إلزاميان."""
+    _require_daily_workday_type(_today(), actor, "closing a Job Card for Planning")
     if reason not in JC_CLOSE_REASONS or reason == "AUTO":
         raise ValueError("Select the reason this Job Card needs Planning")
     note = " ".join((note or "").split())
