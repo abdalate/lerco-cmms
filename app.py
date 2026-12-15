@@ -378,7 +378,6 @@ OPERATIONAL_PAGE_RENDERERS = create_operational_page_renderers(
     st=st, db=db, date=date, role=ROLE, maintenance_departments=MAINT,
     render_production_home=render_production_home,
     render_inspection_home=render_inspection_home,
-    render_home_daily_workday_settings=render_home_daily_workday_settings,
     render_work_order_tracking=render_work_order_tracking,
     render_kpi_cards=render_kpi_cards,
     render_my_requests=lambda read_only=False: page_my_requests(read_only=read_only),
