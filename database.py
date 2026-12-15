@@ -2952,9 +2952,10 @@ def daily_report(dept, report_date):
                    FROM labor_log WHERE work_date=? GROUP BY job_no) l
                ON l.job_no = j.doc_no
         WHERE j.exec_dept=? AND j.doc_date<=?
-          AND (j.status!='C' OR j.end_date=?)
-        ORDER BY j.doc_date, j.doc_no
-        """, (d, dept, d, d))
+           AND (j.start_date IS NULL OR j.start_date<=?)
+           AND (j.status!='C' OR j.end_date=?)
+         ORDER BY j.doc_date, j.doc_no
+         """, (d, dept, d, d, d))
     for r in rows:
         r["equip"] = equipment_label(r["tag_no"], r["equipment_name"], r["location"])
         if not r["cat_set"]:
