@@ -2354,8 +2354,9 @@ def _has_daily_workday_department_activity(conn, work_date):
         ("SELECT 1 FROM manpower_daily WHERE report_date=? AND dept IN ('M','E','I') LIMIT 1", (day,)),
         ("SELECT 1 FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no "
          "WHERE l.work_date=? AND j.exec_dept IN ('M','E','I') LIMIT 1", (day,)),
-        ("SELECT 1 FROM jobs WHERE doc_date=? AND doc_type='WO' LIMIT 1", (day,)),
+        ("SELECT 1 FROM jobs WHERE doc_date=? AND exec_dept IN ('M','E','I') LIMIT 1", (day,)),
         ("SELECT 1 FROM service_requests WHERE doc_date=? LIMIT 1", (day,)),
+        ("SELECT 1 FROM sr_labor_log WHERE work_date=? LIMIT 1", (day,)),
         ("SELECT 1 FROM inspection_reports WHERE doc_date=? LIMIT 1", (day,)),
         ("SELECT 1 FROM work_requests WHERE doc_date=? "
          "AND requesting_dept IN ('M','E','I','OTH') LIMIT 1", (day,)),
@@ -2414,6 +2415,49 @@ def auto_classify_unselected_days(as_of=None, from_date=None):
                 )
                 classified += 1
     return classified
+
+
+def list_unclassified_active_workdays(as_of=None):
+    """List recent dates with four-department activity but no shared day classification."""
+    today = _as_date(as_of or NOW_FN().date())
+    setting = query(
+        "SELECT setting_value FROM daily_workday_type_settings "
+        "WHERE setting_key='activation_date'"
+    )
+    if not setting:
+        return []
+    activation_date = _as_date(setting[0]["setting_value"])
+    activity_sql = """
+        SELECT report_date AS activity_date FROM manpower_daily
+        WHERE dept IN ('M','E','I')
+        UNION ALL
+        SELECT l.work_date FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+        WHERE j.exec_dept IN ('M','E','I')
+        UNION ALL
+        SELECT work_date FROM sr_labor_log
+        UNION ALL
+        SELECT doc_date FROM jobs WHERE exec_dept IN ('M','E','I')
+        UNION ALL
+        SELECT doc_date FROM service_requests
+        UNION ALL
+        SELECT doc_date FROM inspection_reports
+        UNION ALL
+        SELECT doc_date FROM work_requests
+        WHERE requesting_dept IN ('M','E','I','OTH')
+        UNION ALL
+        SELECT substr(ts,1,10) FROM events
+        WHERE actor IN ('M','E','I','PLN')
+           OR actor LIKE '% — M' OR actor LIKE '% — E'
+           OR actor LIKE '% — I' OR actor LIKE '% — PLN'
+    """
+    return query(
+        "SELECT a.activity_date,COUNT(*) AS activity_records "
+        "FROM (" + activity_sql + ") a "
+        "LEFT JOIN daily_workday_types d ON d.work_date=a.activity_date "
+        "WHERE d.work_date IS NULL AND a.activity_date BETWEEN ? AND ? "
+        "GROUP BY a.activity_date ORDER BY a.activity_date DESC",
+        (activation_date.isoformat(), today.isoformat()),
+    )
 
 
 def auto_suspend_unworked_work_orders(as_of=None, from_date=None):
