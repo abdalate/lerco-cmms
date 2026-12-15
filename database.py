@@ -1914,6 +1914,8 @@ def accept_sr(doc_no, actor=None, accept=True, note=None):
 def set_sr_daily_hours(sr_no, work_date, workers=0, hours=0, note=None, actor=None, actor_dept=None):
     """ساعات يوم واحد لطلب خدمة: تستبدل ما سُجّل لنفس الطلب والتاريخ
     (وإذا كانت القيم صفراً يُحذف السجل)."""
+    if actor_dept == "PLN":
+        _require_daily_workday_type(work_date, "PLN", "recording Service Request hours")
     if actor_dept != "PLN":
         raise ValueError("Only Planning can record or modify Service Request hours")
     if any(v is None or v < 0 for v in (workers, hours)):
