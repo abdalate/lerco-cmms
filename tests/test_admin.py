@@ -428,16 +428,27 @@ def test_workday_settings_schema_guard_is_safe_to_rerun(monkeypatch):
     monkeypatch.setattr(
         db, "NOW_FN", lambda: datetime.combine(today, datetime.min.time())
     )
+    before = db.query(
+        "SELECT setting_value FROM daily_workday_type_settings "
+        "WHERE setting_key='activation_date'"
+    )
     db._ensure_daily_workday_type_settings()
+    after_first = db.query(
+        "SELECT setting_value FROM daily_workday_type_settings "
+        "WHERE setting_key='activation_date'"
+    )
     db._ensure_daily_workday_type_settings()
+    after_second = db.query(
+        "SELECT setting_value FROM daily_workday_type_settings "
+        "WHERE setting_key='activation_date'"
+    )
 
     table = db.query(
         "SELECT name FROM sqlite_master WHERE type='table' "
         "AND name='daily_workday_type_settings'"
     )
     assert table
-    setting = db.query(
-        "SELECT setting_value FROM daily_workday_type_settings "
-        "WHERE setting_key='activation_date'"
-    )
-    assert setting[0]["setting_value"] == today.isoformat()
+    assert after_first and after_second
+    expected = before[0]["setting_value"] if before else today.isoformat()
+    assert after_first[0]["setting_value"] == expected
+    assert after_second[0]["setting_value"] == expected
