@@ -110,6 +110,19 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
             except (ValueError, PermissionError) as exc:
                 st.error(str(exc))
 
+        auto_rest_days = db.list_auto_classified_non_working_days()
+        if auto_rest_days:
+            st.warning(
+                f"REVIEW NOTICE — {len(auto_rest_days)} recent date(s) were automatically "
+                "classified as non-working because no activity was recorded by the four departments. "
+                "Check these dates if a department may have forgotten to enter its daily records."
+            )
+            st.dataframe(pd.DataFrame([{
+                "Date": row["work_date"],
+                "Automatic Classification": "Non-working day",
+                "Processed": row["created_at"],
+            } for row in auto_rest_days]), hide_index=True, width="stretch")
+
         unclassified_activity = db.list_unclassified_active_workdays()
         if unclassified_activity:
             st.error(
