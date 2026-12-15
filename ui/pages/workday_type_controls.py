@@ -68,15 +68,9 @@ def render_daily_workday_type_control(*, st, db, role, actor_name, work_date, ke
     ]
     if pending:
         st.warning(
-            f"ADMIN REVIEW PENDING: {len(pending)} department objection(s) are awaiting review. "
+            f"ADMIN REVIEW PENDING: {len(pending)} day-type request(s) are awaiting review. "
             "The current day type remains active until Admin decides."
         )
-        for request in pending:
-            st.caption(
-                f"{db.dept_en(request['requested_dept'])} — "
-                f"{labels[request['current_type']]} → {labels[request['requested_type']]}; "
-                f"{request['requested_by']}: {request['reason']}"
-            )
         for request in pending:
             request_kind = (
                 "Correction request" if request.get("creator_dept") == request["requested_dept"]
