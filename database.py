@@ -1541,6 +1541,8 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
             raise ValueError("Contractor hours cannot be recorded against a Job Card. Raise a Work Request for a Work Order and Service Request.")
         day = _iso(work_date)
         day_type = get_daily_workday_type(work_date)
+        if not day_type and day == _today().isoformat():
+            raise ValueError("Select the shared day type before recording today's work hours.")
         if not day_type or day_type["day_type"] == "NORMAL":
             _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
             _validate_daily_contract_hours(conn, job_no, work_date, cont_hours, replacing=True)
