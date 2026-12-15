@@ -7,7 +7,7 @@ by the app wrapper to keep this module independent from app.py.
 REVIEW_VIEWS = {
     "pending": ("Pending Review", ("NEW", "STUDY")),
     "follow": ("Converted — Follow-up", ("CONVERTED", "SERVICE")),
-    "all": ("All", ("NEW", "STUDY", "CONVERTED", "SERVICE", "REJECTED")),
+    "all": ("All", ("NEW", "STUDY", "CONVERTED", "SERVICE", "REJECTED", "CLOSED")),
 }
 
 
@@ -25,6 +25,9 @@ def render_work_request_review(
         "SELECT COUNT(*) n FROM work_requests WHERE status IN (%s)" %
         ",".join("?" * len(v[1])), v[1]
     )[0]["n"] for k, v in REVIEW_VIEWS.items()}
+    cnt["closed"] = db.query(
+        "SELECT COUNT(*) n FROM work_requests WHERE status='CLOSED'"
+    )[0]["n"]
 
     all_statuses = tuple(dict.fromkeys(code for _, codes in REVIEW_VIEWS.values() for code in codes))
     wrs = db.query(
@@ -59,15 +62,17 @@ def render_work_request_review(
         st, rows, rename, key="work_request_review",
         filters=[
             {"key": "status", "label": "Request Status", "field": "status", "inline": True,
-             "width": 1.75, "options": ["Pending Review", "Converted — Follow-up"],
+             "width": 1.75, "options": ["Pending Review", "Converted — Follow-up", "Closed"],
              "default": "Pending Review",
              "format_func": lambda value: (f"{value} ({cnt['pending']})" if value == "Pending Review"
                                            else f"{value} ({cnt['follow']})" if value == "Converted — Follow-up"
+                                           else f"{value} ({cnt['closed']})" if value == "Closed"
                                            else value),
-             "predicate": lambda row, value: row.get("status") in (
-                 REVIEW_VIEWS["pending"][1] if value == "Pending Review"
-                 else REVIEW_VIEWS["follow"][1] if value == "Converted — Follow-up"
-                 else REVIEW_VIEWS["all"][1])},
+             "predicate": lambda row, value: (
+                 row.get("status") in REVIEW_VIEWS["pending"][1] if value == "Pending Review"
+                 else row.get("status") in REVIEW_VIEWS["follow"][1] if value == "Converted — Follow-up"
+                 else row.get("status") == "CLOSED" if value == "Closed"
+                 else row.get("status") in REVIEW_VIEWS["all"][1])},
             {"key": "priority", "label": "Priority", "field": "prio"},
             {"key": "requester", "label": "Requesting Department / Entity", "field": "req"},
             {"key": "executor", "label": "Executing Department", "field": "ex"},
