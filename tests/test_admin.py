@@ -153,6 +153,10 @@ def test_daily_workday_type_correction_requires_admin_and_preserves_history():
     from datetime import date
     day = date(2098, 4, 13)
     db.set_daily_workday_type(day, "NORMAL", "Planning User", "PLN")
+    with pytest.raises(ValueError, match="another department"):
+        db.request_daily_workday_type_change(
+            day, "NON_WORKING", "Same-department objection", "Planning User", "PLN"
+        )
     request_id = db.request_daily_workday_type_change(
         day, "NON_WORKING", "Unexpected plant-wide stoppage", "Electrical User", "E"
     )
@@ -167,6 +171,8 @@ def test_daily_workday_type_correction_requires_admin_and_preserves_history():
         pass
     token = db.admin_login("admin", "CorrectHorseBattery12")
     assert token
+    with pytest.raises(ValueError, match="Admin decision"):
+        db.review_daily_workday_type_change(request_id, token, True, " ")
     result = db.review_daily_workday_type_change(
         request_id, token, True, "Verified against management instruction"
     )
@@ -182,7 +188,14 @@ def test_daily_workday_type_correction_requires_admin_and_preserves_history():
     ]
     assert history[-1]["action"] == "ADMIN_CORRECTION"
     assert history[-1]["actor"] == "admin"
-    assert history[-1]["reason"] == "Unexpected plant-wide stoppage"
+    assert "Unexpected plant-wide stoppage" in history[-1]["reason"]
+    assert "Verified against management instruction" in history[-1]["reason"]
+    audit = db.query(
+        "SELECT new_value FROM admin_audit_log "
+        "WHERE action='DAILY_WORKDAY_TYPE_CORRECTION_APPROVED' ORDER BY id DESC LIMIT 1"
+    )[0]["new_value"]
+    assert "Verified against management instruction" in audit
+    assert "Unexpected plant-wide stoppage" in audit
     assert not db.list_daily_workday_type_change_requests("PENDING")
     assert db.list_daily_workday_type_change_requests("APPROVED")[0]["id"] == request_id
     db.admin_logout(token)
