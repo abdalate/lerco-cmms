@@ -287,19 +287,19 @@ def test_non_working_day_requires_balanced_manpower_but_not_normal_capacity():
 
     db.set_daily_workday_type(day, "NON_WORKING", "Mechanical User", "M")
     db.save_manpower(
-        day, "M", actor_dept="M", technicians=3, supervisors=1,
+        day, "M", actor_dept="M", technicians=2, supervisors=1,
         contract=2, shift_rest=2,
     )
     manpower = db.get_manpower(day, "M")
     assert manpower["approved"] == 5
-    assert manpower["technicians"] == 3
+    assert manpower["technicians"] == 2
     assert manpower["shift_rest"] == 2
     assert manpower["supervisors"] == 1
     assert manpower["contract"] == 2
 
-    with pytest.raises(ValueError, match="account for all 5 approved technicians"):
+    with pytest.raises(ValueError, match="account for all 5 approved maintenance personnel"):
         db.save_manpower(
-            day, "M", actor_dept="M", technicians=3, supervisors=1,
+            day, "M", actor_dept="M", technicians=2, supervisors=1,
             contract=2, shift_rest=1,
         )
 
