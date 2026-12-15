@@ -1,199 +1,89 @@
-"""Administrator UI helpers shared by the sign-in screen and control panel."""
+"""Daily maintenance report for maintenance departments."""
 
 
-def create_admin_helpers(st, pd, db, ROLES, MAINT):
-    def _render_department_user_admin(admin_token):
-        st.subheader("Department User Accounts")
-        with st.form("create_department_user_form"):
-            c1, c2 = st.columns(2)
-            username = c1.text_input("Username", key="new_dept_username")
-            display_name = c2.text_input("Employee / User Name", key="new_dept_display")
-            c3, c4, c5 = st.columns([2, 2, 3])
-            password = c3.text_input("Initial Password (10+ characters)", type="password",
-                                     key="new_dept_password")
-            dept = c4.selectbox("Assigned Department", ROLES, format_func=db.dept_en,
-                                key="new_dept_code")
-            create = c5.form_submit_button("Create Account", type="primary")
-        if create:
-            try:
-                db.create_department_user(admin_token, username, password, dept, display_name)
-                st.success(f"Account created for {db.dept_en(dept)}.")
-                st.rerun()
-            except (ValueError, PermissionError) as exc:
-                st.error(str(exc))
+def render_maintenance_daily_report(
+    *, st, pd, date, db, role, maint_depts, select_department,
+    manpower_labels, render_kpi_cards, report_builder, show_df,
+):
+    st.header("Daily Report")
+    c1, c2 = st.columns(2)
+    dept = role if role in maint_depts else select_department(
+        "Department", maint_depts, "dly_dept", db.dept_en
+    )
+    d = c2.date_input("Report Date", date.today())
 
-        users = db.list_department_users(admin_token)
-        if users:
-            st.markdown("**Existing Accounts**")
-            st.dataframe(pd.DataFrame(users).rename(columns={
-                "username": "Username", "display_name": "User", "dept": "Department",
-                "active": "Active", "created_at": "Created", "updated_at": "Updated"
-            }), hide_index=True, width="stretch")
-            names = [u["username"] for u in users]
-            selected = st.selectbox("Select Account", names, key="admin_selected_dept_user")
-            current = next(u for u in users if u["username"] == selected)
-            with st.form("department_user_status_form"):
-                active = st.checkbox("Account enabled", value=bool(current["active"]))
-                save_status = st.form_submit_button("Save Account Status")
-            if save_status:
-                try:
-                    db.set_department_user_active(admin_token, selected, active)
-                    st.success("Account status updated.")
-                    st.rerun()
-                except (ValueError, PermissionError) as exc:
-                    st.error(str(exc))
-            with st.form("department_user_password_form"):
-                new_password = st.text_input("New Password (10+ characters)", type="password")
-                reset = st.form_submit_button("Reset Password")
-            if reset:
-                try:
-                    db.reset_department_user_password(admin_token, selected, new_password)
-                    st.success("Password reset; existing sessions for this account were revoked.")
-                    st.rerun()
-                except (ValueError, PermissionError) as exc:
-                    st.error(str(exc))
-        else:
-            st.info("No department accounts have been created yet.")
+    day_type = db.get_daily_workday_type(d)
+    if day_type:
+        label = db.DAILY_WORKDAY_TYPE_LABELS[day_type["day_type"]]
+        st.info(f"Day Type: {label}")
+        if day_type["day_type"] == "NON_WORKING":
+            st.caption("Attendance and planned daily capacity are not required for this date. Actual emergency work hours remain reportable.")
+    else:
+        st.warning("No shared day type has been recorded for this date.")
+    mp = db.get_manpower(d, dept)
+    st.subheader("Manpower (Headcount)")
+    st.dataframe(
+        pd.DataFrame([{manpower_labels[k]: mp.get(k, 0) for k in db.MANPOWER_FIELDS}]),
+        hide_index=True, width="stretch"
+    )
+    st.caption("Manpower and work hours are entered on the Daily Work Hours page.")
 
+    capacity = db.get_daily_labor_capacity(d, dept)
+    if not capacity.get("is_non_working_day"):
+        st.subheader("Available Daily Work Hours")
+        render_kpi_cards(st, [
+            ("Technicians Available", f"{capacity['capacity']:g} h",
+             f"{capacity['technicians']} technicians × {capacity['shift_hours']:g} h", "", "people"),
+            ("Contractors Available", f"{capacity['contractor_capacity']:g} h",
+             f"{capacity['contractors']} contractors × {capacity['shift_hours']:g} h", "", "people"),
+            ("Supervisor Operational Capacity", f"{capacity['supervisor_capacity']:g} h",
+             f"{capacity['supervisors']} supervisors × {capacity['shift_hours']:g} h/shift", "", "people"),
+        ])
+        st.caption("Supervisor hours are administrative capacity and are not included in technician execution capacity.")
+    else:
+        st.info("This is a non-working day. Attendance and planned capacity are not required; actual hours below represent emergency work, if any.")
 
-
-    def _render_master_data_admin(admin_token):
-        st.subheader("Shared Master Data Review")
-        st.caption("All departments use the same reference lists. Departments add entries during their workflow; administrators can correct or deactivate records.")
-        labels = {"LOCATION": "Locations / Zones", "EQUIPMENT_NAME": "Equipment Names",
-                  "TAG": "Tag Numbers", "EXECUTOR": "Companies / Contractors"}
-        category = st.selectbox("Data Category", list(labels), format_func=labels.get,
-                                key="admin_master_category")
-        rows = db.list_master_data(category, include_inactive=True)
-        if not rows:
-            st.info("No records in this category yet.")
-            return
-        selected_id = st.selectbox("Select Record", [r["id"] for r in rows],
-                                   format_func=lambda rid: next(
-                                       f"{r['value']} — {'Active' if r['active'] else 'Inactive'}"
-                                       for r in rows if r["id"] == rid),
-                                   key=f"admin_master_record_{category}")
-        current = next(r for r in rows if r["id"] == selected_id)
-        with st.form(f"admin_master_edit_{selected_id}"):
-            corrected = st.text_input("Corrected Value", value=current["value"])
-            active = st.checkbox("Active", value=bool(current["active"]))
-            save = st.form_submit_button("Save Master Data Changes", type="primary")
-        st.caption(f"Created by: {current.get('created_by') or '—'} · Department: "
-                   f"{current.get('created_dept') or '—'} · Date: {current.get('created_at') or '—'}")
-        if save:
-            try:
-                db.admin_update_master_data(admin_token, selected_id, corrected)
-                db.admin_set_master_data_active(admin_token, selected_id, active)
-                st.success("Master data record updated.")
-                st.rerun()
-            except (ValueError, PermissionError) as exc:
-                st.error(str(exc))
-
-
-    def _render_admin_operations(admin_token):
-        """Render administrator-only establishment controls and the audit log."""
-        st.subheader("Approved Technician Headcount")
-        st.caption("Set the approved technician establishment for each maintenance department. Daily department users cannot change this value.")
-        dept = st.selectbox("Maintenance Department", MAINT, format_func=db.dept_en,
-                            key="admin_approved_dept")
-        current = db.get_department_approved(dept)
-        with st.form("admin_approved_form"):
-            approved = st.number_input("Approved Technicians", min_value=0, step=1, value=current)
-            save = st.form_submit_button("Save Approved Headcount", type="primary")
-        if save:
-            try:
-                db.set_department_approved(dept, approved, admin_token)
-                st.success(f"Approved headcount for {db.dept_en(dept)} saved.")
-                st.rerun()
-            except (ValueError, PermissionError) as exc:
-                st.error(str(exc))
-
-        st.subheader("Shared Daily Workday Type — Correction Requests")
-        st.caption("The day type is selected once by Planning or any Maintenance department and applies to M, E, I and Planning. Only Admin can correct an established classification.")
-        pending = db.list_daily_workday_type_change_requests("PENDING")
-        if pending:
-            st.dataframe(pd.DataFrame([{
-                "Request": r["id"], "Date": r["work_date"],
-                "Current Type": db.DAILY_WORKDAY_TYPE_LABELS[r["current_type"]],
-                "Requested Type": db.DAILY_WORKDAY_TYPE_LABELS[r["requested_type"]],
-                "Reason": r["reason"], "Requested By": r["requested_by"],
-                "Department": db.dept_en(r["requested_dept"]),
-                "Submitted": r["created_at"],
-            } for r in pending]), hide_index=True, width="stretch")
-            request_ids = [r["id"] for r in pending]
-            selected_request = st.selectbox(
-                "Select correction request", request_ids,
-                format_func=lambda rid: next(
-                    f"#{r['id']} — {r['work_date']} — "
-                    f"{db.DAILY_WORKDAY_TYPE_LABELS[r['current_type']]} → "
-                    f"{db.DAILY_WORKDAY_TYPE_LABELS[r['requested_type']]}"
-                    for r in pending if r["id"] == rid
-                ),
-                key="admin_day_type_request_id",
-            )
-            chosen = next(r for r in pending if r["id"] == selected_request)
-            st.caption(f"Reason: {chosen['reason']}")
-            review_note = st.text_input(
-                "Admin review note (optional)", key="admin_day_type_review_note"
-            )
-            c1, c2 = st.columns(2)
-            if c1.button("Approve Correction", type="primary", key="admin_approve_day_type"):
-                try:
-                    db.review_daily_workday_type_change(
-                        selected_request, admin_token, True, review_note
-                    )
-                    st.success("Day type corrected for all four departments.")
-                    st.rerun()
-                except (ValueError, PermissionError) as exc:
-                    st.error(str(exc))
-            if c2.button("Reject Correction", key="admin_reject_day_type"):
-                try:
-                    db.review_daily_workday_type_change(
-                        selected_request, admin_token, False, review_note
-                    )
-                    st.success("Correction request rejected.")
-                    st.rerun()
-                except (ValueError, PermissionError) as exc:
-                    st.error(str(exc))
-        else:
-            st.info("No pending day-type correction requests.")
-
-        history = db.query(
-            "SELECT work_date,old_type,new_type,action,actor,actor_dept,reason,created_at "
-            "FROM daily_workday_type_history ORDER BY id DESC LIMIT 100"
-        )
-        if history:
-            st.subheader("Daily Workday Type History")
-            st.dataframe(pd.DataFrame([{
-                "Date": r["work_date"],
-                "Previous Type": db.DAILY_WORKDAY_TYPE_LABELS.get(r["old_type"], "—"),
-                "New Type": db.DAILY_WORKDAY_TYPE_LABELS[r["new_type"]],
-                "Action": r["action"], "User": r["actor"],
-                "Department": "Admin" if r["actor_dept"] == "ADMIN" else db.dept_en(r["actor_dept"]),
-                "Reason": r["reason"] or "—", "Recorded": r["created_at"],
-            } for r in history]), hide_index=True, width="stretch")
-        st.subheader("Administrative Audit Log")
-        audit = db.admin_audit_log()
-        if audit:
-            st.dataframe(pd.DataFrame(audit).rename(columns={
-                "created_at": "Date / Time", "username": "Administrator",
-                "action": "Action", "dept": "Department",
-                "old_value": "Previous Value", "new_value": "New Value"
-            }), hide_index=True, width="stretch", height=min(300, 42 + 35 * len(audit)))
-        else:
-            st.info("No administrative actions have been recorded yet.")
-
-
-    def _admin_session():
-        token = st.session_state.get("admin_token")
-        if token and not db.admin_session_valid(token):
-            st.session_state.pop("admin_token", None)
-            token = None
-        return token
-
-    return {
-        "render_department_user_admin": _render_department_user_admin,
-        "render_master_data_admin": _render_master_data_admin,
-        "render_admin_operations": _render_admin_operations,
-        "admin_session": _admin_session,
-    }
+    rows = db.daily_report(dept, d)
+    st.subheader(f"Jobs — {db.dept_en(dept)} on {d.isoformat()}")
+    view = [
+        dict(r, cat_pm="*" if r["category"] == "PM" else "",
+             cat_cm="*" if r["category"] == "CM" else "",
+             cat_pd="*" if r["category"] == "PD" else "")
+        for r in rows
+    ]
+    show_df(view, {
+        "doc_no": "W.O & J.C", "equip": "Equipment / Tag",
+        "description": "Description", "status": "Status",
+        "start_date": "Started", "end_date": "End Date",
+        "progress": "Progress %", "spv": "SPV", "tech": "TECH",
+        "ot": "OV.T", "cont": "CONT", "cat_pm": "PM", "cat_cm": "CM",
+        "cat_pd": "PD", "remarks": "Notes"
+    })
+    spv_total = sum((r["spv"] or 0) for r in rows)
+    tech_total = sum((r["tech"] or 0) for r in rows)
+    ot_total = sum((r["ot"] or 0) for r in rows)
+    cont_total = sum((r["cont"] or 0) for r in rows)
+    total = spv_total + tech_total + ot_total + cont_total
+    st.subheader("Consumed Man-Hours Breakdown")
+    consumed_metrics = [
+        ("Supervisor Used", f"{spv_total:g} h", "Supervisor hours in this daily report", "", "hours"),
+        ("Technician Hours", f"{tech_total:g} h", "Technician execution hours in this daily report", "", "hours"),
+        ("Overtime Hours", f"{ot_total:g} h", "Overtime hours in this daily report", "", "hours"),
+        ("Contractor Hours", f"{cont_total:g} h", "Contractor hours in this daily report", "", "people"),
+        ("Total Hours", f"{total:g} h", "Combined man-hours for the selected date", "", "hours"),
+    ]
+    if not capacity.get("is_non_working_day"):
+        consumed_metrics[0:0] = [
+            ("Supervisor Limit", f"{capacity['supervisor_limit']:g} h",
+             f"{capacity['supervisors']} supervisors × {capacity['supervisor_hours_per_day']:g} h/day", "", "people"),
+            ("Supervisor Remaining", f"{capacity['supervisor_remaining']:g} h",
+             "Supervisor allowance remaining for the selected date", "", "hours"),
+        ]
+    render_kpi_cards(st, consumed_metrics)
+    xlsx = report_builder(dept, d, rows, mp)
+    st.download_button(
+        "Download Report (Excel)", xlsx,
+        file_name=f"Daily_Report_{db.dept_en(dept)}_{d.isoformat()}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        type="primary"
+    )
