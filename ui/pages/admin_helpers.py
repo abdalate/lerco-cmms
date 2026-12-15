@@ -182,7 +182,7 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
                         correction_date, corrected_type, admin_token, correction_reason
                     )
                     st.success(
-                    f"Day type saved for {result['work_date']}: "
+                        f"Day type saved for {result['work_date']}: "
                         f"{db.DAILY_WORKDAY_TYPE_LABELS[result['new_type']]}. "
                         "The change was added to the audit history."
                     )
