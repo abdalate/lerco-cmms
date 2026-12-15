@@ -13,22 +13,23 @@ def render_daily_work_hours(
     day_type = db.get_daily_workday_type(d)
     st.caption(f"Work Date: {d.isoformat()} (set automatically)")
 
-    approved_technicians = db.get_department_approved(dept)
+    approved_manpower = db.get_department_approved(dept)
     with st.expander("Manpower (Headcount)", expanded=False):
         st.caption(
-            "Record the actual technicians available and classify all remaining approved "
-            "technicians under the appropriate categories. The distribution must equal Approved "
-            "on every day."
+            "Record the actual technicians and supervisors available. Classify all "
+            "remaining approved personnel under Leave, Absent, Sick, Training, Shift Rest, or Other. "
+            "The combined distribution must equal the Approved total every day. Contractors are "
+            "recorded separately and are not included in Approved."
         )
         mp = db.get_manpower(d, dept)
         if day_type and day_type["day_type"] == "NON_WORKING":
             st.info(
-                "Record actual technicians present and classify the remaining approved "
-                "technicians under the appropriate categories, such as Shift Rest. "
-                "The distribution must equal Approved. Normal daily capacity limits do not "
-                "apply to emergency work on a non-working day."
+                "Record actual technicians and supervisors present, then classify the "
+                "remaining approved personnel under the appropriate categories, such as Shift Rest. "
+                "The combined distribution must equal the Approved total. Normal daily capacity "
+                "limits do not apply to emergency work on a non-working day."
             )
-        st.caption(f"Approved Technicians (administrator-controlled): {approved_technicians}")
+        st.caption(f"Approved Total — Technicians + Supervisors (administrator-controlled): {approved_manpower}")
         with st.form(f"mp_{dept}_{d}"):
             cols = st.columns(6)
             daily_fields = [k for k in db.MANPOWER_FIELDS if k != "approved"]
@@ -52,11 +53,12 @@ def render_daily_work_hours(
             ("Regular TECH Hours Used", f'{capacity["used"]:g} h', "Regular technician hours recorded", "", "hours"),
             ("Remaining Capacity", f'{capacity["remaining"]:g} h', "Available regular hours remaining", "", "hours"),
         ])
-        if capacity["technicians"] < approved_technicians:
-            shortage = approved_technicians - capacity["technicians"]
+        available_personnel = capacity["technicians"] + capacity["supervisors"]
+        if available_personnel < approved_manpower:
+            shortage = approved_manpower - available_personnel
             st.warning(
-                f"Available technicians ({capacity['technicians']}) are below the "
-                f"approved strength ({approved_technicians}) by {shortage} technician(s)."
+                f"Available technicians and supervisors ({available_personnel}) are below "
+                f"the approved total ({approved_manpower}) by {shortage} person(s)."
             )
     rows = db.daily_report(dept, d)
     st.subheader(f"Jobs — {db.dept_en(dept)} on {d.isoformat()}")
