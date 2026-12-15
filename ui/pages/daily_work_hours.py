@@ -1,8 +1,5 @@
 """Daily manpower and work-hours entry page for maintenance departments."""
 
-from ui.pages.workday_type_controls import render_daily_workday_type_control
-
-
 def render_daily_work_hours(
     *, st, db, pd, date, role, maint_depts, select_department,
     manpower_labels, number_value, status_label, render_kpi_cards,
