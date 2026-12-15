@@ -265,7 +265,7 @@ def render_work_request_review(
                     )
                 elif db.is_wr_closed(w["doc_no"]):
                     st.success(
-                        "Work Request is fully completed, accepted, and closed. "
+                        "The requesting department has accepted and closed this Work Request. "
                         "No further changes or documents can be issued."
                     )
 
