@@ -1601,3 +1601,29 @@ def test_auto_suspend_skips_non_working_days(monkeypatch):
     monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(next_day, datetime.min.time()))
     assert db.auto_suspend_unworked_work_orders(from_date=rest_day) == 0
     assert db.get_job(wo)["status"] == "O"
+
+
+def test_planning_work_group_actions_require_shared_day_type(monkeypatch):
+    from datetime import date, datetime
+
+    day = date(2098, 6, 4)
+    monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(day, datetime.min.time()))
+
+    with pytest.raises(ValueError, match="shared day type has not been set"):
+        db.create_group(day, "Daily planning group", actor="PLN")
+    with pytest.raises(ValueError, match="shared day type has not been set"):
+        db.link_to_group("WR-NOT-YET-CREATED", "WG-NOT-YET-CREATED", actor="PLN")
+    with pytest.raises(ValueError, match="shared day type has not been set"):
+        db.plan_keep("PLAN-NOT-YET-CREATED", "Retention reason", actor="PLN")
+
+    db.set_daily_workday_type(day, "NORMAL", "Planning User", "PLN")
+    group = db.create_group(day, "Daily planning group", actor="PLN")
+    wr = db.create_wr(
+        day, "REF", "M", "Daily planning group member",
+        tag_no="DAYTYPE-WG-01", actor="REF",
+    )
+    db.link_to_group(wr, group, actor="PLN")
+    saved = db.query(
+        "SELECT group_no FROM work_requests WHERE doc_no=?", (wr,)
+    )[0]["group_no"]
+    assert saved == group
