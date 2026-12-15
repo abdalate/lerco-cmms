@@ -1153,6 +1153,28 @@ def test_work_request_stays_open_after_inspection_dispatch_until_requester_close
         event["event"] == "WR_ACCEPTED" and event["actor"] == "REF"
         for event in db.timeline(wr)
     )
+    with pytest.raises(ValueError, match="fully accepted and closed"):
+        db.create_job(
+            "WO", today, "M", "Work issued after requester closure",
+            wr_no=wr, actor="PLN", tag_no="TIR-CLOSE-01",
+        )
+
+
+def test_planning_can_issue_follow_up_documents_until_requester_closes_work_request(today):
+    wr = db.create_wr(today, "REF", "M", "Follow-up after inspection",
+                      tag_no="TIR-FOLLOWUP-01", actor="REF")
+    tir = db.create_tir(today, wr, "Visual inspection", actor="PLN")
+    db.submit_tir(tir, "Inspection findings", recommendations="Repair is required", actor="INSP")
+    db.tir_send(tir, "PLN", has_recs=True)
+
+    assert not db.is_wr_closed(wr)
+    follow_up_wo = db.create_job(
+        "WO", today, "M", "Repair identified during inspection",
+        wr_no=wr, actor="PLN", tag_no="TIR-FOLLOWUP-01",
+    )
+    assert db.get_job(follow_up_wo)["wr_no"] == wr
+    assert not db.is_wr_closed(wr)
+    assert not db.wr_ready_for_requester_close(wr)
 
 
 def test_work_request_stays_open_until_service_request_is_accepted(today):
