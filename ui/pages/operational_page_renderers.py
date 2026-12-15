@@ -3,7 +3,7 @@
 def create_operational_page_renderers(
     *,
     st, db, date, role, maintenance_departments,
-    render_production_home, render_inspection_home, render_work_order_tracking,
+    render_production_home, render_inspection_home, render_home_daily_workday_settings, render_work_order_tracking,
     render_kpi_cards, render_my_requests, render_inspection_page,
     fmt_status, fmt_category, with_equipment, apply_table_controls,
     record_browser, table_height, job_readonly, job_editable,
@@ -15,12 +15,14 @@ def create_operational_page_renderers(
             st=st, db=db, date=date, dept=role,
             render_kpi_cards=render_kpi_cards,
             render_my_requests=render_my_requests,
+            render_home_daily_workday_settings=render_home_daily_workday_settings,
         )
 
     def page_inspection_home():
         render_inspection_home(
             st=st, db=db, date=date, render_kpi_cards=render_kpi_cards,
             render_inspection_page=render_inspection_page,
+            render_home_daily_workday_settings=render_home_daily_workday_settings,
         )
 
     def page_tracking():
