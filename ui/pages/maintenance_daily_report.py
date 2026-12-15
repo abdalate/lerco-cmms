@@ -20,17 +20,15 @@ def render_maintenance_daily_report(
             st.caption("Attendance and planned daily capacity are not required for this date. Actual emergency work hours remain reportable.")
     else:
         st.warning("No shared day type has been recorded for this date.")
-    if not (day_type and day_type["day_type"] == "NON_WORKING"):
-        mp = db.get_manpower(d, dept)
-        st.subheader("Manpower (Headcount)")
-        st.dataframe(
-            pd.DataFrame([{manpower_labels[k]: mp.get(k, 0) for k in db.MANPOWER_FIELDS}]),
-            hide_index=True, width="stretch"
-        )
-        st.caption("Manpower and work hours are entered on the Daily Work Hours page.")
-    else:
-        mp = db.get_manpower(d, dept)
-        st.info("Manpower attendance is not required for this non-working day.")
+    mp = db.get_manpower(d, dept)
+    st.subheader("Manpower (Headcount)")
+    st.dataframe(
+        pd.DataFrame([{manpower_labels[k]: mp.get(k, 0) for k in db.MANPOWER_FIELDS}]),
+        hide_index=True, width="stretch"
+    )
+    st.caption("Recorded headcount is shown for reference on all day types.")
+    if day_type and day_type["day_type"] == "NON_WORKING":
+        st.info("Non-working day: attendance distribution and planned daily capacity are not required. Recorded headcount is retained for reference.")
 
 
     capacity = db.get_daily_labor_capacity(d, dept)
