@@ -397,3 +397,25 @@ def test_admin_can_classify_an_unclassified_day_with_recorded_activity():
     assert history[-1]["action"] == "ADMIN_INITIAL_CLASSIFICATION"
     assert history[-1]["old_type"] is None
     db.admin_logout(token)
+
+
+def test_daily_excel_report_does_not_assume_normal_capacity_for_unclassified_date():
+    from datetime import date
+    from io import BytesIO
+    from openpyxl import load_workbook
+    import report
+
+    day = date(2098, 7, 12)
+    workbook_bytes = report.build_daily_xlsx(
+        "M", day, [], db.get_manpower(day, "M")
+    )
+    sheet = load_workbook(BytesIO(workbook_bytes)).active
+    assert sheet["A4"].value.startswith("DAY TYPE: NOT CLASSIFIED")
+    values = [
+        str(cell.value)
+        for row in sheet.iter_rows()
+        for cell in row
+        if cell.value is not None
+    ]
+    assert any("capacity cannot be evaluated" in value.lower() for value in values)
+    assert not any(value == "Available Daily Hours" for value in values)
