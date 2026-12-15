@@ -1,4 +1,4 @@
-"""Planning Home: current operational follow-up tables.
+""""Planning Home: current operational follow-up tables.
 
 Analytical indicators remain on Dashboard. This page only lists records
 that currently require Planning follow-up.
@@ -107,7 +107,6 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None):
             work_requests,
             {
                 "reference": "Work Request",
-                "requester": "Requesting Department / Entity",
                 "equipment_description": "Equipment / Description",
                 "executing_department": "Executing Department",
                 "status": "Current Status",
@@ -129,7 +128,6 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None):
             execution_documents,
             {
                 "reference": "Document No.",
-                "type": "Type",
                 "work_request": "Work Request",
                 "executing_party": "Executing Party",
                 "work_equipment": "Equipment / Description",
@@ -150,8 +148,6 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None):
             attention,
             {
                 "reference": "Document No.",
-                "type": "Type",
-                "responsible_party": "Responsible Party",
                 "reason": "Reason",
                 "duration_days": "Duration (Days)",
                 "priority": "Priority",
