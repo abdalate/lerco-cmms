@@ -1487,11 +1487,12 @@ def test_maintenance_departments_require_shared_day_type_and_can_record_rest_day
     day = date(2098, 6, 3)
     monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(day, datetime.min.time()))
 
-    with pytest.raises(ValueError, match="shared day type has not been set"):
-        db.create_wr(
-            day, "M", "E", "Electrical emergency request",
-            tag_no="DAYTYPE-MAINT-GATE-01", actor="M",
-        )
+    for department in ("M", "E", "I"):
+        with pytest.raises(ValueError, match="shared day type has not been set"):
+            db.create_wr(
+                day, department, "E", "Maintenance daily request",
+                tag_no=f"DAYTYPE-MAINT-GATE-{department}-01", actor=department,
+            )
 
     # Electrical is the first department to classify the shared day.
     db.set_daily_workday_type(day, "NON_WORKING", "Electrical User", "E")
