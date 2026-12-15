@@ -120,10 +120,10 @@ if _signout_clicked:
     st.session_state.pop("_role", None)
     st.rerun()
 
-if ROLE == "PLN":
+if ROLE in ("M", "E", "I", "PLN"):
     render_daily_workday_type_control(
         st=st, db=db, role=ROLE, actor_name=_dept_user["display_name"],
-        work_date=date.today(), key_prefix="planning_shared_day_type",
+        work_date=date.today(), key_prefix="shared_day_type",
     )
 
 
