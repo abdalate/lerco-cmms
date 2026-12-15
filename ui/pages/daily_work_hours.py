@@ -10,13 +10,13 @@ def render_daily_work_hours(
     dept = role if role in maint_depts else select_department("Department", maint_depts, "hrs_dept", db.dept_en)
     # Daily entry is always recorded against the server date; users cannot select another date.
     d = date.today()
+    day_type = db.get_daily_workday_type(d)
     st.caption(f"Work Date: {d.isoformat()} (set automatically)")
 
     approved_technicians = db.get_department_approved(dept)
     with st.expander("Manpower (Headcount)", expanded=False):
         st.caption("The shared day type for all four departments is selected at the top of the workspace.")
         mp = db.get_manpower(d, dept)
-        day_type = db.get_daily_workday_type(d)
         if day_type and day_type["day_type"] == "NON_WORKING":
             st.info("Non-working day: record the actual headcount for reference. Regular attendance distribution and daily capacity limits are not applied.")
         st.caption(f"Approved Technicians (administrator-controlled): {approved_technicians}")
@@ -36,7 +36,7 @@ def render_daily_work_hours(
 
 
     capacity = db.get_daily_labor_capacity(d, dept)
-    if capacity["has_manpower"] and not capacity.get("is_non_working_day"):
+    if capacity["has_manpower"] and day_type and day_type["day_type"] == "NORMAL":
         render_kpi_cards(st, [
             ("Technicians Present", capacity["technicians"], "Technicians recorded present for this date", "", "people"),
             ("Regular Hours Capacity", f'{capacity["capacity"]:g} h', "Present technicians × standard daily hours", "", "hours"),
