@@ -153,10 +153,6 @@ def test_daily_workday_type_correction_requires_admin_and_preserves_history():
     from datetime import date
     day = date(2098, 4, 13)
     db.set_daily_workday_type(day, "NORMAL", "Planning User", "PLN")
-    with pytest.raises(ValueError, match="another department"):
-        db.request_daily_workday_type_change(
-            day, "NON_WORKING", "Same-department objection", "Planning User", "PLN"
-        )
     request_id = db.request_daily_workday_type_change(
         day, "NON_WORKING", "Unexpected plant-wide stoppage", "Electrical User", "E"
     )
@@ -210,6 +206,49 @@ def test_daily_workday_type_correction_requires_admin_and_preserves_history():
         if row["id"] == second_request_id
     )
     assert superseded["status"] == "SUPERSEDED"
+    db.admin_logout(token)
+
+
+def test_day_type_creator_can_request_correction_for_admin_review():
+    from datetime import date
+
+    day = date(2098, 4, 16)
+    db.set_daily_workday_type(day, "NORMAL", "Planning User", "PLN")
+    request_id = db.request_daily_workday_type_change(
+        day, "NON_WORKING", "Planning identified that today's classification was incorrect.",
+        "Planning User", "PLN",
+    )
+
+    request = next(
+        row for row in db.list_daily_workday_type_change_requests("PENDING")
+        if row["id"] == request_id
+    )
+    assert request["creator_dept"] == "PLN"
+    assert request["requested_dept"] == "PLN"
+    assert db.get_daily_workday_type(day)["day_type"] == "NORMAL"
+
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+    result = db.review_daily_workday_type_change(
+        request_id, token, True, "Reviewed and confirmed with the department."
+    )
+
+    assert result["status"] == "APPROVED"
+    assert db.get_daily_workday_type(day)["day_type"] == "NON_WORKING"
+    history = db.query(
+        "SELECT old_type,new_type,action,actor,reason FROM daily_workday_type_history "
+        "WHERE work_date=? ORDER BY id",
+        (day.isoformat(),),
+    )
+    assert history[-1]["old_type"] == "NORMAL"
+    assert history[-1]["new_type"] == "NON_WORKING"
+    assert history[-1]["action"] == "ADMIN_CORRECTION"
+    assert "Planning identified" in history[-1]["reason"]
+    assert "Reviewed and confirmed" in history[-1]["reason"]
     db.admin_logout(token)
 
 
