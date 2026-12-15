@@ -13,6 +13,32 @@ def _parse_event_time(value):
         return None
 
 
+def _age_days(value, today):
+    """Return the non-negative age in whole days for a date or timestamp."""
+    if not value:
+        return None
+    try:
+        item_day = datetime.strptime(str(value)[:10], "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return None
+    return max(0, (today - item_day).days)
+
+
+def _work_order_followup_state(row, pending_since=None):
+    """Return the current follow-up label for a WO, or None if finally closed."""
+    if row.get("status") == "C":
+        if not row.get("accepted_date") and not row.get("auto_closed_at"):
+            return "Completed — Awaiting Requester Acceptance", "awaiting_acceptance"
+        return None, None
+    if row.get("status") == "O":
+        return "In Progress", "in_progress"
+    if pending_since:
+        return "Suspended", "suspended"
+    if not row.get("stock_checked"):
+        return "Awaiting Initial Stock Check", "awaiting_stock_check"
+    return "Needs Status Review", "needs_status_review"
+
+
 def _continuous_pending_starts(db, jobs):
     """Return the start timestamp of each currently pending WO suspension.
 
@@ -192,6 +218,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             document_events.setdefault(event["doc_no"], []).append(event)
 
     queue = []
+    returned_attention = []
     wr_counts = {
         "new": 0, "under_review": 0, "in_progress": 0,
         "awaiting_acceptance": 0, "returned": 0,
@@ -237,6 +264,23 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
                     f"{document['doc_no']}: {event.get('note') or 'No return reason recorded'}"
                     for document, event in returned_documents
                 )
+                for document, event in returned_documents:
+                    is_work_order = document.get("doc_type") == "WO"
+                    responsible = (
+                        db.dept_en(document.get("exec_dept")) or "—"
+                        if is_work_order else document.get("executor") or "External Executor"
+                    )
+                    returned_attention.append({
+                        "reference": document.get("doc_no", ""),
+                        "type": "Work Order" if is_work_order else "Service Request",
+                        "work_request": wr_no,
+                        "responsible_party": responsible,
+                        "reason": "Returned by requesting department",
+                        "duration_days": _age_days(event.get("ts"), now.date()),
+                        "priority": fmt_prio(document.get("priority")) or "—",
+                        "notes": event.get("note") or "No return reason recorded",
+                        "date": document.get("doc_date") or document.get("from_date") or "",
+                    })
             elif any(
                 j.get("status") == "C" and not j.get("accepted_date")
                 and not j.get("auto_closed_at") for j in jobs
@@ -298,6 +342,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
     under_study = wr_counts["under_review"]
 
     long_suspended = 0
+    long_suspended_attention = []
     for row in all_jobs:
         if row.get("status") != "P":
             continue
@@ -311,6 +356,16 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         long_suspended += 1
         requester = row.get("requesting_entity") or db.dept_en(row.get("requesting_dept")) or "—"
         pending_days = int(elapsed_days)
+        long_suspended_attention.append({
+            "reference": row.get("doc_no", ""),
+            "type": "Work Order",
+            "responsible_party": db.dept_en(row.get("exec_dept")) or "—",
+            "reason": f"Suspended for {pending_days} days",
+            "duration_days": pending_days,
+            "priority": fmt_prio(row.get("priority")) or "—",
+            "notes": row.get("remarks") or row.get("notes") or "No suspension reason recorded",
+            "date": row.get("doc_date") or "",
+        })
         queue.append({
             "type": "Work Order",
             "reference": row.get("doc_no", ""),
@@ -336,27 +391,15 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
 
     open_work_orders = []
     for row in all_jobs:
-        if row.get("status") == "C":
-            continue
         pending_since = pending_starts.get(row["doc_no"])
+        current_status, status_key = _work_order_followup_state(row, pending_since)
+        if current_status is None:
+            continue
         pending_dt = _parse_event_time(pending_since)
         pending_days = (
             int((now - pending_dt).total_seconds() / 86400)
             if pending_dt else None
         )
-        if row.get("status") == "O":
-            current_status = "In Progress"
-            status_key = "in_progress"
-        elif pending_since:
-            current_status = "Suspended"
-            status_key = "suspended"
-        elif not row.get("stock_checked"):
-            current_status = "Awaiting Initial Stock Check"
-            status_key = "awaiting_stock_check"
-        else:
-            current_status = "Needs Status Review"
-            status_key = "needs_status_review"
-
         equipment = db.equipment_label(
             row.get("tag_no"), row.get("equipment_name"), row.get("location")
         ) or "—"
@@ -364,6 +407,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "type": "Work Order",
             "reference": row.get("doc_no", ""),
             "date": row.get("doc_date", ""),
+            "work_request": row.get("wr_no") or "—",
             "exec_dept": row.get("exec_dept"),
             "executing_department": db.dept_en(row.get("exec_dept")) or "—",
             "requester": row.get("requesting_entity")
@@ -373,10 +417,12 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "priority": fmt_prio(row.get("priority")) or "—",
             "status": current_status,
             "status_key": status_key,
+            "age_days": _age_days(row.get("doc_date"), now.date()),
             "pending_days": pending_days,
             "pending_days_label": pending_days if pending_days is not None else "—",
             "pending_since": pending_since,
             "pending_reason": row.get("remarks") or row.get("notes") or "—",
+            "completed_date": row.get("end_date") or row.get("completed_at"),
         })
 
     # Service Requests: remain open until requester acceptance, even when work is marked complete.
@@ -392,6 +438,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         open_service_requests.append({
             "reference": row.get("doc_no", ""),
             "date": row.get("doc_date", ""),
+            "work_request": row.get("wr_no") or "—",
             "requester": db.dept_en(row.get("requesting_dept")) or "—",
             "executor": row.get("executor") or "—",
             "service_type": row.get("service_type") or "—",
@@ -405,6 +452,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "description": row.get("description") or "",
             "equipment": db.equipment_label(row.get("tag_no"), row.get("equipment_name"), row.get("location")) or "—",
             "notes": row.get("remarks") or row.get("notes") or "",
+            "age_days": _age_days(row.get("doc_date"), now.date()),
         })
 
     # Inspection reports remain open until Planning sends the completed report.
@@ -426,7 +474,114 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "stage": stage,
             "description": row.get("reason") or row.get("requesting_note") or "",
             "notes": row.get("notes") or row.get("findings") or "",
+            "age_days": _age_days(row.get("doc_date"), now.date()),
+            "studied_at": row.get("studied_at"),
+            "submitted_at": row.get("submitted_at"),
+            "reqs": row.get("reqs") or [],
         })
+
+    open_execution_documents = []
+    for row in open_work_orders:
+        open_execution_documents.append({
+            "reference": row["reference"], "type": "Work Order",
+            "work_request": row.get("work_request") or "—",
+            "executing_party": row.get("executing_department") or "—",
+            "work_equipment": f'{row.get("equipment") or "—"} — {row.get("description") or ""}'.strip(" —"),
+            "status": row.get("status") or "—",
+            "priority": row.get("priority") or "—",
+            "age_days": row.get("age_days"),
+        })
+    for row in open_service_requests:
+        open_execution_documents.append({
+            "reference": row["reference"], "type": "Service Request",
+            "work_request": row.get("work_request") or "—",
+            "executing_party": row.get("executor") or "—",
+            "work_equipment": f'{row.get("equipment") or "—"} — {row.get("description") or ""}'.strip(" —"),
+            "status": row.get("status") or "—",
+            "priority": row.get("priority") or "—",
+            "age_days": row.get("age_days"),
+        })
+    for row in open_inspections:
+        open_execution_documents.append({
+            "reference": row["reference"], "type": "Inspection",
+            "work_request": row.get("work_request") or "—",
+            "executing_party": "Inspection Department",
+            "work_equipment": f'{row.get("equipment") or "—"} — {row.get("inspection_type") or ""}'.strip(" —"),
+            "status": row.get("status") or "—",
+            "priority": row.get("priority") or "—",
+            "age_days": row.get("age_days"),
+        })
+
+    priority_rank = {"Emergency": 0, "Urgent": 1, "Shutdown": 2, "Normal": 3}
+    open_execution_documents.sort(
+        key=lambda item: (
+            priority_rank.get(item.get("priority"), 4),
+            -(item.get("age_days") or 0),
+            item.get("reference") or "",
+        )
+    )
+
+    needs_attention = list(returned_attention) + list(long_suspended_attention)
+    for row in open_work_orders:
+        if row.get("status_key") == "needs_status_review":
+            needs_attention.append({
+                "reference": row.get("reference", ""),
+                "type": "Work Order",
+                "responsible_party": row.get("executing_department") or "—",
+                "reason": "Stock check confirmed; execution status has not been updated",
+                "duration_days": row.get("age_days"),
+                "priority": row.get("priority") or "—",
+                "notes": row.get("pending_reason") or "—",
+                "date": row.get("date") or "",
+            })
+    for row in open_inspections:
+        if row.get("stage") == "ISSUE":
+            waiting = sum(1 for req in row.get("reqs", []) if not req.get("doc_no"))
+            needs_attention.append({
+                "reference": row.get("reference", ""),
+                "type": "Inspection",
+                "responsible_party": "Maintenance Planning",
+                "reason": f"{waiting} preparation requirement(s) await Planning documents",
+                "duration_days": _age_days(row.get("studied_at") or row.get("date"), now.date()),
+                "priority": row.get("priority") or "—",
+                "notes": row.get("notes") or row.get("description") or "—",
+                "date": row.get("date") or "",
+            })
+        elif row.get("stage") == "SEND":
+            needs_attention.append({
+                "reference": row.get("reference", ""),
+                "type": "Inspection",
+                "responsible_party": "Maintenance Planning",
+                "reason": "Completed inspection report awaiting dispatch to requester",
+                "duration_days": _age_days(row.get("submitted_at") or row.get("date"), now.date()),
+                "priority": row.get("priority") or "—",
+                "notes": row.get("notes") or "—",
+                "date": row.get("date") or "",
+            })
+
+    needs_attention.sort(
+        key=lambda item: (
+            priority_rank.get(item.get("priority"), 4),
+            -(item.get("duration_days") or 0),
+            item.get("reference") or "",
+        )
+    )
+    work_requests_follow_up = [
+        row for row in queue
+        if row.get("type") == "Work Request"
+        and row.get("status_key") not in (
+            "rejected", "accepted", "administratively_closed"
+        )
+    ]
+    for row in work_requests_follow_up:
+        row["age_days"] = _age_days(row.get("date"), now.date())
+    work_requests_follow_up.sort(
+        key=lambda item: (
+            priority_rank.get(item.get("priority"), 4),
+            -(item.get("age_days") or 0),
+            item.get("reference") or "",
+        )
+    )
 
     return {
         "new_work_requests": new_work_requests,
@@ -440,6 +595,9 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         "long_suspended": long_suspended,
         "queue": queue,
         "work_requests": [row for row in queue if row.get("type") == "Work Request"],
+        "work_requests_follow_up": work_requests_follow_up,
+        "open_execution_documents": open_execution_documents,
+        "needs_attention": needs_attention,
         "open_work_orders": open_work_orders,
         "open_service_requests": open_service_requests,
         "open_inspections": open_inspections,
