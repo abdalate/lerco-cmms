@@ -576,6 +576,29 @@ def _migrate_admin(conn):
         id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL,
         action TEXT NOT NULL, dept TEXT, old_value TEXT, new_value TEXT,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS daily_workday_types(
+        work_date TEXT PRIMARY KEY,
+        day_type TEXT NOT NULL CHECK(day_type IN ('NORMAL','NON_WORKING')),
+        created_by TEXT NOT NULL, created_dept TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS daily_workday_type_history(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        work_date TEXT NOT NULL, old_type TEXT, new_type TEXT NOT NULL,
+        action TEXT NOT NULL, actor TEXT NOT NULL, actor_dept TEXT NOT NULL,
+        reason TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+    CREATE INDEX IF NOT EXISTS ix_workday_type_history_date
+        ON daily_workday_type_history(work_date, id);
+    CREATE TABLE IF NOT EXISTS daily_workday_type_change_requests(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        work_date TEXT NOT NULL, current_type TEXT NOT NULL, requested_type TEXT NOT NULL,
+        reason TEXT NOT NULL, requested_by TEXT NOT NULL, requested_dept TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDING'
+            CHECK(status IN ('PENDING','APPROVED','REJECTED','SUPERSEDED')),
+        reviewed_by TEXT, review_note TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        reviewed_at TEXT);
+    CREATE INDEX IF NOT EXISTS ix_workday_type_requests_status
+        ON daily_workday_type_change_requests(status, work_date, id);
     CREATE TABLE IF NOT EXISTS department_users(
         username TEXT PRIMARY KEY, display_name TEXT NOT NULL,
         dept TEXT NOT NULL REFERENCES departments(code),
@@ -798,6 +821,7 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
     و need = المطلوب (نص يصف ما هو مطلوب).
     طلب الخدمة (SR) نفسه يصدره التخطيط وحده لأن الخدمات تأتي من خارج الشركة."""
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
+    _require_daily_workday_type(doc_date, actor, "registering or processing Work Requests")
     maint = dept_codes("MAINTENANCE")
     exec_dept = exec_dept or ""
     requesting_entity = _clean(requesting_entity) or None
@@ -920,6 +944,7 @@ def is_wr_closed(wr_no):
 def set_wr_status(doc_no, status, actor=None, note=None):
     if actor != "PLN":
         raise ValueError("Only Planning can change a Work Request status")
+    _require_daily_workday_type(_today(), actor, "updating Work Requests")
     if status not in ("NEW", "STUDY"):
         raise ValueError("Work Request status must be NEW or STUDY; use the dedicated workflow action")
     if is_wr_closed(doc_no):
@@ -957,6 +982,8 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
         raise ValueError("Cannot issue a Work Order without a Work Request")
     if doc_type == "WO" and actor != "PLN":
         raise ValueError("Only Planning can issue Work Orders")
+    if doc_type == "WO":
+        _require_daily_workday_type(doc_date, actor, "issuing Work Orders")
     if doc_type == "JC" and data.get("wr_no"):
         raise ValueError("A Job Card cannot be linked directly to a Work Request; close it and raise a new Work Request if more work is needed")
     if exec_dept not in dept_codes("MAINTENANCE"):
@@ -1179,6 +1206,8 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
 
 def accept_job(doc_no, actor=None, accept=True, note=None):
     """تأكيد الجهة الطالبة لاستلام العمل المكتمل (إغلاق) أو إعادته للصيانة."""
+    if actor == "PLN":
+        _require_daily_workday_type(_today(), actor, "accepting or returning Work Orders")
     with tx() as conn:
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
         if not job:
@@ -1514,9 +1543,11 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
         if job["doc_type"] == "JC" and float(cont_hours or 0) > 0:
             raise ValueError("Contractor hours cannot be recorded against a Job Card. Raise a Work Request for a Work Order and Service Request.")
         day = _iso(work_date)
-        _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
-        _validate_daily_contract_hours(conn, job_no, work_date, cont_hours, replacing=True)
-        _validate_daily_supervisor_hours(conn, job_no, work_date, spv_hours, replacing=True)
+        day_type = get_daily_workday_type(work_date)
+        if not day_type or day_type["day_type"] == "NORMAL":
+            _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
+            _validate_daily_contract_hours(conn, job_no, work_date, cont_hours, replacing=True)
+            _validate_daily_supervisor_hours(conn, job_no, work_date, spv_hours, replacing=True)
         previous = conn.execute(
             "SELECT workers,spv_hours,tech_hours,ot_hours,cont_hours,note FROM labor_log "
             "WHERE job_no=? AND work_date=?", (job_no, day)).fetchone()
@@ -1711,6 +1742,7 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
     if actor != "PLN":
         raise ValueError("Service Requests are issued by Planning only — submit a Work Request for Planning review")
+    _require_daily_workday_type(doc_date, actor, "issuing Service Requests")
     if not wr_no:
         raise ValueError("Cannot issue a Service Request without a Work Request")
     if service_type not in SERVICE_TYPES:
@@ -1767,6 +1799,8 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
 
 
 def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
+    if actor == "PLN":
+        _require_daily_workday_type(_today(), actor, "updating Service Requests")
     if status not in STATUS:
         raise ValueError("Invalid status")
     with tx() as conn:
@@ -1835,6 +1869,8 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
 
 def accept_sr(doc_no, actor=None, accept=True, note=None):
     """Requester accepts a completed Service Request or returns it with a mandatory reason."""
+    if actor == "PLN":
+        _require_daily_workday_type(_today(), actor, "accepting or returning Service Requests")
     with tx() as conn:
         sr = conn.execute(
             "SELECT status, progress, accepted_date, requesting_dept FROM service_requests WHERE doc_no=?",
@@ -2046,6 +2082,156 @@ def set_department_approved(dept, approved, admin_token):
 def admin_audit_log(limit=100):
     return query("SELECT created_at, username, action, dept, old_value, new_value "
                  "FROM admin_audit_log ORDER BY id DESC LIMIT ?", (int(limit),))
+
+
+DAILY_WORKDAY_TYPE_LABELS = {
+    "NORMAL": "Normal workday",
+    "NON_WORKING": "Non-working day",
+}
+DAILY_WORKDAY_DEPARTMENTS = ("M", "E", "I", "PLN")
+
+
+def get_daily_workday_type(work_date):
+    """Return the single shared workday classification for all four departments."""
+    day = _iso(work_date)
+    rows = query("SELECT * FROM daily_workday_types WHERE work_date=?", (day,))
+    return dict(rows[0]) if rows else None
+
+
+def set_daily_workday_type(work_date, day_type, actor, actor_dept):
+    """Set the shared day type once; departments cannot overwrite an existing choice."""
+    day = _iso(work_date)
+    try:
+        date.fromisoformat(day)
+    except (TypeError, ValueError):
+        raise ValueError("Enter a valid work date") from None
+    if day_type not in DAILY_WORKDAY_TYPE_LABELS:
+        raise ValueError("Select Normal workday or Non-working day")
+    if actor_dept not in DAILY_WORKDAY_DEPARTMENTS or not (actor or "").strip():
+        raise ValueError("Only Planning, Mechanical, Electrical or Instrumentation can set the day type")
+    with tx() as conn:
+        existing = conn.execute(
+            "SELECT day_type FROM daily_workday_types WHERE work_date=?", (day,)
+        ).fetchone()
+        if existing:
+            raise ValueError("The day type has already been set for all four departments. Submit a correction request to Admin.")
+        conn.execute(
+            "INSERT INTO daily_workday_types(work_date,day_type,created_by,created_dept) "
+            "VALUES(?,?,?,?)",
+            (day, day_type, actor.strip(), actor_dept))
+        conn.execute(
+            "INSERT INTO daily_workday_type_history(work_date,old_type,new_type,action,actor,actor_dept,reason) "
+            "VALUES(?,NULL,?,'INITIAL_SET',?,?,?)",
+            (day, day_type, actor.strip(), actor_dept, "Initial shared day classification"))
+
+
+def request_daily_workday_type_change(work_date, requested_type, reason, actor, actor_dept):
+    """Submit a department request; only an administrator can apply the correction."""
+    day = _iso(work_date)
+    reason = (reason or "").strip()
+    if requested_type not in DAILY_WORKDAY_TYPE_LABELS:
+        raise ValueError("Select the requested day type")
+    if not reason:
+        raise ValueError("Enter the reason for requesting a day-type correction")
+    if actor_dept not in DAILY_WORKDAY_DEPARTMENTS or not (actor or "").strip():
+        raise ValueError("Only Planning, Mechanical, Electrical or Instrumentation can request a correction")
+    with tx() as conn:
+        current = conn.execute(
+            "SELECT day_type FROM daily_workday_types WHERE work_date=?", (day,)
+        ).fetchone()
+        if not current:
+            raise ValueError("No day type has been set for this date yet")
+        if current["day_type"] == requested_type:
+            raise ValueError("The requested type is already the current day type")
+        pending = conn.execute(
+            "SELECT id FROM daily_workday_type_change_requests "
+            "WHERE work_date=? AND status='PENDING'", (day,)
+        ).fetchone()
+        if pending:
+            raise ValueError("A correction request for this date is already awaiting Admin review")
+        cur = conn.execute(
+            "INSERT INTO daily_workday_type_change_requests("
+            "work_date,current_type,requested_type,reason,requested_by,requested_dept) "
+            "VALUES(?,?,?,?,?,?)",
+            (day, current["day_type"], requested_type, reason, actor.strip(), actor_dept))
+        return int(cur.lastrowid)
+
+
+def list_daily_workday_type_change_requests(status="PENDING"):
+    sql = ("SELECT id,work_date,current_type,requested_type,reason,requested_by,"
+           "requested_dept,status,reviewed_by,review_note,created_at,reviewed_at "
+           "FROM daily_workday_type_change_requests")
+    params = ()
+    if status:
+        sql += " WHERE status=?"
+        params = (status,)
+    sql += " ORDER BY CASE status WHEN 'PENDING' THEN 0 ELSE 1 END, work_date DESC, id DESC"
+    return query(sql, params)
+
+
+def review_daily_workday_type_change(request_id, admin_token, approve, review_note=None):
+    """Approve/reject a correction request and preserve the before/after history."""
+    note = (review_note or "").strip() or None
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        request = conn.execute(
+            "SELECT * FROM daily_workday_type_change_requests WHERE id=?",
+            (int(request_id),)).fetchone()
+        if not request:
+            raise ValueError("Correction request does not exist")
+        if request["status"] != "PENDING":
+            raise ValueError("This correction request has already been reviewed")
+        current = conn.execute(
+            "SELECT day_type FROM daily_workday_types WHERE work_date=?",
+            (request["work_date"],)).fetchone()
+        if not current:
+            raise ValueError("The shared day classification no longer exists")
+        if approve:
+            old_type = current["day_type"]
+            if old_type != request["current_type"]:
+                raise ValueError("The current day type changed after this request was submitted. Review the request again.")
+            conn.execute(
+                "UPDATE daily_workday_types SET day_type=?,updated_at=CURRENT_TIMESTAMP "
+                "WHERE work_date=?",
+                (request["requested_type"], request["work_date"]))
+            conn.execute(
+                "INSERT INTO daily_workday_type_history("
+                "work_date,old_type,new_type,action,actor,actor_dept,reason) "
+                "VALUES(?,?,?,'ADMIN_CORRECTION',?,'ADMIN',?)",
+                (request["work_date"], old_type, request["requested_type"],
+                 admin["username"], request["reason"]))
+            new_status = "APPROVED"
+            action = "DAILY_WORKDAY_TYPE_CORRECTION_APPROVED"
+            conn.execute(
+                "UPDATE daily_workday_type_change_requests SET status='SUPERSEDED',"
+                "reviewed_by=?,review_note='Superseded by another approved correction',"
+                "reviewed_at=CURRENT_TIMESTAMP WHERE work_date=? AND status='PENDING' AND id<>?",
+                (admin["username"], request["work_date"], int(request_id)))
+        else:
+            new_status = "REJECTED"
+            action = "DAILY_WORKDAY_TYPE_CORRECTION_REJECTED"
+        conn.execute(
+            "UPDATE daily_workday_type_change_requests SET status=?,reviewed_by=?,"
+            "review_note=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?",
+            (new_status, admin["username"], note, int(request_id)))
+        conn.execute(
+            "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) "
+            "VALUES(?,?,?,?,?)",
+            (admin["username"], action, request["requested_dept"],
+             request["current_type"], request["requested_type"] if approve else request["current_type"]))
+    return {"status": new_status, "work_date": request["work_date"]}
+
+
+def _require_daily_workday_type(work_date, actor, action):
+    """Block Planning transactions until the shared day type has been selected."""
+    if actor == "PLN" and not get_daily_workday_type(work_date):
+        raise ValueError(
+            "The shared day type has not been set for today. "
+            "Select Normal workday or Non-working day in the Daily Workday Type section before "
+            + action + "."
+        )
 
 
 WORK_WEEKDAYS = [
@@ -3168,6 +3354,7 @@ def create_tir(doc_date, wr_no, scope, tag_no=None, equipment_name=None,
     doc_date = _today()   # تاريخ الإصدار مثبّت على تاريخ اليوم ولا يُعدَّل
     if actor != "PLN":
         raise ValueError("Inspection Requests are issued by Planning only")
+    _require_daily_workday_type(doc_date, actor, "issuing Inspection Requests")
     if not wr_no:
         raise ValueError("Cannot issue an Inspection Request without a Work Request")
     types = [t for t in (types or []) if t in INSP_TYPES]
@@ -3548,6 +3735,7 @@ def tir_send(doc_no, actor=None, note=None, has_recs=False):
     has_recs: يحدده التطبيق من التقرير ليظهر للطالب زر طلب العمل عند وجود توصيات."""
     if actor != "PLN":
         raise ValueError("Only Planning & Programming sends inspection reports to the requesting department")
+    _require_daily_workday_type(_today(), actor, "sending inspection reports")
     with tx() as conn:
         t = conn.execute("SELECT * FROM inspection_reports WHERE doc_no=?", (doc_no,)).fetchone()
         if not t:
