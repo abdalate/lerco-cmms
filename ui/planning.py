@@ -85,7 +85,7 @@ def _render_home_table(st, rows, columns, *, key, empty_message):
     )
 
 
-def render_planning_home(*, st, pd=None, view_model, render_details=None):
+def render_planning_home(*, st, pd=None, view_model, render_details=None, render_home_daily_workday_settings=None):
     """Render the agreed three-table Planning operational home."""
     apply_planning_theme(st)
 
@@ -94,6 +94,9 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None):
         unsafe_allow_html=True,
     )
     st.caption(f"Current operational status · {date.today().strftime('%d %b %Y')}")
+
+    if render_home_daily_workday_settings:
+        render_home_daily_workday_settings()
 
     work_requests = view_model.get("work_requests_follow_up") or []
     execution_documents = view_model.get("open_execution_documents") or []
