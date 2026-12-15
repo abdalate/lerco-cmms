@@ -27,6 +27,8 @@ def _age_days(value, today):
 def _work_order_followup_state(row, pending_since=None):
     """Return the current follow-up label for a WO, or None if finally closed."""
     if row.get("status") == "C":
+        if row.get("close_reason"):
+            return "Closed — Needs Planning Review", "needs_planning_review"
         if not row.get("accepted_date") and not row.get("auto_closed_at"):
             return "Completed — Awaiting Requester Acceptance", "awaiting_acceptance"
         return None, None
@@ -529,6 +531,17 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
                 "type": "Work Order",
                 "responsible_party": row.get("executing_department") or "—",
                 "reason": "Stock check confirmed; execution status has not been updated",
+                "duration_days": row.get("age_days"),
+                "priority": row.get("priority") or "—",
+                "notes": row.get("pending_reason") or "—",
+                "date": row.get("date") or "",
+            })
+        elif row.get("status_key") == "needs_planning_review":
+            needs_attention.append({
+                "reference": row.get("reference", ""),
+                "type": "Work Order",
+                "responsible_party": "Maintenance Planning",
+                "reason": "Work Order closed with a reason requiring Planning review",
                 "duration_days": row.get("age_days"),
                 "priority": row.get("priority") or "—",
                 "notes": row.get("pending_reason") or "—",
