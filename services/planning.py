@@ -237,6 +237,9 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         if row.get("status") == "REJECTED":
             state_key, state_label = "rejected", "Rejected"
             action = "Closed — rejected"
+        elif row.get("status") == "CLOSED":
+            state_key, state_label = "accepted", "Accepted"
+            action = "Closed by requesting department"
         else:
             returned_documents = []
             for document in [j for j in jobs if j.get("doc_type") == "WO"] + srs:
