@@ -585,6 +585,10 @@ def _migrate_admin(conn):
         reviewed_at TEXT);
     CREATE INDEX IF NOT EXISTS ix_workday_type_requests_status
         ON daily_workday_type_change_requests(status, work_date, id);
+    CREATE TABLE IF NOT EXISTS daily_workday_auto_suspend_log(
+        work_date TEXT PRIMARY KEY,
+        suspended_count INTEGER NOT NULL DEFAULT 0,
+        processed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE IF NOT EXISTS department_users(
         username TEXT PRIMARY KEY, display_name TEXT NOT NULL,
         dept TEXT NOT NULL REFERENCES departments(code),
@@ -2227,6 +2231,92 @@ def _require_daily_workday_type(work_date, actor, action):
             "Select Normal workday or Non-working day in the Daily Workday Type section before "
             + action + "."
         )
+
+
+def auto_suspend_unworked_work_orders(as_of=None, from_date=None):
+    """Move open WOs to Pending for recorded normal workdays with no work hours.
+
+    Non-working days are marked as processed but never cause automatic suspension.
+    Later labor entries prevent a retroactive suspension of an earlier day.
+    """
+    today = _as_date(as_of or NOW_FN().date())
+    start = _iso(from_date) if from_date else None
+    sql = (
+        "SELECT work_date,day_type FROM daily_workday_types "
+        "WHERE work_date<?"
+    )
+    params = [today.isoformat()]
+    if start:
+        sql += " AND work_date>=?"
+        params.append(start)
+    sql += (
+        " AND work_date NOT IN (SELECT work_date FROM daily_workday_auto_suspend_log) "
+        "ORDER BY work_date"
+    )
+    days = query(sql, tuple(params))
+    total_suspended = 0
+    for day_row in days:
+        day = day_row["work_date"]
+        suspended = 0
+        with tx() as conn:
+            claimed = conn.execute(
+                "INSERT OR IGNORE INTO daily_workday_auto_suspend_log(work_date,suspended_count) "
+                "VALUES(?,0)", (day,)
+            ).rowcount
+            if not claimed:
+                continue
+            if day_row["day_type"] == "NORMAL":
+                jobs = conn.execute(
+                    "SELECT doc_no,exec_dept,remarks,progress FROM jobs "
+                    "WHERE doc_type='WO' AND status='O' AND doc_date<=? "
+                    "AND accepted_date IS NULL AND auto_closed_at IS NULL "
+                    "AND close_reason IS NULL",
+                    (day,),
+                ).fetchall()
+                for job in jobs:
+                    same_day = conn.execute(
+                        "SELECT COALESCE(SUM(spv_hours+tech_hours+ot_hours+cont_hours),0) AS hours "
+                        "FROM labor_log WHERE job_no=? AND work_date=?",
+                        (job["doc_no"], day),
+                    ).fetchone()
+                    if float(same_day["hours"] or 0) > 0:
+                        continue
+                    later_work = conn.execute(
+                        "SELECT 1 FROM labor_log WHERE job_no=? AND work_date>? "
+                        "AND (spv_hours+tech_hours+ot_hours+cont_hours)>0 LIMIT 1",
+                        (job["doc_no"], day),
+                    ).fetchone()
+                    if later_work:
+                        continue
+                    reason = (
+                        f"Automatically moved to Pending: no work hours were recorded "
+                        f"on normal workday {day}."
+                    )
+                    old_remarks = (job["remarks"] or "").strip()
+                    new_remarks = (
+                        f"{old_remarks} | {reason}" if old_remarks else reason
+                    )
+                    changed = conn.execute(
+                        "UPDATE jobs SET status='P',progress=0,remarks=?,"
+                        "updated_at=datetime('now') WHERE doc_no=? AND status='O'",
+                        (new_remarks, job["doc_no"]),
+                    ).rowcount
+                    if changed:
+                        log_event(
+                            conn, job["doc_no"], "JOB_STATUS", "SYSTEM", reason,
+                            field="Status", old_value="O", new_value="P",
+                        )
+                        log_event(
+                            conn, job["doc_no"], "JOB_PENDING", "SYSTEM", reason,
+                            field="Status", old_value="O", new_value="P",
+                        )
+                        suspended += 1
+            conn.execute(
+                "UPDATE daily_workday_auto_suspend_log SET suspended_count=? WHERE work_date=?",
+                (suspended, day),
+            )
+        total_suspended += suspended
+    return total_suspended
 
 
 def create_department_user(admin_token, username, password, dept, display_name):
