@@ -419,3 +419,25 @@ def test_daily_excel_report_does_not_assume_normal_capacity_for_unclassified_dat
     ]
     assert any("capacity cannot be evaluated" in value.lower() for value in values)
     assert not any(value == "Available Daily Hours" for value in values)
+
+
+def test_workday_settings_schema_guard_is_safe_to_rerun(monkeypatch):
+    from datetime import date, datetime
+
+    today = date(2098, 7, 15)
+    monkeypatch.setattr(
+        db, "NOW_FN", lambda: datetime.combine(today, datetime.min.time())
+    )
+    db._ensure_daily_workday_type_settings()
+    db._ensure_daily_workday_type_settings()
+
+    table = db.query(
+        "SELECT name FROM sqlite_master WHERE type='table' "
+        "AND name='daily_workday_type_settings'"
+    )
+    assert table
+    setting = db.query(
+        "SELECT setting_value FROM daily_workday_type_settings "
+        "WHERE setting_key='activation_date'"
+    )
+    assert setting[0]["setting_value"] == today.isoformat()
