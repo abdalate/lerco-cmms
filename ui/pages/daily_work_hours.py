@@ -18,7 +18,12 @@ def render_daily_work_hours(
         st.caption("The shared day type for all four departments is selected at the top of the workspace.")
         mp = db.get_manpower(d, dept)
         if day_type and day_type["day_type"] == "NON_WORKING":
-            st.info("Non-working day: record the actual headcount for reference. Regular attendance distribution and daily capacity limits are not applied.")
+            st.info(
+                "Record actual technicians present and classify the remaining approved "
+                "technicians under the appropriate categories, such as Shift Rest. "
+                "The distribution must equal Approved. Normal daily capacity limits do not "
+                "apply to emergency work on a non-working day."
+            )
         st.caption(f"Approved Technicians (administrator-controlled): {approved_technicians}")
         with st.form(f"mp_{dept}_{d}"):
             cols = st.columns(6)
