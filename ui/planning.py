@@ -108,8 +108,7 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None):
             {
                 "reference": "Work Request",
                 "requester": "Requesting Department / Entity",
-                "equipment": "Equipment / Location",
-                "description": "Description",
+                "equipment_description": "Equipment / Description",
                 "executing_department": "Executing Department",
                 "status": "Current Status",
                 "action_required": "Required Action",
