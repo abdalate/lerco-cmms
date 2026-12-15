@@ -2289,8 +2289,8 @@ def auto_suspend_unworked_work_orders(as_of=None, from_date=None):
             if day_row["day_type"] == "NORMAL":
                 jobs = conn.execute(
                     "SELECT doc_no,exec_dept,remarks,progress FROM jobs "
-                    "WHERE doc_type='WO' AND status='O' AND start_date IS NOT NULL "
-                    "AND start_date<=? AND doc_date<=? "
+                    "WHERE doc_type='WO' AND status='O' AND stock_checked=1 "
+                    "AND start_date IS NOT NULL AND start_date<=? AND doc_date<=? "
                     "AND accepted_date IS NULL AND auto_closed_at IS NULL "
                     "AND close_reason IS NULL",
                     (day, day),
