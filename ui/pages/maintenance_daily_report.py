@@ -65,17 +65,21 @@ def render_maintenance_daily_report(
     cont_total = sum((r["cont"] or 0) for r in rows)
     total = spv_total + tech_total + ot_total + cont_total
     st.subheader("Consumed Man-Hours Breakdown")
-    render_kpi_cards(st, [
-        ("Supervisor Limit", f"{capacity['supervisor_limit']:g} h",
-         f"{capacity['supervisors']} supervisors × {capacity['supervisor_hours_per_day']:g} h/day", "", "people"),
+    consumed_metrics = [
         ("Supervisor Used", f"{spv_total:g} h", "Supervisor hours in this daily report", "", "hours"),
-        ("Supervisor Remaining", f"{capacity['supervisor_remaining']:g} h",
-         "Supervisor allowance remaining for the selected date", "", "hours"),
         ("Technician Hours", f"{tech_total:g} h", "Technician execution hours in this daily report", "", "hours"),
         ("Overtime Hours", f"{ot_total:g} h", "Overtime hours in this daily report", "", "hours"),
         ("Contractor Hours", f"{cont_total:g} h", "Contractor hours in this daily report", "", "people"),
         ("Total Hours", f"{total:g} h", "Combined man-hours for the selected date", "", "hours"),
-    ])
+    ]
+    if not capacity.get("is_non_working_day"):
+        consumed_metrics[0:0] = [
+            ("Supervisor Limit", f"{capacity['supervisor_limit']:g} h",
+             f"{capacity['supervisors']} supervisors × {capacity['supervisor_hours_per_day']:g} h/day", "", "people"),
+            ("Supervisor Remaining", f"{capacity['supervisor_remaining']:g} h",
+             "Supervisor allowance remaining for the selected date", "", "hours"),
+        ]
+    render_kpi_cards(st, consumed_metrics)
     xlsx = report_builder(dept, d, rows, mp)
     st.download_button(
         "Download Report (Excel)", xlsx,
