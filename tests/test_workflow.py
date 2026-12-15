@@ -1437,3 +1437,40 @@ def test_external_work_status_summarizes_workflow(
         external_request, jobs, service_requests, inspections
     ) == expected
 
+
+
+
+def test_planning_cannot_issue_or_review_without_shared_day_type(monkeypatch):
+    from datetime import date, datetime
+    day = date(2098, 6, 1)
+    monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(day, datetime.min.time()))
+    with pytest.raises(ValueError, match="shared day type has not been set"):
+        db.create_wr(day, "REF", "M", "Planning gate test", tag_no="DAYTYPE-GATE-01", actor="PLN")
+    db.set_daily_workday_type(day, "NORMAL", "Planning User", "PLN")
+    wr = db.create_wr(
+        day, "REF", "M", "Planning gate test",
+        tag_no="DAYTYPE-GATE-01", actor="PLN",
+    )
+    assert wr
+
+
+def test_non_working_day_allows_emergency_hours_without_attendance(monkeypatch):
+    from datetime import date, datetime
+    day = date(2098, 6, 2)
+    monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(day, datetime.min.time()))
+    db.set_daily_workday_type(day, "NON_WORKING", "Planning User", "PLN")
+    wr = db.create_wr(
+        day, "REF", "M", "Emergency maintenance on a non-working day",
+        tag_no="DAYTYPE-EMERGENCY-01", actor="PLN",
+    )
+    wo = db.create_job(
+        "WO", day, "M", "Emergency maintenance on a non-working day",
+        wr_no=wr, actor="PLN", tag_no="DAYTYPE-EMERGENCY-01",
+    )
+    db.set_daily_labor(
+        wo, day, workers=2, tech_hours=12, ot_hours=2, actor_dept="M"
+    )
+    capacity = db.get_daily_labor_capacity(day, "M")
+    assert capacity["is_non_working_day"] is True
+    assert capacity["attendance_required"] is False
+    assert capacity["used"] == 12
