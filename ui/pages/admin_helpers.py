@@ -134,7 +134,7 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
             )
             chosen = next(r for r in pending if r["id"] == selected_request)
             st.caption(f"Reason: {chosen['reason']}")
-            st.warning("Approval changes the shared classification for all four departments. Existing attendance, hours and workflow records are not automatically deleted or rewritten.")
+            st.warning("Approval changes the shared day classification for all four departments. Existing headcount and work-hour records are retained; the daily report and applicable capacity rules follow the corrected day type.")
             review_note = st.text_input(
                 "Admin review note (optional)", key="admin_day_type_review_note"
             )
