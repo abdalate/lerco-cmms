@@ -1,5 +1,7 @@
 """Daily manpower and work-hours entry page for maintenance departments."""
 
+from ui.pages.workday_type_controls import render_daily_workday_type_control
+
 
 def render_daily_work_hours(
     *, st, db, pd, date, role, maint_depts, select_department,
@@ -15,6 +17,11 @@ def render_daily_work_hours(
 
     approved_technicians = db.get_department_approved(dept)
     with st.expander("Manpower (Headcount)", expanded=False):
+        if role in maint_depts:
+            render_daily_workday_type_control(
+                st=st, db=db, role=role, actor_name=actor_name,
+                work_date=d, key_prefix=f"manpower_{dept}_{d}",
+            )
         mp = db.get_manpower(d, dept)
         st.caption(f"Approved Technicians (administrator-controlled): {approved_technicians}")
         with st.form(f"mp_{dept}_{d}"):
@@ -32,7 +39,7 @@ def render_daily_work_hours(
                     st.error(str(e))
 
     capacity = db.get_daily_labor_capacity(d, dept)
-    if capacity["has_manpower"]:
+    if capacity["has_manpower"] and not capacity.get("is_non_working_day"):
         render_kpi_cards(st, [
             ("Technicians Present", capacity["technicians"], "Technicians recorded present for this date", "", "people"),
             ("Regular Hours Capacity", f'{capacity["capacity"]:g} h', "Present technicians × standard daily hours", "", "hours"),
