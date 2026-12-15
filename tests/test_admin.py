@@ -234,3 +234,55 @@ def test_non_working_day_allows_manpower_without_attendance_distribution():
     capacity = db.get_daily_labor_capacity(day, "M")
     assert capacity["is_non_working_day"] is True
     assert capacity["attendance_required"] is False
+
+def test_auto_classifies_only_inactive_past_days_as_non_working(monkeypatch):
+    from datetime import date, datetime, timedelta
+
+    activation = date(2098, 7, 1)
+    activity_day = activation + timedelta(days=1)
+    as_of = activation + timedelta(days=2)
+    previous_activation = db.query(
+        "SELECT setting_value FROM daily_workday_type_settings "
+        "WHERE setting_key='activation_date'"
+    )[0]["setting_value"]
+
+    with db.tx() as conn:
+        conn.execute(
+            "UPDATE daily_workday_type_settings SET setting_value=? "
+            "WHERE setting_key='activation_date'",
+            (activation.isoformat(),),
+        )
+
+    try:
+        monkeypatch.setattr(
+            db, "NOW_FN", lambda: datetime.combine(as_of, datetime.min.time())
+        )
+        # A recorded department action prevents the system from guessing the day type.
+        db.save_manpower(activity_day, "M", actor_dept="M")
+        assert db.auto_classify_unselected_days() == 1
+
+        rest_day = db.get_daily_workday_type(activation)
+        assert rest_day["day_type"] == "NON_WORKING"
+        assert rest_day["created_dept"] == "SYSTEM"
+        assert db.get_daily_workday_type(activity_day) is None
+        history = db.query(
+            "SELECT action,actor,reason FROM daily_workday_type_history "
+            "WHERE work_date=?",
+            (activation.isoformat(),),
+        )
+        assert len(history) == 1
+        assert history[0]["action"] == "AUTO_NON_WORKING"
+        assert history[0]["actor"] == "SYSTEM"
+        assert "no activity" in history[0]["reason"].lower()
+
+        # Processing is idempotent; today's date is not classified before it ends.
+        assert db.auto_classify_unselected_days() == 0
+        assert db.get_daily_workday_type(as_of) is None
+    finally:
+        with db.tx() as conn:
+            conn.execute(
+                "UPDATE daily_workday_type_settings SET setting_value=? "
+                "WHERE setting_key='activation_date'",
+                (previous_activation,),
+            )
+
