@@ -110,6 +110,17 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
             except (ValueError, PermissionError) as exc:
                 st.error(str(exc))
 
+        unclassified_activity = db.list_unclassified_active_workdays()
+        if unclassified_activity:
+            st.error(
+                f"ADMIN ALERT — {len(unclassified_activity)} date(s) have recorded "
+                "activity but no shared day type. Review and classify these dates below."
+            )
+            st.dataframe(pd.DataFrame([{
+                "Date": row["activity_date"],
+                "Recorded Activity Rows": row["activity_records"],
+            } for row in unclassified_activity]), hide_index=True, width="stretch")
+
         st.subheader("Admin Direct Workday Classification / Correction")
         correction_date = st.date_input(
             "Date to classify or correct",
