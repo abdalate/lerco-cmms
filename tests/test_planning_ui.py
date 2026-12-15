@@ -74,3 +74,53 @@ def test_status_filter_returns_only_matching_rows():
     assert [row["reference"] for row in active_rows] == ["WR-002", "WR-003"]
     assert len(active_rows) == 2
     assert len(open_rows) == 3
+
+
+
+def test_completed_work_order_waiting_for_requester_acceptance_remains_follow_up():
+    from services.planning import _work_order_followup_state
+
+    label, key = _work_order_followup_state({
+        "status": "C",
+        "accepted_date": None,
+        "auto_closed_at": None,
+    })
+    assert label == "Completed — Awaiting Requester Acceptance"
+    assert key == "awaiting_acceptance"
+
+
+def test_accepted_or_administratively_closed_work_order_leaves_follow_up():
+    from services.planning import _work_order_followup_state
+
+    assert _work_order_followup_state({
+        "status": "C", "accepted_date": "2026-12-15",
+    }) == (None, None)
+    assert _work_order_followup_state({
+        "status": "C", "auto_closed_at": "2026-12-15 10:00",
+    }) == (None, None)
+
+
+def test_open_work_order_statuses_are_separated_by_stock_check_and_suspension():
+    from services.planning import _work_order_followup_state
+
+    assert _work_order_followup_state({
+        "status": "P", "stock_checked": False,
+    }) == ("Awaiting Initial Stock Check", "awaiting_stock_check")
+    assert _work_order_followup_state({
+        "status": "P", "stock_checked": True,
+    }) == ("Needs Status Review", "needs_status_review")
+    assert _work_order_followup_state({
+        "status": "P", "stock_checked": True,
+    }, pending_since="2026-12-01 08:00") == ("Suspended", "suspended")
+    assert _work_order_followup_state({
+        "status": "O",
+    }) == ("In Progress", "in_progress")
+
+
+def test_age_days_uses_calendar_dates_and_never_returns_negative_values():
+    from datetime import date
+    from services.planning import _age_days
+
+    assert _age_days("2026-12-10", date(2026, 12, 15)) == 5
+    assert _age_days("2026-12-16", date(2026, 12, 15)) == 0
+    assert _age_days(None, date(2026, 12, 15)) is None
