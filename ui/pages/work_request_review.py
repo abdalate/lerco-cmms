@@ -304,7 +304,7 @@ def render_work_request_review(
                         + (w.get("reject_reason") or "No rejection reason recorded.")
                     )
                 elif db.is_wr_closed(w["doc_no"]):
-                    if w.get("status") == "CLOSED" or w.get("accepted_date"):
+                    if w.get("doc_status") == "CLOSED" or w.get("accepted_date"):
                         st.success(
                             "The requesting department has accepted and closed this Work Request. "
                             "No further changes or documents can be issued."
