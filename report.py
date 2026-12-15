@@ -121,7 +121,17 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
     ws.row_dimensions[r].height = 32
 
     if is_non_working:
-        ws.cell(r + 3, 4, "Non-working day: attendance distribution and planned capacity are not required.").font = Font(bold=True, italic=True)
+        if total_mh:
+            rest_day_note = (
+                "Non-working day: attendance and planned capacity are not required. "
+                f"Emergency work recorded: {total_mh:g} actual hours."
+            )
+        else:
+            rest_day_note = (
+                "Non-working day: attendance and planned capacity are not required. "
+                "No emergency work hours were recorded."
+            )
+        ws.cell(r + 3, 4, rest_day_note).font = Font(bold=True, italic=True)
     else:
         shift_hours = float(db.get_setting("shift_hours") or 5)
         capacity_heads = ["Available Technician Hours", "Available Contractor Hours",
