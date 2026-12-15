@@ -105,7 +105,7 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
 
     # Manpower headcount is retained and displayed for every day type.
     r += 2
-    heads = ["Approved M/P", "Supervisor", "Technician", "Leave", "Absent", "Sick",
+    heads = ["Approved Total M/P", "Supervisor", "Technician", "Leave", "Absent", "Sick",
              "In. Train.", "Ex. Train.", "Shift rest", "Other", "Contract"]
     keys = ["approved", "supervisors", "technicians", "leave_n", "absent", "sick",
             "in_train", "ex_train", "shift_rest", "other", "contract"]
