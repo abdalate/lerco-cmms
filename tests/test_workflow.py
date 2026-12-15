@@ -1497,18 +1497,25 @@ def test_maintenance_departments_require_shared_day_type_and_can_record_rest_day
     # Electrical is the first department to classify the shared day.
     db.set_daily_workday_type(day, "NON_WORKING", "Electrical User", "E")
 
-    # The selecting department cannot object to its own classification.
-    with pytest.raises(ValueError, match="another department"):
-        db.request_daily_workday_type_change(
-            day, "NORMAL", "Same-department objection", "Electrical User", "E"
-        )
+    # The selecting department can request a correction if it discovers an error.
+    correction_id = db.request_daily_workday_type_change(
+        day, "NORMAL", "Electrical identified an incorrect day classification",
+        "Electrical User", "E",
+    )
+    assert correction_id
+    assert db.get_daily_workday_type(day)["day_type"] == "NON_WORKING"
 
-    # Mechanical can object; this does not change the active non-working type.
+    # Mechanical can independently object; neither request changes the active type.
     objection_id = db.request_daily_workday_type_change(
         day, "NORMAL", "Mechanical considers this a regular workday",
         "Mechanical User", "M",
     )
     assert objection_id
+    pending_ids = {
+        row["id"] for row in db.list_daily_workday_type_change_requests("PENDING")
+        if row["work_date"] == day.isoformat()
+    }
+    assert {correction_id, objection_id} <= pending_ids
     assert db.get_daily_workday_type(day)["day_type"] == "NON_WORKING"
 
     # Work remains possible as an emergency while the Admin decision is pending.
