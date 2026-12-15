@@ -3247,15 +3247,17 @@ def related_docs(doc_no):
 
 
 def timeline(doc_no):
-    """Return chronological activity across the workflow chain without mirrored legacy duplicates."""
-    docs = related_docs(doc_no)
-    if not docs:
+    """Return chronological activity recorded for this document only."""
+    if not doc_no:
         return []
-    placeholders = ",".join("?" for _ in docs)
-    rows = query(f"SELECT * FROM events WHERE doc_no IN ({placeholders}) ORDER BY ts, id", docs)
+    rows = query(
+        "SELECT * FROM events WHERE doc_no=? ORDER BY ts, id",
+        (doc_no,),
+    )
 
-    # Older versions wrote the same cross-document action on both sides of a link.
-    # Keep the event on the document that owns the action; never delete stored history.
+    # Hide only legacy duplicate events recorded on this same document.
+    # Related documents remain linked through related_docs(), but their events
+    # are intentionally excluded from this document's activity timeline.
     mirrored = {
         "TIR_ISSUED": lambda row: row["doc_no"].startswith("WR-"),
         "TIR_SUBMITTED": lambda row: row["doc_no"].startswith("WR-"),
@@ -3268,23 +3270,12 @@ def timeline(doc_no):
         "JOB_STATUS": {"JOB_STARTED", "JOB_PENDING", "JOB_COMPLETED", "JOB_REOPENED"},
         "SR_STATUS": {"SR_PENDING", "SR_COMPLETED"},
     }
-    # Issuing a child document is logged once on the WR and once on the
-    # issued document. Show the issued-document event when both are present.
-    cross_document_pairs = {
-        "WR_CONVERTED": "WO_ISSUED",
-        "WR_TO_SR": "SR_ISSUED",
-    }
-    existing_events = {(row["doc_no"], row["event"]) for row in rows}
     specific = {}
     for row in rows:
         specific.setdefault((row["doc_no"], row["event"]), []).append(row["id"])
     visible = []
     for row in rows:
         if row["event"] in mirrored and mirrored[row["event"]](row):
-            continue
-        paired_issue = cross_document_pairs.get(row["event"])
-        if (paired_issue and row.get("note")
-                and (row["note"], paired_issue) in existing_events):
             continue
         paired_events = mirrored_status.get(row["event"], set())
         max_gap = 2 if row["event"] == "JOB_STATUS" else 1
