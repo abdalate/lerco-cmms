@@ -166,5 +166,6 @@ def test_inspection_source_request_links_full_chain_bidirectionally(today):
     assert follow_up_wr in db.related_docs(second_tir)
     source_events = [e for e in db.timeline(follow_up_wr) if e["event"] == "WR_FROM_TIR"]
     assert [e["note"] for e in source_events] == [tir, second_tir]
-    assert any(e["event"] == "WR_FROM_TIR" and e["doc_no"] == follow_up_wr
-               for e in db.timeline(tir))
+    tir_events = db.timeline(tir)
+    assert all(e["doc_no"] == tir for e in tir_events)
+    assert not any(e["event"] == "WR_FROM_TIR" for e in tir_events)
