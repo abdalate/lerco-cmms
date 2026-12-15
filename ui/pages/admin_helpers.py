@@ -94,13 +94,13 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
 
     def _render_admin_operations(admin_token):
         """Render administrator-only establishment controls and the audit log."""
-        st.subheader("Approved Technician Headcount")
-        st.caption("Set the approved technician establishment for each maintenance department. Daily department users cannot change this value.")
+        st.subheader("Approved Maintenance Headcount")
+        st.caption("Set the approved total for technicians and supervisors in each maintenance department. Daily department users cannot change this value.")
         dept = st.selectbox("Maintenance Department", MAINT, format_func=db.dept_en,
                             key="admin_approved_dept")
         current = db.get_department_approved(dept)
         with st.form("admin_approved_form"):
-            approved = st.number_input("Approved Technicians", min_value=0, step=1, value=current)
+            approved = st.number_input("Approved Total (Technicians + Supervisors)", min_value=0, step=1, value=current)
             save = st.form_submit_button("Save Approved Headcount", type="primary")
         if save:
             try:
