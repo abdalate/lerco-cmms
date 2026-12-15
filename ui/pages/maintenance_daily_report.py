@@ -18,7 +18,7 @@ def render_maintenance_daily_report(
         st.info(f"Day Type: {label}")
         if day_type["day_type"] == "NON_WORKING":
             st.caption(
-                "Manpower distribution is still recorded against Approved strength. "
+                "The combined technician and supervisor headcount remains reconciled against the Approved total. "
                 "Normal daily capacity limits do not apply; actual emergency work hours remain reportable."
             )
     else:
@@ -29,7 +29,7 @@ def render_maintenance_daily_report(
         pd.DataFrame([{manpower_labels[k]: mp.get(k, 0) for k in db.MANPOWER_FIELDS}]),
         hide_index=True, width="stretch"
     )
-    st.caption("Manpower distribution is reconciled against Approved strength on all day types.")
+    st.caption("Technicians, supervisors, and other attendance categories are reconciled against the Approved total on all day types. Contractors are recorded separately.")
     if day_type and day_type["day_type"] == "NON_WORKING":
         st.info(
             "Non-working day: normal operational capacity limits are not applied. "
