@@ -2829,21 +2829,28 @@ MANPOWER_FIELDS = ["approved", "supervisors", "technicians", "leave_n", "absent"
                    "sick", "in_train", "ex_train", "shift_rest", "other", "contract"]
 
 
-TECHNICIAN_DISTRIBUTION_FIELDS = ("technicians", "leave_n", "absent", "sick",
-                                  "in_train", "ex_train", "shift_rest", "other")
+APPROVED_MANPOWER_DISTRIBUTION_FIELDS = (
+    "supervisors", "technicians", "leave_n", "absent", "sick",
+    "in_train", "ex_train", "shift_rest", "other",
+)
 
 
 def validate_manpower_distribution(approved, vals):
-    """Require every approved technician to be accounted for in the daily attendance."""
-    accounted = sum(int(vals.get(field, 0) or 0) for field in TECHNICIAN_DISTRIBUTION_FIELDS)
+    """Require all approved technicians and supervisors to be accounted for."""
+    accounted = sum(
+        int(vals.get(field, 0) or 0)
+        for field in APPROVED_MANPOWER_DISTRIBUTION_FIELDS
+    )
     approved = int(approved or 0)
     if accounted != approved:
         difference = approved - accounted
         raise ValueError(
-            f"Cannot save manpower: account for all {approved} approved technicians. "
-            f"Currently classified: {accounted}; difference: {difference}. "
-            "Adjust Available Technicians, Leave, Absent, Sick, Internal Training, "
-            "External Training, Shift Rest, or Other until the total matches."
+            f"Cannot save manpower: account for all {approved} approved maintenance personnel "
+            f"(technicians and supervisors). Currently classified: {accounted}; "
+            f"difference: {difference}. Adjust Available Supervisors, Available Technicians, "
+            "Leave, Absent, Sick, Internal Training, External Training, Shift Rest, or Other "
+            "until the total matches. Contractors are recorded separately and are not part "
+            "of the Approved total."
         )
 
 
