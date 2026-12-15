@@ -153,11 +153,11 @@ def test_wr_to_wo_to_acceptance(today):
         db.set_job_status(wo, "O", 0, actor="M")
     db.set_stock_checked(wo, True, "M")
     db.set_job_status(wo, "O", 20, actor="M")
-    # Approved headcount covers technicians only; supervisors are separate.
+    # Approved headcount includes both available technicians and supervisors.
     supervisors = 2
     set_approved_headcount("M", 9)
     db.save_manpower(today, "M", actor_dept="M", technicians=4,
-                     supervisors=supervisors, other=5)
+                     supervisors=supervisors, other=3)
     db.add_labor(wo, today, 3, 8, 16, 2, 0, actor_dept="M")
     db.set_job_status(wo, "C", 100, actor="M")
     with pytest.raises(ValueError, match="Only the requesting department"):
@@ -211,7 +211,7 @@ def test_labor_entry_updates_existing_job_date_instead_of_duplicate(today):
     wo = db.create_job("WO", work_day, "M", "Repair pump", wr_no=wr, actor="PLN",
                        requesting_dept="REF", est_hours=8.0)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=4,
-                     supervisors=supervisors, other=5)
+                     supervisors=supervisors, other=4)
     db.add_labor(wo, work_day, 0, 0, 10, 0, 0, "First entry", actor_dept="M")
     db.add_labor(wo, work_day, 0, 2, 12, 1, 0, "Corrected entry", actor_dept="M")
     rows = db.query("SELECT * FROM labor_log WHERE job_no=? AND work_date=?",
@@ -332,7 +332,7 @@ def test_service_request_progress_acceptance_and_return(today):
 
 def test_daily_report_available_hours_breakdown(today):
     work_day = today + timedelta(days=100)
-    set_approved_headcount("M", 2)
+    set_approved_headcount("M", 3)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=2, supervisors=1, contract=3)
     cap = db.get_daily_labor_capacity(work_day, "M")
     shift = db.get_setting("shift_hours")
@@ -568,7 +568,7 @@ def test_labor_changes_require_assigned_maintenance_department(today):
         assert not db.query("SELECT 1 FROM labor_log WHERE job_no=?", (job,))
 
     # The shared test database may already contain labor on either date.
-    # Technician approval and supervisor attendance are independent categories.
+    # Technician and supervisor hour limits are separate; both headcounts belong to Approved.
     existing_by_date = {}
     supervisors_by_date = {}
     for work_date in (today, labor_date):
@@ -592,11 +592,14 @@ def test_labor_changes_require_assigned_maintenance_department(today):
             for work_date in (today, labor_date)
         ),
     )
-    set_approved_headcount("M", technicians_needed)
+    max_supervisors = max(supervisors_by_date.values(), default=0)
+    approved_manpower = technicians_needed + max_supervisors
+    set_approved_headcount("M", approved_manpower)
     for work_date in (today, labor_date):
         db.save_manpower(
             work_date, "M", actor_dept="M", technicians=technicians_needed,
             supervisors=supervisors_by_date[work_date],
+            other=max_supervisors - supervisors_by_date[work_date],
         )
 
     db.add_labor(wo, labor_date, tech_hours=1, actor="Maintenance User", actor_dept="M")
@@ -658,7 +661,7 @@ def test_work_order_completion_checks_hours_on_completion_date_only(today):
                        actor="PLN", requesting_dept="REF", tag_no="WO-DAY-01")
     db.set_stock_checked(wo, True, "M")
     supervisors = 1
-    set_approved_headcount("M", 1)
+    set_approved_headcount("M", 2)
     db.save_manpower(previous_day, "M", actor_dept="M", other=1,
                      supervisors=supervisors)
     db.add_labor(wo, previous_day, spv_hours=2, actor_dept="M")
@@ -715,7 +718,7 @@ def test_service_labor_records_update_and_removal_are_distinct_events(today):
 def test_daily_job_labor_timeline_distinguishes_record_update_and_removal(today):
     # Isolate this timeline test from labor-capacity records created by other tests.
     work_day = today + timedelta(days=7003)
-    set_approved_headcount("M", 1)
+    set_approved_headcount("M", 2)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=1)
     wr = db.create_wr(work_day, "REF", "M", "Daily labor timeline",
                       tag_no="TL-LAB-01", actor="REF")
@@ -751,7 +754,7 @@ def test_daily_labor_update_preserves_existing_labor_note(today):
     supervisors = max(
         1, int((float(existing["supervisor_hours"] or 0) + 2 + 3.999999) // 4)
     )
-    set_approved_headcount("M", technicians)
+    set_approved_headcount("M", technicians + supervisors)
     db.save_manpower(today, "M", actor_dept="M", technicians=technicians,
                      supervisors=supervisors)
     db.add_labor(wo, today, workers=2, spv_hours=1, note="Permit reference recorded", actor_dept="M")
@@ -1140,7 +1143,7 @@ def test_annual_plan_import_requires_planning_actor(today):
 
 def test_supervisor_daily_limit_is_four_hours_per_supervisor(today):
     work_day = today + timedelta(days=5000)
-    set_approved_headcount("M", 1)
+    set_approved_headcount("M", 3)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=2)
     wr = db.create_wr(work_day, "REF", "M", "Supervisor daily limit",
                       tag_no="SPV-LIMIT-01", actor="REF")
@@ -1185,7 +1188,7 @@ def test_supervisor_limit_validates_replacement_and_manpower_reduction(today):
         db.add_labor(first, work_day, spv_hours=5, actor_dept="M")
     with pytest.raises(ValueError, match="supervisor hours are already recorded"):
         db.save_manpower(work_day, "M", actor_dept="M", technicians=1,
-                         supervisors=1, other=0)
+                         supervisors=1, other=1)
 
     db.add_labor(first, work_day, spv_hours=3, actor_dept="M")
     capacity = db.get_daily_labor_capacity(work_day, "M")
@@ -1195,7 +1198,7 @@ def test_supervisor_limit_validates_replacement_and_manpower_reduction(today):
 
 def test_supervisor_daily_limit_is_configurable_by_planning(today):
     work_day = today + timedelta(days=5002)
-    set_approved_headcount("M", 1)
+    set_approved_headcount("M", 2)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=1)
     try:
         with pytest.raises(ValueError, match="Only Planning"):
@@ -1258,7 +1261,7 @@ def test_set_daily_labor_enforces_contractor_capacity_on_replacement(today):
 
 def test_set_daily_labor_enforces_supervisor_capacity_on_replacement(today):
     work_day = today + timedelta(days=7002)
-    set_approved_headcount("M", 1)
+    set_approved_headcount("M", 3)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=2)
     first, second = _make_daily_capacity_work_orders(work_day, "EDIT-SPV-01")
 
