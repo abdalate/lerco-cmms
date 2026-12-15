@@ -12,6 +12,14 @@ def render_maintenance_daily_report(
     )
     d = c2.date_input("Report Date", date.today())
 
+    day_type = db.get_daily_workday_type(d)
+    if day_type:
+        label = db.DAILY_WORKDAY_TYPE_LABELS[day_type["day_type"]]
+        st.info(f"Day Type: {label}")
+        if day_type["day_type"] == "NON_WORKING":
+            st.caption("Attendance and planned daily capacity are not required for this date. Actual emergency work hours remain reportable.")
+    else:
+        st.warning("No shared day type has been recorded for this date.")
     mp = db.get_manpower(d, dept)
     st.subheader("Manpower (Headcount)")
     st.dataframe(
@@ -21,16 +29,18 @@ def render_maintenance_daily_report(
     st.caption("Manpower and work hours are entered on the Daily Work Hours page.")
 
     capacity = db.get_daily_labor_capacity(d, dept)
-    st.subheader("Available Daily Work Hours")
-    render_kpi_cards(st, [
-        ("Technicians Available", f"{capacity['capacity']:g} h",
+    if not capacity.get("is_non_working_day"):
+        st.subheader("Available Daily Work Hours")
+    if not capacity.get("is_non_working_day"):
+        render_kpi_cards(st, [
+            ("Technicians Available", f"{capacity['capacity']:g} h",
          f"{capacity['technicians']} technicians × {capacity['shift_hours']:g} h", "", "people"),
         ("Contractors Available", f"{capacity['contractor_capacity']:g} h",
          f"{capacity['contractors']} contractors × {capacity['shift_hours']:g} h", "", "people"),
         ("Supervisor Operational Capacity", f"{capacity['supervisor_capacity']:g} h",
          f"{capacity['supervisors']} supervisors × {capacity['shift_hours']:g} h/shift", "", "people"),
     ])
-    st.caption("Supervisor hours are administrative capacity and are not included in technician execution capacity.")
+        st.caption("Supervisor hours are administrative capacity and are not included in technician execution capacity.")
 
     rows = db.daily_report(dept, d)
     st.subheader(f"Jobs — {db.dept_en(dept)} on {d.isoformat()}")
