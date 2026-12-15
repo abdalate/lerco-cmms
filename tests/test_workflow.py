@@ -400,6 +400,64 @@ def test_daily_report_uses_status_and_progress_as_of_selected_date(today):
     assert second_day["progress"] == 75
 
 
+def test_daily_report_replays_requester_return_and_recompletion(today, monkeypatch):
+    day_two = today + timedelta(days=1)
+    day_three = today + timedelta(days=2)
+
+    wr = db.create_wr(
+        today, "REF", "M", "Daily report requester return history",
+        tag_no="DAILY-RETURN-01", actor="REF",
+    )
+    wo = db.create_job(
+        "WO", today, "M", "Daily report requester return history",
+        wr_no=wr, actor="PLN", requesting_dept="REF",
+        tag_no="DAILY-RETURN-01",
+    )
+    db.set_stock_checked(wo, True, actor="M")
+
+    for work_day in (day_two, day_three):
+        db.set_daily_workday_type(work_day, "NORMAL", "M", "M")
+
+    def set_clock(work_day, hour=9):
+        fixed_now = datetime.combine(work_day, datetime.min.time()).replace(hour=hour)
+        monkeypatch.setattr(db, "NOW_FN", lambda value=fixed_now: value)
+
+    def record_hours(work_day, hours):
+        with db.tx() as conn:
+            conn.execute(
+                "INSERT INTO labor_log(job_no,work_date,workers,spv_hours,tech_hours,"
+                "ot_hours,cont_hours) VALUES(?,?,1,0,?,0,0)",
+                (wo, work_day.isoformat(), hours),
+            )
+
+    # Day 1: execution starts at 0%; five technician hours are recorded.
+    set_clock(today)
+    db.set_job_status(wo, "O", 0, on_date=today, actor="M")
+    record_hours(today, 5)
+
+    # Day 2: the work is completed at 100%, then returned by the requester.
+    set_clock(day_two)
+    record_hours(day_two, 10)
+    db.set_job_status(wo, "C", 100, on_date=day_two, actor="M")
+    db.accept_job(
+        wo, "REF", False,
+        "A remaining item needs corrective work",
+    )
+
+    # Day 3: the corrective work is completed and progress returns to 100%.
+    set_clock(day_three)
+    record_hours(day_three, 3)
+    db.set_job_status(wo, "C", 100, on_date=day_three, actor="M")
+
+    first_day = {row["doc_no"]: row for row in db.daily_report("M", today)}[wo]
+    second_day = {row["doc_no"]: row for row in db.daily_report("M", day_two)}[wo]
+    third_day = {row["doc_no"]: row for row in db.daily_report("M", day_three)}[wo]
+
+    assert (first_day["status"], first_day["progress"], first_day["tech"]) == ("O", 0, 5)
+    assert (second_day["status"], second_day["progress"], second_day["tech"]) == ("O", 90, 10)
+    assert (third_day["status"], third_day["progress"], third_day["tech"]) == ("C", 100, 3)
+
+
 def test_daily_report_available_hours_breakdown(today):
     work_day = today + timedelta(days=100)
     set_approved_headcount("M", 3)
