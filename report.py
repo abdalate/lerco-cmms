@@ -100,48 +100,47 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
                   "Job Category: ( PM=Preventive ; CM=Corrective ; PD=Predictive ) "
                   "Maintenance.").font = Font(italic=True, size=9)
 
-    # جدول القوى العاملة (أعداد فقط)
+    # Manpower headcount is retained and displayed for every day type.
     r += 2
-    if is_non_working:
-        ws.cell(r, 4, "Manpower attendance not required — non-working day").font = Font(bold=True, italic=True)
-    else:
-        heads = ["Approved M/P", "Supervisor", "Technician", "Leave", "Absent", "Sick",
-                 "In. Train.", "Ex. Train.", "Shift rest", "Other", "Contract"]
-        keys = ["approved", "supervisors", "technicians", "leave_n", "absent", "sick",
-                "in_train", "ex_train", "shift_rest", "other", "contract"]
-        ws.cell(r, 4, "Manpower").font = Font(bold=True)
-        for i, h in enumerate(heads):
-            c = ws.cell(r, 5 + i, h)
-            c.font = Font(bold=True)
-            c.fill = HEAD_FILL
-            c.alignment = CENTER
-        ws.cell(r, 4).fill = HEAD_FILL
-        ws.cell(r, 4).alignment = CENTER
-        ws.cell(r + 1, 4, db.dept_en(dept)).alignment = CENTER
-        for i, k in enumerate(keys):
-            ws.cell(r + 1, 5 + i, manpower.get(k, 0)).alignment = CENTER
-        _box(ws, r, 4, r + 1, 5 + len(heads) - 1)
-        ws.row_dimensions[r].height = 32
+    heads = ["Approved M/P", "Supervisor", "Technician", "Leave", "Absent", "Sick",
+             "In. Train.", "Ex. Train.", "Shift rest", "Other", "Contract"]
+    keys = ["approved", "supervisors", "technicians", "leave_n", "absent", "sick",
+            "in_train", "ex_train", "shift_rest", "other", "contract"]
+    ws.cell(r, 4, "Manpower").font = Font(bold=True)
+    for i, h in enumerate(heads):
+        c = ws.cell(r, 5 + i, h)
+        c.font = Font(bold=True)
+        c.fill = HEAD_FILL
+        c.alignment = CENTER
+    ws.cell(r, 4).fill = HEAD_FILL
+    ws.cell(r, 4).alignment = CENTER
+    ws.cell(r + 1, 4, db.dept_en(dept)).alignment = CENTER
+    for i, k in enumerate(keys):
+        ws.cell(r + 1, 5 + i, manpower.get(k, 0)).alignment = CENTER
+    _box(ws, r, 4, r + 1, 5 + len(heads) - 1)
+    ws.row_dimensions[r].height = 32
 
-        if not is_non_working:
-            shift_hours = float(db.get_setting("shift_hours") or 5)
-            capacity_heads = ["Available Technician Hours", "Available Contractor Hours",
-                              "Supervisor Administrative Hours"]
-            supervisor_hours_per_day = float(db.get_setting("supervisor_hours_per_day") or 4)
-            capacity_values = [
-                int(manpower.get("technicians", 0) or 0) * shift_hours,
-                int(manpower.get("contract", 0) or 0) * shift_hours,
-                int(manpower.get("supervisors", 0) or 0) * supervisor_hours_per_day,
-            ]
-            ws.cell(r + 3, 4, "Available Daily Hours").font = Font(bold=True)
-            ws.cell(r + 3, 4).fill = HEAD_FILL
-            for i, (label, value) in enumerate(zip(capacity_heads, capacity_values), 5):
-                ws.cell(r + 3, i, label).font = Font(bold=True)
-                ws.cell(r + 3, i).fill = HEAD_FILL
-                ws.cell(r + 4, i, value)
-                ws.cell(r + 4, i).number_format = '0.0 "h"'
-                ws.cell(r + 4, i).alignment = CENTER
-            _box(ws, r + 3, 4, r + 4, 7)
+    if is_non_working:
+        ws.cell(r + 3, 4, "Non-working day: attendance distribution and planned capacity are not required.").font = Font(bold=True, italic=True)
+    else:
+        shift_hours = float(db.get_setting("shift_hours") or 5)
+        capacity_heads = ["Available Technician Hours", "Available Contractor Hours",
+                          "Supervisor Administrative Hours"]
+        supervisor_hours_per_day = float(db.get_setting("supervisor_hours_per_day") or 4)
+        capacity_values = [
+            int(manpower.get("technicians", 0) or 0) * shift_hours,
+            int(manpower.get("contract", 0) or 0) * shift_hours,
+            int(manpower.get("supervisors", 0) or 0) * supervisor_hours_per_day,
+        ]
+        ws.cell(r + 3, 4, "Available Daily Hours").font = Font(bold=True)
+        ws.cell(r + 3, 4).fill = HEAD_FILL
+        for i, (label, value) in enumerate(zip(capacity_heads, capacity_values), 5):
+            ws.cell(r + 3, i, label).font = Font(bold=True)
+            ws.cell(r + 3, i).fill = HEAD_FILL
+            ws.cell(r + 4, i, value)
+            ws.cell(r + 4, i).number_format = '0.0 "h"'
+            ws.cell(r + 4, i).alignment = CENTER
+        _box(ws, r + 3, 4, r + 4, 7)
 
     ws.cell(r + 7, 1, "Approved by: Division Head").font = Font(bold=True)
     ws.cell(r + 6, 1, "Maintenance Planning Division").font = Font(size=9)
