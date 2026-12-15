@@ -269,10 +269,16 @@ def render_work_request_review(
                         + (w.get("reject_reason") or "No rejection reason recorded.")
                     )
                 elif db.is_wr_closed(w["doc_no"]):
-                    st.success(
-                        "The requesting department has accepted and closed this Work Request. "
-                        "No further changes or documents can be issued."
-                    )
+                    if w.get("status") == "CLOSED" or w.get("accepted_date"):
+                        st.success(
+                            "The requesting department has accepted and closed this Work Request. "
+                            "No further changes or documents can be issued."
+                        )
+                    else:
+                        st.info(
+                            "All issued documents are accepted or administratively closed. "
+                            "This Work Request cannot receive additional documents."
+                        )
 
                 # Planning Actions — retain the existing role, status and closure rules.
                 st.markdown("**Planning Actions**")
