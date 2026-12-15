@@ -330,6 +330,24 @@ def test_service_request_progress_acceptance_and_return(today):
         db.set_sr_status(sr, "O", actor="PLN")
 
 
+def test_daily_report_excludes_jobs_that_start_after_selected_date(today):
+    from datetime import timedelta
+
+    job_no = db.create_job(
+        "JC", today, "M", "Future-start report filter test",
+        actor="REF", requesting_dept="REF",
+    )
+    later_start = today + timedelta(days=1)
+    with db.tx() as conn:
+        conn.execute(
+            "UPDATE jobs SET status='O', start_date=? WHERE doc_no=?",
+            (later_start.isoformat(), job_no),
+        )
+
+    assert job_no not in {row["doc_no"] for row in db.daily_report("M", today)}
+    assert job_no in {row["doc_no"] for row in db.daily_report("M", later_start)}
+
+
 def test_daily_report_available_hours_breakdown(today):
     work_day = today + timedelta(days=100)
     set_approved_headcount("M", 3)
