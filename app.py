@@ -120,7 +120,8 @@ if _signout_clicked:
     st.session_state.pop("_role", None)
     st.rerun()
 
-if ROLE in ("M", "E", "I", "PLN"):
+def render_home_daily_workday_settings():
+    """Render the shared workday classification control on department Home pages only."""
     render_daily_workday_type_control(
         st=st, db=db, role=ROLE, actor_name=_dept_user["display_name"],
         work_date=date.today(), key_prefix="shared_day_type",
@@ -273,6 +274,7 @@ page_planning_home = create_planning_home_page_renderer(
     st=st, pd=pd, db=db, date=date,
     cached_view_model=_cached_planning_home_view_model,
     render_planning_home=render_planning_home,
+    render_home_daily_workday_settings=render_home_daily_workday_settings,
 )
 # الصيانة (M / E / I): Work Orders + Today's Hours
 # ----------------------------------------------------------------------------
@@ -281,6 +283,7 @@ MAINTENANCE_PAGE_RENDERERS = create_maintenance_page_renderers(
     st=st, db=db, pd=pd, date=date, role=ROLE, dept_user=_dept_user,
     maint_depts=MAINT, manpower_labels=MP_LABELS,
     render_maintenance_home=render_maintenance_home,
+    render_home_daily_workday_settings=render_home_daily_workday_settings,
     render_daily_work_hours=render_daily_work_hours,
     render_maintenance_daily_report=render_maintenance_daily_report,
     render_service_requests=render_service_requests,
@@ -375,6 +378,7 @@ OPERATIONAL_PAGE_RENDERERS = create_operational_page_renderers(
     st=st, db=db, date=date, role=ROLE, maintenance_departments=MAINT,
     render_production_home=render_production_home,
     render_inspection_home=render_inspection_home,
+    render_home_daily_workday_settings=render_home_daily_workday_settings,
     render_work_order_tracking=render_work_order_tracking,
     render_kpi_cards=render_kpi_cards,
     render_my_requests=lambda read_only=False: page_my_requests(read_only=read_only),
