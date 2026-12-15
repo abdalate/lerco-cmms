@@ -3108,7 +3108,7 @@ def stats(doc_type=None):
 # ----------------------------------------------------------------------------
 # المراحل والملخصات حسب الدور
 # ----------------------------------------------------------------------------
-STEP_NAMES = ["Submitted", "Under Review", "Work Order", "Execution", "Completed", "Closed"]
+STEP_NAMES = ["Submitted", "Under Review", "Processing Documents", "Execution", "Completed", "Closed"]
 
 
 def open_sr_count(job_no):
@@ -3155,7 +3155,7 @@ def wr_stage(w, job=None, open_sr=0, sr=None):
         return 2, "Under review by Planning"
     if job:
         return job_stage(job, open_sr)
-    return 3, "Converted to Work Order"
+    return 3, "Processing Documents"
 
 
 def _tir_step(tir):
@@ -3244,6 +3244,10 @@ def my_items(dept, only=None):
                 + [_tir_step(t) for t in tirs]
             )
             step, label = min(cands, key=lambda c: c[0])
+            # The parent Work Request can generate WO, SR, TIR, or several document types.
+            # Keep stage 3 generic; each child document retains its own specific label.
+            if step == 3:
+                label = "Processing Documents"
             if len(cands) > 1:
                 label += f" — (+{len(cands) - 1} additional document(s))"
             parts = (
