@@ -50,9 +50,15 @@ def render_maintenance_daily_report(
         ])
         st.caption("Supervisor hours are administrative capacity and are not included in technician execution capacity.")
     elif day_type and day_type["day_type"] == "NON_WORKING":
-        st.info("This is a non-working day. Attendance and planned capacity are not required; actual hours below represent emergency work, if any.")
+        st.info(
+            "This is a non-working day. Manpower remains reconciled against Approved; "
+            "normal daily capacity limits do not apply. Actual hours below represent emergency work, if any."
+        )
     else:
-        st.warning("The day type is not classified. Planned capacity and attendance compliance are withheld until Admin reviews and classifies this date.")
+        st.warning(
+            "The day type is not classified. Manpower distribution remains reconciled against "
+            "Approved; normal capacity evaluation is withheld until Admin reviews this date."
+        )
 
     rows = db.daily_report(dept, d)
     st.subheader(f"Jobs — {db.dept_en(dept)} on {d.isoformat()}")
