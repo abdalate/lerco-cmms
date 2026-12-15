@@ -2169,10 +2169,6 @@ def request_daily_workday_type_change(work_date, requested_type, reason, actor, 
         ).fetchone()
         if not current:
             raise ValueError("No day type has been set for this date yet")
-        if current["created_dept"] == actor_dept:
-            raise ValueError(
-                "Only another department may object to the shared day type selected by this department."
-            )
         if current["day_type"] == requested_type:
             raise ValueError("The requested type is already the current day type")
         pending = conn.execute(
@@ -2193,14 +2189,21 @@ def request_daily_workday_type_change(work_date, requested_type, reason, actor, 
 
 
 def list_daily_workday_type_change_requests(status="PENDING"):
-    sql = ("SELECT id,work_date,current_type,requested_type,reason,requested_by,"
-           "requested_dept,status,reviewed_by,review_note,created_at,reviewed_at "
-           "FROM daily_workday_type_change_requests")
+    sql = (
+        "SELECT r.id,r.work_date,r.current_type,r.requested_type,r.reason,r.requested_by,"
+        "r.requested_dept,r.status,r.reviewed_by,r.review_note,r.created_at,r.reviewed_at,"
+        "d.created_dept AS creator_dept "
+        "FROM daily_workday_type_change_requests r "
+        "LEFT JOIN daily_workday_types d ON d.work_date=r.work_date"
+    )
     params = ()
     if status:
-        sql += " WHERE status=?"
+        sql += " WHERE r.status=?"
         params = (status,)
-    sql += " ORDER BY CASE status WHEN 'PENDING' THEN 0 ELSE 1 END, work_date DESC, id DESC"
+    sql += (
+        " ORDER BY CASE r.status WHEN 'PENDING' THEN 0 ELSE 1 END, "
+        "r.work_date DESC, r.id DESC"
+    )
     return query(sql, params)
 
 
