@@ -6,7 +6,7 @@ def create_work_hierarchy_helpers(*, db, fmt_status):
 
     def _wr_label(w):
         """Work Request status: before conversion it reflects the request itself; after conversion it reflects all issued documents."""
-        if w["wr_status"] in ("NEW", "STUDY", "REJECTED"):
+        if w["wr_status"] in ("NEW", "STUDY", "REJECTED", "CLOSED"):
             return db.WR_STATUS.get(w["wr_status"], w["wr_status"])
         return fmt_status(w["status"])
     
