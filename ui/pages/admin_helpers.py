@@ -169,10 +169,11 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
                 options=day_type_options,
                 index=default_index,
                 format_func=day_type_label,
+                key=f"{correction_widget_key}_type",
             )
             correction_reason = st.text_area(
                 "Administrator reason (required)",
-                key="admin_direct_day_type_reason",
+                key=f"{correction_widget_key}_reason",
             )
             direct_save = st.form_submit_button(
                 "Save Admin Classification / Correction", type="primary"
