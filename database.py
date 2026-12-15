@@ -3139,7 +3139,7 @@ def job_stage(j, open_sr=0):
 def wr_stage(w, job=None, open_sr=0, sr=None):
     s_ = w["status"]
     if w.get("accepted_date"):
-        return 5, "Closed — accepted by requesting department"
+        return 6, "Closed — accepted by requesting department"
     if s_ == "SERVICE":
         if sr and sr["status"] == "C":
             return 6, "Required service completed (" + sr["doc_no"] + ")"
@@ -3159,12 +3159,12 @@ def wr_stage(w, job=None, open_sr=0, sr=None):
 
 def _tir_step(tir):
     if tir.get("sent_at"):
-        return 4, "Inspection report sent — awaiting requester closure"
+        return 5, "Inspection report sent — awaiting requester closure"
     if tir["status"] == "C":
-        return 4, "Inspection report submitted — awaiting Planning dispatch"
+        return 5, "Inspection report submitted — awaiting Planning dispatch"
     if tir["status"] == "O":
-        return 3, "Inspection in progress"
-    return 2, "Inspection Request issued — awaiting Inspection"
+        return 4, "Inspection in progress"
+    return 3, "Inspection Request issued — awaiting Inspection"
 
 
 def _sr_step(sr):
