@@ -31,16 +31,17 @@ def render_maintenance_daily_report(
     capacity = db.get_daily_labor_capacity(d, dept)
     if not capacity.get("is_non_working_day"):
         st.subheader("Available Daily Work Hours")
-    if not capacity.get("is_non_working_day"):
         render_kpi_cards(st, [
             ("Technicians Available", f"{capacity['capacity']:g} h",
-         f"{capacity['technicians']} technicians × {capacity['shift_hours']:g} h", "", "people"),
-        ("Contractors Available", f"{capacity['contractor_capacity']:g} h",
-         f"{capacity['contractors']} contractors × {capacity['shift_hours']:g} h", "", "people"),
-        ("Supervisor Operational Capacity", f"{capacity['supervisor_capacity']:g} h",
-         f"{capacity['supervisors']} supervisors × {capacity['shift_hours']:g} h/shift", "", "people"),
-    ])
+             f"{capacity['technicians']} technicians × {capacity['shift_hours']:g} h", "", "people"),
+            ("Contractors Available", f"{capacity['contractor_capacity']:g} h",
+             f"{capacity['contractors']} contractors × {capacity['shift_hours']:g} h", "", "people"),
+            ("Supervisor Operational Capacity", f"{capacity['supervisor_capacity']:g} h",
+             f"{capacity['supervisors']} supervisors × {capacity['shift_hours']:g} h/shift", "", "people"),
+        ])
         st.caption("Supervisor hours are administrative capacity and are not included in technician execution capacity.")
+    else:
+        st.info("This is a non-working day. Attendance and planned capacity are not required; actual hours below represent emergency work, if any.")
 
     rows = db.daily_report(dept, d)
     st.subheader(f"Jobs — {db.dept_en(dept)} on {d.isoformat()}")
