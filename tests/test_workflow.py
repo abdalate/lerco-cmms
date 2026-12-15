@@ -1627,3 +1627,92 @@ def test_planning_work_group_actions_require_shared_day_type(monkeypatch):
         "SELECT group_no FROM work_requests WHERE doc_no=?", (wr,)
     )[0]["group_no"]
     assert saved == group
+
+
+def test_admin_rest_day_correction_restores_work_orders_auto_suspended_for_that_day(monkeypatch):
+    from datetime import date, datetime, timedelta
+
+    day = date(2098, 6, 25)
+    next_day = day + timedelta(days=1)
+    monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(day, datetime.min.time()))
+    db.set_daily_workday_type(day, "NORMAL", "Planning User", "PLN")
+    wr = db.create_wr(
+        day, "REF", "M", "Admin rest-day correction test",
+        tag_no="DAYTYPE-REST-RESTORE-01", actor="PLN",
+    )
+    wo = db.create_job(
+        "WO", day, "M", "Admin rest-day correction test",
+        wr_no=wr, actor="PLN", tag_no="DAYTYPE-REST-RESTORE-01",
+    )
+    db.set_stock_checked(wo, True, actor="M")
+    db.set_job_status(wo, "O", 45, actor="M")
+
+    monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(next_day, datetime.min.time()))
+    assert db.auto_suspend_unworked_work_orders(from_date=day) >= 1
+    assert db.get_job(wo)["status"] == "P"
+    assert db.get_job(wo)["progress"] == 0
+
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+    db.admin_set_daily_workday_type(
+        day, "NON_WORKING", token,
+        "Department coordination confirmed that this was a weekly rest day",
+    )
+
+    restored = db.get_job(wo)
+    assert restored["status"] == "O"
+    assert restored["progress"] == 45
+    assert "Automatically moved to Pending" not in (restored["remarks"] or "")
+    timeline = db.timeline(wo)
+    assert any(
+        event["event"] == "JOB_STATUS"
+        and event["actor"] == "admin"
+        and event["old_value"] == "P"
+        and event["new_value"] == "O"
+        for event in timeline
+    )
+    assert db.get_daily_workday_type(day)["day_type"] == "NON_WORKING"
+    db.admin_logout(token)
+
+
+def test_admin_changes_rest_day_to_normal_and_rechecks_auto_pending(monkeypatch):
+    from datetime import date, datetime, timedelta
+
+    day = date(2098, 6, 26)
+    next_day = day + timedelta(days=1)
+    monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(day, datetime.min.time()))
+    db.set_daily_workday_type(day, "NON_WORKING", "Mechanical User", "M")
+    wr = db.create_wr(
+        day, "REF", "E", "Admin normal-day correction test",
+        tag_no="DAYTYPE-REST-NORMAL-01", actor="PLN",
+    )
+    wo = db.create_job(
+        "WO", day, "E", "Admin normal-day correction test",
+        wr_no=wr, actor="PLN", tag_no="DAYTYPE-REST-NORMAL-01",
+    )
+    db.set_stock_checked(wo, True, actor="E")
+    db.set_job_status(wo, "O", 30, actor="E")
+
+    monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(next_day, datetime.min.time()))
+    assert db.auto_suspend_unworked_work_orders(from_date=day) == 0
+    assert db.get_job(wo)["status"] == "O"
+
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+    db.admin_set_daily_workday_type(
+        day, "NORMAL", token,
+        "Reviewed the records and confirmed that this was a normal workday",
+    )
+
+    assert db.get_daily_workday_type(day)["day_type"] == "NORMAL"
+    assert db.get_job(wo)["status"] == "P"
+    assert "no work hours were recorded" in db.get_job(wo)["remarks"].lower()
+    db.admin_logout(token)
