@@ -1470,6 +1470,11 @@ def test_non_working_day_allows_emergency_hours_without_attendance(monkeypatch):
     db.set_daily_labor(
         wo, day, workers=2, tech_hours=12, ot_hours=2, actor_dept="M"
     )
+    # The legacy labor API must apply the same non-working-day exemption.
+    db.add_labor(
+        wo, day, workers=2, tech_hours=12, ot_hours=2,
+        actor="M", actor_dept="M",
+    )
     capacity = db.get_daily_labor_capacity(day, "M")
     assert capacity["is_non_working_day"] is True
     assert capacity["attendance_required"] is False
@@ -1503,6 +1508,29 @@ def test_auto_suspend_only_runs_for_unworked_normal_days(monkeypatch):
     assert any(event["event"] == "JOB_PENDING" for event in db.timeline(wo))
     # Re-running is idempotent.
     assert db.auto_suspend_unworked_work_orders(from_date=normal_day) == 0
+
+
+   
+def test_auto_suspend_does_not_suspend_work_before_its_start_date(monkeypatch):
+    from datetime import date, datetime, timedelta
+    normal_day = date(2098, 6, 20)
+    start_day = normal_day + timedelta(days=1)
+    as_of = start_day + timedelta(days=1)
+    monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(normal_day, datetime.min.time()))
+    db.set_daily_workday_type(normal_day, "NORMAL", "Planning User", "PLN")
+    wr = db.create_wr(
+        normal_day, "REF", "M", "Later-starting work order test",
+        tag_no="AUTO-PENDING-LATER-01", actor="PLN",
+    )
+    wo = db.create_job(
+        "WO", normal_day, "M", "Later-starting work order test",
+        wr_no=wr, actor="PLN", tag_no="AUTO-PENDING-LATER-01",
+    )
+    db.set_stock_checked(wo, True, actor="M")
+    db.set_job_status(wo, "O", 20, on_date=start_day, actor="M")
+    monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(as_of, datetime.min.time()))
+    db.auto_suspend_unworked_work_orders(from_date=normal_day)
+    assert db.get_job(wo)["status"] == "O"
 
 
 def test_auto_suspend_skips_non_working_days(monkeypatch):
