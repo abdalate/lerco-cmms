@@ -329,6 +329,31 @@ def render_my_requests(
                             except ValueError as exc:
                                 st.error(str(exc))
 
+                # Inspection reports are dispatched by Planning, but the parent
+                # Work Request remains open until its original requester closes it.
+                if selected_is_wr and selected_record.get("accepted_date"):
+                    accepted_by = selected_record.get("accepted_by") or ROLE
+                    accepted_label = db.dept_label(accepted_by)
+                    st.success(
+                        f"Work Request closed by the requesting department on "
+                        f"{selected_record['accepted_date']} ({accepted_label})."
+                    )
+                elif selected_is_wr and db.wr_ready_for_requester_close(sel["doc_no"]):
+                    st.info(
+                        "All related work is complete and the inspection report has been sent. "
+                        "Review the report under Related Documents, then confirm closure of this Work Request."
+                    )
+                    if not read_only and st.button(
+                        "✅ Confirm and Close Work Request",
+                        type="primary",
+                        key=f"wr_close_{sel['doc_no']}",
+                    ):
+                        try:
+                            db.accept_wr(sel["doc_no"], ROLE)
+                            rerun_current_page()
+                        except ValueError as exc:
+                            st.error(str(exc))
+
             with documents_tab:
                 if work_request_numbers:
                     st.markdown("**Work Requests**")
