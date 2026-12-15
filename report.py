@@ -48,6 +48,9 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
     if day_type:
         ws["A4"] = "DAY TYPE: " + db.DAILY_WORKDAY_TYPE_LABELS[day_type["day_type"]].upper()
         ws["A4"].font = Font(bold=True, color="9C6500" if is_non_working else "375623")
+    else:
+        ws["A4"] = "DAY TYPE: NOT CLASSIFIED — CAPACITY / ATTENDANCE NOT EVALUATED"
+        ws["A4"].font = Font(bold=True, color="9C0000")
 
     hr = 5
     for i, h in enumerate(COLS, 1):
@@ -132,6 +135,11 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
                 "No emergency work hours were recorded."
             )
         ws.cell(r + 3, 4, rest_day_note).font = Font(bold=True, italic=True)
+    elif not day_type:
+        ws.cell(
+            r + 3, 4,
+            "Day type not classified: attendance and planned capacity cannot be evaluated until Admin review.",
+        ).font = Font(bold=True, italic=True)
     else:
         shift_hours = float(db.get_setting("shift_hours") or 5)
         capacity_heads = ["Available Technician Hours", "Available Contractor Hours",
