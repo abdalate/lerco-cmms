@@ -108,73 +108,70 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
             except (ValueError, PermissionError) as exc:
                 st.error(str(exc))
 
-        st.subheader("Department Weekly Work Calendar")
-        st.caption("Configure working and weekly rest days separately for Mechanical, Electrical and Instrumentation. Each saved schedule has an effective date; earlier schedules remain available for historical reporting.")
-        calendar_dept = st.selectbox(
-            "Calendar Department", MAINT, format_func=db.dept_en,
-            key="admin_calendar_dept")
-        calendar_today = db.NOW_FN().date()
-        current_schedule = db.get_department_work_schedule(calendar_dept, calendar_today)
-        weekday_labels = {
-            0: "Monday", 1: "Tuesday", 2: "Wednesday", 3: "Thursday",
-            4: "Friday", 5: "Saturday", 6: "Sunday",
-        }
-        if current_schedule["effective_from"]:
-            st.caption(
-                f"Current schedule effective from {current_schedule['effective_from']}. "
-                f"Working days: {', '.join(weekday_labels[d] for d in current_schedule['workdays'])}. "
-                f"Rest days: {', '.join(weekday_labels[d] for d in current_schedule['rest_days'])}.")
-            default_workdays = current_schedule["workdays"]
+        st.subheader("Shared Daily Workday Type — Correction Requests")
+        st.caption("The day type is selected once by Planning or any Maintenance department and applies to M, E, I and Planning. Only Admin can correct an established classification.")
+        pending = db.list_daily_workday_type_change_requests("PENDING")
+        if pending:
+            st.dataframe(pd.DataFrame([{
+                "Request": r["id"], "Date": r["work_date"],
+                "Current Type": db.DAILY_WORKDAY_TYPE_LABELS[r["current_type"]],
+                "Requested Type": db.DAILY_WORKDAY_TYPE_LABELS[r["requested_type"]],
+                "Reason": r["reason"], "Requested By": r["requested_by"],
+                "Department": db.dept_en(r["requested_dept"]),
+                "Submitted": r["created_at"],
+            } for r in pending]), hide_index=True, width="stretch")
+            request_ids = [r["id"] for r in pending]
+            selected_request = st.selectbox(
+                "Select correction request", request_ids,
+                format_func=lambda rid: next(
+                    f"#{r['id']} — {r['work_date']} — "
+                    f"{db.DAILY_WORKDAY_TYPE_LABELS[r['current_type']]} → "
+                    f"{db.DAILY_WORKDAY_TYPE_LABELS[r['requested_type']]}"
+                    for r in pending if r["id"] == rid
+                ),
+                key="admin_day_type_request_id",
+            )
+            chosen = next(r for r in pending if r["id"] == selected_request)
+            st.caption(f"Reason: {chosen['reason']}")
+            review_note = st.text_input(
+                "Admin review note (optional)", key="admin_day_type_review_note"
+            )
+            c1, c2 = st.columns(2)
+            if c1.button("Approve Correction", type="primary", key="admin_approve_day_type"):
+                try:
+                    db.review_daily_workday_type_change(
+                        selected_request, admin_token, True, review_note
+                    )
+                    st.success("Day type corrected for all four departments.")
+                    st.rerun()
+                except (ValueError, PermissionError) as exc:
+                    st.error(str(exc))
+            if c2.button("Reject Correction", key="admin_reject_day_type"):
+                try:
+                    db.review_daily_workday_type_change(
+                        selected_request, admin_token, False, review_note
+                    )
+                    st.success("Correction request rejected.")
+                    st.rerun()
+                except (ValueError, PermissionError) as exc:
+                    st.error(str(exc))
         else:
-            st.info("No schedule has been configured for this department. Until one is saved, the system retains its existing behavior and treats all weekdays as working days.")
-            default_workdays = []
-        with st.form(f"admin_calendar_form_{calendar_dept}"):
-            workdays = st.multiselect(
-                "Working days (unselected days will be weekly rest days)",
-                options=list(weekday_labels),
-                default=default_workdays,
-                format_func=weekday_labels.get,
-                key=f"admin_calendar_workdays_{calendar_dept}")
-            effective_from = st.date_input(
-                "Schedule effective from", value=calendar_today, min_value=calendar_today,
-                key=f"admin_calendar_effective_{calendar_dept}")
-            save_calendar = st.form_submit_button("Save Department Calendar", type="primary")
-        if save_calendar:
-            try:
-                db.set_department_work_schedule(
-                    calendar_dept, workdays, effective_from, admin_token)
-                st.success(f"Weekly work calendar saved for {db.dept_en(calendar_dept)}.")
-                st.rerun()
-            except (ValueError, PermissionError) as exc:
-                st.error(str(exc))
+            st.info("No pending day-type correction requests.")
 
-        st.subheader("Exceptional Rest Days")
-        st.caption("Record one-off holidays or department stoppages. These dates apply only to the selected department and do not alter its weekly schedule.")
-        with st.form(f"admin_calendar_exception_form_{calendar_dept}"):
-            exception_date = st.date_input(
-                "Exceptional rest date", value=calendar_today, min_value=calendar_today,
-                key=f"admin_calendar_exception_date_{calendar_dept}")
-            exception_reason = st.text_input(
-                "Reason / occasion", key=f"admin_calendar_exception_reason_{calendar_dept}")
-            save_exception = st.form_submit_button("Save Exceptional Rest Day")
-        if save_exception:
-            try:
-                db.set_department_calendar_exception(
-                    calendar_dept, exception_date, exception_reason, admin_token)
-                st.success("Exceptional rest day saved.")
-                st.rerun()
-            except (ValueError, PermissionError) as exc:
-                st.error(str(exc))
-        exceptions = db.get_department_calendar_exceptions(
-            calendar_dept, from_date=calendar_today)
-        if exceptions:
-            st.dataframe(pd.DataFrame(exceptions).rename(columns={
-                "exception_date": "Date", "reason": "Reason",
-                "updated_by": "Updated By", "updated_at": "Updated At"
-            }), hide_index=True, width="stretch")
-        else:
-            st.info("No upcoming exceptional rest days are recorded for this department.")
-
+        history = db.query(
+            "SELECT work_date,old_type,new_type,action,actor,actor_dept,reason,created_at "
+            "FROM daily_workday_type_history ORDER BY id DESC LIMIT 100"
+        )
+        if history:
+            st.subheader("Daily Workday Type History")
+            st.dataframe(pd.DataFrame([{
+                "Date": r["work_date"],
+                "Previous Type": db.DAILY_WORKDAY_TYPE_LABELS.get(r["old_type"], "—"),
+                "New Type": db.DAILY_WORKDAY_TYPE_LABELS[r["new_type"]],
+                "Action": r["action"], "User": r["actor"],
+                "Department": "Admin" if r["actor_dept"] == "ADMIN" else db.dept_en(r["actor_dept"]),
+                "Reason": r["reason"] or "—", "Recorded": r["created_at"],
+            } for r in history]), hide_index=True, width="stretch")
         st.subheader("Administrative Audit Log")
         audit = db.admin_audit_log()
         if audit:
