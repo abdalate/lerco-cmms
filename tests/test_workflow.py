@@ -1474,3 +1474,51 @@ def test_non_working_day_allows_emergency_hours_without_attendance(monkeypatch):
     assert capacity["is_non_working_day"] is True
     assert capacity["attendance_required"] is False
     assert capacity["used"] == 12
+
+
+
+def test_auto_suspend_only_runs_for_unworked_normal_days(monkeypatch):
+    from datetime import date, datetime, timedelta
+    normal_day = date(2098, 6, 10)
+    next_day = normal_day + timedelta(days=1)
+    monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(normal_day, datetime.min.time()))
+    db.set_daily_workday_type(normal_day, "NORMAL", "Planning User", "PLN")
+    wr = db.create_wr(
+        normal_day, "REF", "M", "Automatic pending test",
+        tag_no="AUTO-PENDING-01", actor="PLN",
+    )
+    wo = db.create_job(
+        "WO", normal_day, "M", "Automatic pending test",
+        wr_no=wr, actor="PLN", tag_no="AUTO-PENDING-01",
+    )
+    db.set_stock_checked(wo, True, actor="M")
+    db.set_job_status(wo, "O", 30, actor="M")
+    monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(next_day, datetime.min.time()))
+    assert db.auto_suspend_unworked_work_orders(from_date=normal_day) == 1
+    saved = db.get_job(wo)
+    assert saved["status"] == "P"
+    assert "no work hours were recorded" in saved["remarks"].lower()
+    assert any(event["event"] == "JOB_PENDING" for event in db.timeline(wo))
+    # Re-running is idempotent.
+    assert db.auto_suspend_unworked_work_orders(from_date=normal_day) == 0
+
+
+def test_auto_suspend_skips_non_working_days(monkeypatch):
+    from datetime import date, datetime, timedelta
+    rest_day = date(2098, 6, 12)
+    next_day = rest_day + timedelta(days=1)
+    monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(rest_day, datetime.min.time()))
+    db.set_daily_workday_type(rest_day, "NON_WORKING", "Mechanical User", "M")
+    wr = db.create_wr(
+        rest_day, "REF", "M", "Emergency rest-day job",
+        tag_no="AUTO-PENDING-REST-01", actor="PLN",
+    )
+    wo = db.create_job(
+        "WO", rest_day, "M", "Emergency rest-day job",
+        wr_no=wr, actor="PLN", tag_no="AUTO-PENDING-REST-01",
+    )
+    db.set_stock_checked(wo, True, actor="M")
+    db.set_job_status(wo, "O", 20, actor="M")
+    monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(next_day, datetime.min.time()))
+    assert db.auto_suspend_unworked_work_orders(from_date=rest_day) == 0
+    assert db.get_job(wo)["status"] == "O"
