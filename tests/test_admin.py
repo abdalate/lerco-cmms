@@ -160,8 +160,15 @@ def test_daily_workday_type_correction_requires_admin_and_preserves_history():
     request_id = db.request_daily_workday_type_change(
         day, "NON_WORKING", "Unexpected plant-wide stoppage", "Electrical User", "E"
     )
+    second_request_id = db.request_daily_workday_type_change(
+        day, "NON_WORKING", "Mechanical confirms the stoppage", "Mechanical User", "M"
+    )
+    with pytest.raises(ValueError, match="Your department already"):
+        db.request_daily_workday_type_change(
+            day, "NON_WORKING", "Duplicate department objection", "Electrical User", "E"
+        )
     pending = db.list_daily_workday_type_change_requests("PENDING")
-    assert any(row["id"] == request_id for row in pending)
+    assert {row["id"] for row in pending} >= {request_id, second_request_id}
     with pytest.raises(PermissionError):
         db.review_daily_workday_type_change(request_id, None, True)
 
@@ -198,6 +205,11 @@ def test_daily_workday_type_correction_requires_admin_and_preserves_history():
     assert "Unexpected plant-wide stoppage" in audit
     assert not db.list_daily_workday_type_change_requests("PENDING")
     assert db.list_daily_workday_type_change_requests("APPROVED")[0]["id"] == request_id
+    superseded = next(
+        row for row in db.list_daily_workday_type_change_requests("SUPERSEDED")
+        if row["id"] == second_request_id
+    )
+    assert superseded["status"] == "SUPERSEDED"
     db.admin_logout(token)
 
 
