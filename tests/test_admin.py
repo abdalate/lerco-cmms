@@ -477,7 +477,7 @@ def test_daily_excel_report_does_not_assume_normal_capacity_for_unclassified_dat
         for cell in row
         if cell.value is not None
     ]
-    assert any("capacity cannot be evaluated" in value.lower() for value in values)
+    assert any("normal capacity evaluation is withheld until admin review" in value.lower() for value in values)
     assert not any(value == "Available Daily Hours" for value in values)
 
 
