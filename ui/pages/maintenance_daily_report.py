@@ -32,7 +32,7 @@ def render_maintenance_daily_report(
 
 
     capacity = db.get_daily_labor_capacity(d, dept)
-    if not capacity.get("is_non_working_day"):
+    if day_type and day_type["day_type"] == "NORMAL":
         st.subheader("Available Daily Work Hours")
         render_kpi_cards(st, [
             ("Technicians Available", f"{capacity['capacity']:g} h",
@@ -43,8 +43,10 @@ def render_maintenance_daily_report(
              f"{capacity['supervisors']} supervisors × {capacity['shift_hours']:g} h/shift", "", "people"),
         ])
         st.caption("Supervisor hours are administrative capacity and are not included in technician execution capacity.")
-    else:
+    elif day_type and day_type["day_type"] == "NON_WORKING":
         st.info("This is a non-working day. Attendance and planned capacity are not required; actual hours below represent emergency work, if any.")
+    else:
+        st.warning("The day type is not classified. Planned capacity and attendance compliance are withheld until Admin reviews and classifies this date.")
 
     rows = db.daily_report(dept, d)
     st.subheader(f"Jobs — {db.dept_en(dept)} on {d.isoformat()}")
@@ -80,7 +82,7 @@ def render_maintenance_daily_report(
         ("Contractor Hours", f"{cont_total:g} h", "Contractor hours in this daily report", "", "people"),
         ("Total Hours", f"{total:g} h", "Combined man-hours for the selected date", "", "hours"),
     ]
-    if not capacity.get("is_non_working_day"):
+    if day_type and day_type["day_type"] == "NORMAL":
         consumed_metrics[0:0] = [
             ("Supervisor Limit", f"{capacity['supervisor_limit']:g} h",
              f"{capacity['supervisors']} supervisors × {capacity['supervisor_hours_per_day']:g} h/day", "", "people"),
