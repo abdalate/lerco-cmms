@@ -2201,15 +2201,73 @@ def list_daily_workday_type_change_requests(status="PENDING"):
     return query(sql, params)
 
 
-def review_daily_workday_type_change(request_id, admin_token, approve, review_note=None):
-    """Approve/reject a correction request and preserve the before/after history."""
-    note = (review_note or "").strip()
+def admin_set_daily_workday_type(work_date, day_type, admin_token, reason):
+    """Allow Admin to set or directly correct a shared day classification with an audit trail."""
+    day = _iso(work_date)
+    try:
+        date.fromisoformat(day)
+    except (TypeError, ValueError):
+        raise ValueError("Enter a valid work date") from None
+    if day_type not in DAILY_WORKDAY_TYPE_LABELS:
+        raise ValueError("Select Normal workday or Non-working day")
+    note = (reason or "").strip()
     if not note:
-        raise ValueError("Enter the Admin decision and its reason before reviewing the objection.")
+        raise ValueError("Enter the reason for the administrator's day-type decision.")
+
     with tx() as conn:
         admin = _admin_session_row(conn, admin_token)
         if not admin:
             raise PermissionError("A valid administrator session is required")
+        current = conn.execute(
+            "SELECT day_type FROM daily_workday_types WHERE work_date=?", (day,)
+        ).fetchone()
+        old_type = current["day_type"] if current else None
+        if old_type == day_type:
+            raise ValueError("The selected day type is already active for this date.")
+
+        if current:
+            conn.execute(
+                "UPDATE daily_workday_types SET day_type=?,updated_at=CURRENT_TIMESTAMP "
+                "WHERE work_date=?", (day_type, day)
+            )
+        else:
+            conn.execute(
+                "INSERT INTO daily_workday_types(work_date,day_type,created_by,created_dept) "
+                "VALUES(?,?,?,'ADMIN')", (day, day_type, admin["username"])
+            )
+
+        conn.execute(
+            "UPDATE daily_workday_type_change_requests SET status='SUPERSEDED',"
+            "reviewed_by=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP "
+            "WHERE work_date=? AND status='PENDING'",
+            (admin["username"], "Superseded by direct Admin decision: " + note, day)
+        )
+        action = "ADMIN_DIRECT_CORRECTION" if current else "ADMIN_INITIAL_CLASSIFICATION"
+        conn.execute(
+            "INSERT INTO daily_workday_type_history("
+            "work_date,old_type,new_type,action,actor,actor_dept,reason) "
+            "VALUES(?,?,?,?,?,'ADMIN',?)",
+            (day, old_type, day_type, action, admin["username"], note)
+        )
+        conn.execute(
+            "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) "
+            "VALUES(?,?,?,?,?)",
+            (admin["username"], action, None,
+             old_type or "UNCLASSIFIED",
+             f"{day_type}; Admin reason: {note}")
+        )
+    return {"work_date": day, "old_type": old_type, "new_type": day_type}
+
+
+def review_daily_workday_type_change(request_id, admin_token, approve, review_note=None):
+    """Approve/reject a correction request and preserve the before/after history."""
+    note = (review_note or "").strip()
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        if not note:
+            raise ValueError("Enter the Admin decision and its reason before reviewing the objection.")
         request = conn.execute(
             "SELECT * FROM daily_workday_type_change_requests WHERE id=?",
             (int(request_id),)).fetchone()
