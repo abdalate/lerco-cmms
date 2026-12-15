@@ -1,7 +1,7 @@
 """Home page for the Technical Inspection department."""
 
 
-def render_inspection_home(*, st, db, date, render_kpi_cards, render_inspection_page, render_home_daily_workday_settings=None):
+def render_inspection_home(*, st, db, date, render_kpi_cards, render_inspection_page):
     """Render Inspection KPIs and delegate the inspection register to its page renderer."""
     rows = db.list_tirs()
     today = date.today().isoformat()
@@ -10,8 +10,6 @@ def render_inspection_home(*, st, db, date, render_kpi_cards, render_inspection_
     counts = {k: sum(1 for r in rows if r["status"] == k) for k in ("P", "O", "C")}
     st.header("Technical Inspection — Home")
     st.caption(f"Key operational indicators · {today}")
-    if render_home_daily_workday_settings:
-        render_home_daily_workday_settings()
     render_kpi_cards(st, [
         ("Total Inspection Requests", len(rows), "All technical inspection requests", "", "request"),
         ("Awaiting Inspection", counts["P"], "Requests waiting for Inspection action", "", "clock"),
