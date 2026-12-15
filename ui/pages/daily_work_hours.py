@@ -15,7 +15,11 @@ def render_daily_work_hours(
 
     approved_technicians = db.get_department_approved(dept)
     with st.expander("Manpower (Headcount)", expanded=False):
-        st.caption("The shared day type for all four departments is selected at the top of the workspace.")
+        st.caption(
+            "Record the actual technicians available and classify all remaining approved "
+            "technicians under the appropriate categories. The distribution must equal Approved "
+            "on every day."
+        )
         mp = db.get_manpower(d, dept)
         if day_type and day_type["day_type"] == "NON_WORKING":
             st.info(
