@@ -1,4 +1,4 @@
-""""Planning Home: current operational follow-up tables.
+"""Planning Home: current operational follow-up tables.
 
 Analytical indicators remain on Dashboard. This page only lists records
 that currently require Planning follow-up.
@@ -31,7 +31,7 @@ def _filter_status_rows(rows, active_filter, predicates):
 
 
 def _render_home_table(st, rows, columns, *, key, empty_message):
-    """Render a compact, full-width table and omit it when there is no data."""
+    """Render a compact table and omit it when there is no data."""
     if not rows:
         return
     display_rows = [
@@ -68,8 +68,7 @@ def _render_home_table(st, rows, columns, *, key, empty_message):
         "Required Action": 190,
         "Reason": 220,
         "Notes": 220,
-        "Responsible Party": 160,
-        "Executing Party": 160,
+        "Executor": 120,
     }
     config = {
         column: st.column_config.TextColumn(width=width_map.get(column, 115))
@@ -100,27 +99,48 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None):
     execution_documents = view_model.get("open_execution_documents") or []
     attention = view_model.get("needs_attention") or []
 
-    if work_requests:
-        st.subheader(f"Work Requests Follow-up ({len(work_requests)})")
-        _render_home_table(
-            st,
-            work_requests,
-            {
-                "reference": "Work Request",
-                "equipment_description": "Equipment / Description",
-                "executing_department": "Executing Department",
-                "status": "Current Status",
-                "action_required": "Required Action",
-                "priority": "Priority",
-                "age_days": "Age (Days)",
-                "notes": "Notes",
-            },
-            key="planning_home_work_requests",
-            empty_message="No work requests require follow-up.",
-        )
+    # The two compact follow-up queues share the top row.
+    if work_requests or attention:
+        left, right = st.columns(2, gap="large")
+        with left:
+            if work_requests:
+                st.subheader(f"Work Requests Follow-up ({len(work_requests)})")
+                _render_home_table(
+                    st,
+                    work_requests,
+                    {
+                        "reference": "Work Request",
+                        "equipment_description": "Equipment / Description",
+                        "executing_department": "Executor",
+                        "status": "Current Status",
+                        "action_required": "Required Action",
+                        "priority": "Priority",
+                        "age_days": "Age (Days)",
+                        "notes": "Notes",
+                    },
+                    key="planning_home_work_requests",
+                    empty_message="No work requests require follow-up.",
+                )
+        with right:
+            if attention:
+                st.subheader(f"Needs Attention ({len(attention)})")
+                _render_home_table(
+                    st,
+                    attention,
+                    {
+                        "reference": "Document No.",
+                        "reason": "Reason",
+                        "duration_days": "Duration (Days)",
+                        "priority": "Priority",
+                        "notes": "Notes",
+                    },
+                    key="planning_home_needs_attention",
+                    empty_message="No exceptional items require attention.",
+                )
 
+    # Execution documents remain full-width because they carry more columns.
     if execution_documents:
-        if work_requests:
+        if work_requests or attention:
             st.divider()
         st.subheader(f"Open Execution Documents ({len(execution_documents)})")
         _render_home_table(
@@ -129,7 +149,7 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None):
             {
                 "reference": "Document No.",
                 "work_request": "Work Request",
-                "executing_party": "Executing Party",
+                "executing_party": "Executor",
                 "work_equipment": "Equipment / Description",
                 "status": "Current Status",
                 "priority": "Priority",
@@ -137,22 +157,4 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None):
             },
             key="planning_home_execution_documents",
             empty_message="No open execution documents.",
-        )
-
-    if attention:
-        if work_requests or execution_documents:
-            st.divider()
-        st.subheader(f"Needs Attention ({len(attention)})")
-        _render_home_table(
-            st,
-            attention,
-            {
-                "reference": "Document No.",
-                "reason": "Reason",
-                "duration_days": "Duration (Days)",
-                "priority": "Priority",
-                "notes": "Notes",
-            },
-            key="planning_home_needs_attention",
-            empty_message="No exceptional items require attention.",
         )
