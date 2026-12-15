@@ -3160,9 +3160,9 @@ def wr_stage(w, job=None, open_sr=0, sr=None):
 
 def _tir_step(tir):
     if tir.get("sent_at"):
-        return 5, "Inspection report sent — awaiting requester closure"
+        return 5, "Completed — Awaiting Requester Closure"
     if tir["status"] == "C":
-        return 5, "Inspection report submitted — awaiting Planning dispatch"
+        return 4, "Inspection report completed — awaiting Planning dispatch"
     if tir["status"] == "O":
         return 4, "Inspection in progress"
     return 3, "Inspection Request issued — awaiting Inspection"
