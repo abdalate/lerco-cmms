@@ -2256,6 +2256,9 @@ def admin_set_daily_workday_type(work_date, day_type, admin_token, reason):
              old_type or "UNCLASSIFIED",
              f"{day_type}; Admin reason: {note}")
         )
+    _reconcile_workday_type_correction(
+        day, old_type, day_type, admin["username"], note
+    )
     return {"work_date": day, "old_type": old_type, "new_type": day_type}
 
 
@@ -2316,6 +2319,11 @@ def review_daily_workday_type_change(request_id, admin_token, approve, review_no
              request["current_type"],
              f"{request['requested_type'] if approve else request['current_type']}; "
              f"Admin decision: {note}; department objection: {request['reason']}"))
+    if approve:
+        _reconcile_workday_type_correction(
+            request["work_date"], request["current_type"],
+            request["requested_type"], admin["username"], note
+        )
     return {"status": new_status, "work_date": request["work_date"]}
 
 
@@ -2562,6 +2570,99 @@ def auto_suspend_unworked_work_orders(as_of=None, from_date=None):
             )
         total_suspended += suspended
     return total_suspended
+
+
+def _reconcile_workday_type_correction(work_date, old_type, new_type, admin_username, reason):
+    """Reconcile auto-suspended WOs and re-evaluate the date after an Admin correction."""
+    day = _iso(work_date)
+    if old_type == new_type:
+        return
+
+    if new_type == "NON_WORKING":
+        auto_reason = (
+            f"Automatically moved to Pending: no work hours were recorded "
+            f"on normal workday {day}."
+        )
+        candidates = query(
+            "SELECT j.doc_no,j.progress,j.remarks FROM jobs j "
+            "WHERE j.doc_type='WO' AND j.status='P' "
+            "AND EXISTS (SELECT 1 FROM events e WHERE e.doc_no=j.doc_no "
+            "AND e.event='JOB_PENDING' AND e.actor='SYSTEM' AND e.note=?)",
+            (auto_reason,),
+        )
+        restored = 0
+        with tx() as conn:
+            for job in candidates:
+                flow = conn.execute(
+                    "SELECT event,actor,note,old_value,new_value FROM events "
+                    "WHERE doc_no=? AND event IN "
+                    "('JOB_STATUS','JOB_PENDING','JOB_PROGRESS','JOB_STARTED',"
+                    "'JOB_REOPENED','JOB_COMPLETED') ORDER BY id DESC LIMIT 1",
+                    (job["doc_no"],),
+                ).fetchone()
+                if (
+                    not flow or flow["event"] != "JOB_PENDING"
+                    or flow["actor"] != "SYSTEM" or flow["note"] != auto_reason
+                ):
+                    continue
+
+                progress = 0
+                progress_event = conn.execute(
+                    "SELECT actor,note,old_value,new_value FROM events "
+                    "WHERE doc_no=? AND event='JOB_PROGRESS' ORDER BY id DESC LIMIT 1",
+                    (job["doc_no"],),
+                ).fetchone()
+                if (
+                    progress_event and progress_event["actor"] == "SYSTEM"
+                    and progress_event["new_value"] == "0"
+                    and progress_event["note"] == "0%"
+                ):
+                    try:
+                        progress = int(progress_event["old_value"] or 0)
+                    except (TypeError, ValueError):
+                        progress = 0
+
+                remarks = (job["remarks"] or "").strip()
+                if remarks == auto_reason:
+                    remarks = ""
+                elif remarks.endswith(" | " + auto_reason):
+                    remarks = remarks[:-(len(auto_reason) + 3)].rstrip()
+
+                changed = conn.execute(
+                    "UPDATE jobs SET status='O',progress=?,remarks=?,"
+                    "updated_at=datetime('now') WHERE doc_no=? AND status='P'",
+                    (progress, remarks or None, job["doc_no"]),
+                ).rowcount
+                if not changed:
+                    continue
+
+                log_event(
+                    conn, job["doc_no"], "JOB_STATUS", admin_username,
+                    f"Restored to In Progress: {day} was corrected to a non-working day. "
+                    f"Admin reason: {reason}",
+                    field="Status", old_value="P", new_value="O",
+                )
+                log_event(
+                    conn, job["doc_no"], "JOB_STARTED", admin_username,
+                    f"Restored after correction of non-working day {day}",
+                    field="Status", old_value="P", new_value="O",
+                )
+                if progress != int(job["progress"] or 0):
+                    log_event(
+                        conn, job["doc_no"], "JOB_PROGRESS", admin_username,
+                        f"{progress}%",
+                        field="Progress %", old_value=job["progress"] or 0,
+                        new_value=progress,
+                    )
+                restored += 1
+
+    # A changed classification must not leave the date marked as already processed.
+    # Re-run after commit: NORMAL may require suspension; NON_WORKING must never suspend.
+    with tx() as conn:
+        conn.execute(
+            "DELETE FROM daily_workday_auto_suspend_log WHERE work_date=?", (day,)
+        )
+    auto_suspend_unworked_work_orders(from_date=day)
 
 
 def create_department_user(admin_token, username, password, dept, display_name):
