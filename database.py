@@ -2226,8 +2226,12 @@ def review_daily_workday_type_change(request_id, admin_token, approve, review_no
 
 
 def _require_daily_workday_type(work_date, actor, action):
-    """Block Planning transactions until the shared day type has been selected."""
-    if actor == "PLN" and not get_daily_workday_type(work_date):
+    """Require the shared day type before Planning records a transaction for today."""
+    if (
+        actor == "PLN"
+        and _as_date(work_date) == NOW_FN().date()
+        and not get_daily_workday_type(work_date)
+    ):
         raise ValueError(
             "The shared day type has not been set for today. "
             "Select Normal workday or Non-working day in the Daily Workday Type section before "
