@@ -34,6 +34,7 @@ from ui.pages.inspection_dashboard import render_inspection_dashboard
 from ui.pages.inspection_daily import render_inspection_daily
 from ui.pages.maintenance_home import render_maintenance_home
 from ui.pages.daily_work_hours import render_daily_work_hours
+from ui.pages.workday_type_controls import render_daily_workday_type_control
 from ui.pages.maintenance_daily_report import render_maintenance_daily_report
 from ui.pages.planning_settings import render_planning_settings
 from ui.pages.monthly_report import render_monthly_report
@@ -112,6 +113,12 @@ _signout_clicked = render_lerco_brand(
     st, _department_title, _dept_user["display_name"],
     date.today().strftime("%d %b %Y") if ROLE == "PLN" else None
 )
+
+if ROLE == "PLN":
+    render_daily_workday_type_control(
+        st=st, db=db, role=ROLE, actor_name=_dept_user["display_name"],
+        work_date=date.today(), key_prefix="planning_shared_day_type",
+    )
 if _signout_clicked:
     db.department_user_logout(_dept_token)
     st.session_state.pop("department_token", None)
