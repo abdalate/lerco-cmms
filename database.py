@@ -1456,7 +1456,12 @@ def get_daily_labor_capacity(report_date, dept):
     tech_used = float(totals.get("tech_used") or 0)
     contractor_used = float(totals.get("contractor_used") or 0)
     supervisor_used = float(totals.get("supervisor_used") or 0)
+    day_type = get_daily_workday_type(report_date)
+    non_working = bool(day_type and day_type["day_type"] == "NON_WORKING")
     return {
+        "day_type": day_type["day_type"] if day_type else None,
+        "is_non_working_day": non_working,
+        "attendance_required": not non_working,
         "has_manpower": bool(manpower), "shift_hours": shift,
         "technicians": technicians, "capacity": tech_capacity,
         "used": tech_used, "remaining": tech_capacity - tech_used,
@@ -2536,50 +2541,57 @@ def save_manpower(report_date, dept, actor_dept=None, **vals):
     if any(v < 0 for v in row):
         raise ValueError("Manpower values cannot be negative")
     day = _iso(report_date)
+    day_type = get_daily_workday_type(report_date)
+    if not day_type:
+        raise ValueError("Select the shared day type before saving daily manpower.")
+    non_working = day_type["day_type"] == "NON_WORKING"
     technicians = row[MANPOWER_FIELDS.index("technicians")]
     with tx() as conn:
         # Approved is controlled by the administrator, never by daily department entry.
         approval = conn.execute("SELECT approved FROM department_approvals WHERE dept=?", (dept,)).fetchone()
         row[MANPOWER_FIELDS.index("approved")] = int(approval["approved"]) if approval else 0
-        validate_manpower_distribution(row[MANPOWER_FIELDS.index("approved")], dict(zip(MANPOWER_FIELDS, row)))
-        used = conn.execute(
-            """SELECT COALESCE(SUM(l.tech_hours), 0) AS used
-               FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
-               WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)).fetchone()
-        recorded = float(used["used"] or 0)
-        capacity = technicians * _shift_hours_per_day()
-        if recorded > capacity:
-            raise ValueError(
-                f"Cannot save manpower: {recorded:g} regular technician hours are already "
-                f"recorded, but {technicians} technicians provide only {capacity:g} hours "
-                f"of daily capacity."
-            )
-        supervisor_used = conn.execute(
-            """SELECT COALESCE(SUM(l.spv_hours), 0) AS used
-               FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
-               WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)).fetchone()
-        supervisor_hours = float(supervisor_used["used"] or 0)
-        supervisor_count = row[MANPOWER_FIELDS.index("supervisors")]
-        supervisor_daily_limit = float(get_setting("supervisor_hours_per_day"))
-        supervisor_limit = supervisor_count * supervisor_daily_limit
-        if supervisor_hours > supervisor_limit:
-            raise ValueError(
-                f"Cannot save manpower: {supervisor_hours:g} supervisor hours are already "
-                f"recorded, but {supervisor_count} supervisors provide only "
-                f"{supervisor_limit:g} hours under the current administrative daily limit."
-            )
-        contract_used = conn.execute(
-            """SELECT COALESCE(SUM(l.cont_hours), 0) AS used
-               FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
-               WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)).fetchone()
-        contractor_hours = float(contract_used["used"] or 0)
-        contractor_capacity = row[MANPOWER_FIELDS.index("contract")] * _shift_hours_per_day()
-        if contractor_hours > contractor_capacity:
-            raise ValueError(
-                f"Cannot save manpower: {contractor_hours:g} contractor hours are already "
-                f"recorded, but {row[MANPOWER_FIELDS.index('contract')]} contractors provide "
-                f"only {contractor_capacity:g} hours of daily capacity."
-            )
+        if not non_working:
+            validate_manpower_distribution(row[MANPOWER_FIELDS.index("approved")], dict(zip(MANPOWER_FIELDS, row)))
+        if not non_working:
+            used = conn.execute(
+                    """SELECT COALESCE(SUM(l.tech_hours), 0) AS used
+                       FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+                       WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)).fetchone()
+                recorded = float(used["used"] or 0)
+            capacity = technicians * _shift_hours_per_day()
+            if recorded > capacity:
+                raise ValueError(
+                    f"Cannot save manpower: {recorded:g} regular technician hours are already "
+                    f"recorded, but {technicians} technicians provide only {capacity:g} hours "
+                    f"of daily capacity."
+                )
+            supervisor_used = conn.execute(
+                """SELECT COALESCE(SUM(l.spv_hours), 0) AS used
+                   FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+                   WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)).fetchone()
+            supervisor_hours = float(supervisor_used["used"] or 0)
+            supervisor_count = row[MANPOWER_FIELDS.index("supervisors")]
+            supervisor_daily_limit = float(get_setting("supervisor_hours_per_day"))
+            supervisor_limit = supervisor_count * supervisor_daily_limit
+            if supervisor_hours > supervisor_limit:
+                raise ValueError(
+                    f"Cannot save manpower: {supervisor_hours:g} supervisor hours are already "
+                    f"recorded, but {supervisor_count} supervisors provide only "
+                    f"{supervisor_limit:g} hours under the current administrative daily limit."
+                )
+            contract_used = conn.execute(
+                """SELECT COALESCE(SUM(l.cont_hours), 0) AS used
+                   FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+                   WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)).fetchone()
+            contractor_hours = float(contract_used["used"] or 0)
+            contractor_capacity = row[MANPOWER_FIELDS.index("contract")] * _shift_hours_per_day()
+            if contractor_hours > contractor_capacity:
+                raise ValueError(
+                    f"Cannot save manpower: {contractor_hours:g} contractor hours are already "
+                    f"recorded, but {row[MANPOWER_FIELDS.index('contract')]} contractors provide "
+                    f"only {contractor_capacity:g} hours of daily capacity."
+                )
+
         conn.execute(
             f"INSERT OR REPLACE INTO manpower_daily(report_date,dept,"
             f"{','.join(MANPOWER_FIELDS)}) VALUES(?,?,{','.join('?' * len(MANPOWER_FIELDS))})",
