@@ -150,6 +150,7 @@ CREATE TABLE IF NOT EXISTS work_requests(
     contact TEXT, status TEXT NOT NULL DEFAULT 'NEW', linked_wo TEXT, linked_sr TEXT,
     parent_job TEXT, need TEXT, plan_ref TEXT, plan_code TEXT,
     legacy_no TEXT, paper_request_date TEXT, submitted_at TEXT, reviewed_at TEXT, reject_reason TEXT,
+    accepted_date TEXT, accepted_by TEXT,
     group_no TEXT, src_tir TEXT, src_jc TEXT,
     cost_center TEXT, materials TEXT, special_equip TEXT, notes TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
@@ -455,9 +456,10 @@ def _migrate(conn):
     for table, extra in (("jobs", ["equipment_name", "accepted_date", "accepted_by", "auto_closed_at", "completed_at", "group_no",
                                    "plan_code", "close_reason", "close_note"]),
                          ("work_requests", ["equipment_name", "location", "submitted_at",
-                                            "reviewed_at", "reject_reason", "group_no", "linked_sr",
-                                        "parent_job", "need", "plan_ref", "plan_code", "src_tir", "src_jc",
-                                        "cost_center", "materials", "special_equip", "requesting_entity", "paper_request_date"]),
+                                            "reviewed_at", "reject_reason", "accepted_date", "accepted_by",
+                                            "group_no", "linked_sr", "parent_job", "need", "plan_ref",
+                                            "plan_code", "src_tir", "src_jc", "cost_center", "materials",
+                                            "special_equip", "requesting_entity", "paper_request_date"]),
                          ("service_requests", ["equipment_name", "location", "wr_no", "plan_code",
                               "executor", "accepted_date", "accepted_by", "priority"])):
         have = _cols(conn, table)
@@ -911,31 +913,119 @@ def is_tir_closed(doc_no):
     return bool(t and t[0]["status"] == "C")
 
 
-def is_wr_closed(wr_no):
-    """يتحقق مما إذا كان طلب العمل مغلقاً (مرفوض أو جميع مستنداته الصادرة مقفلة)."""
+def _wr_inspection_documents(wr_no, conn=None):
+    """Inspection reports issued directly for a WR or against one of its Work Orders."""
+    sql = (
+        "SELECT ir.* FROM inspection_reports ir "
+        "WHERE ir.wr_no=? OR ir.job_no IN "
+        "(SELECT doc_no FROM jobs WHERE wr_no=?) ORDER BY ir.doc_no"
+    )
+    if conn is not None:
+        return conn.execute(sql, (wr_no, wr_no)).fetchall()
+    return query(sql, (wr_no, wr_no))
+
+
+def _wr_documents_ready_for_requester_close(jobs, srs, tirs):
+    """All issued child documents are finished; an inspection report still needs WR closure."""
+    return (
+        bool(tirs)
+        and all(j["status"] == "C" and
+                (j.get("accepted_date") or j.get("auto_closed_at")) for j in jobs)
+        and all(s["status"] == "C" and bool(s.get("accepted_date")) for s in srs)
+        and all(t["status"] == "C" and bool(t.get("sent_at")) for t in tirs)
+    )
+
+
+def wr_ready_for_requester_close(wr_no):
+    """Whether the requester can close a WR after all associated reports are dispatched."""
     if not wr_no:
         return False
-    w = query("SELECT status FROM work_requests WHERE doc_no=?", (wr_no,))
-    if not w:
+    rows = query(
+        "SELECT status, accepted_date FROM work_requests WHERE doc_no=?",
+        (wr_no,),
+    )
+    if not rows or rows[0]["status"] == "REJECTED" or rows[0].get("accepted_date"):
         return False
-    st = w[0]["status"]
-    if st == "REJECTED":
-        return True
-    # Any issued child document can complete a Work Request, including an
-    # inspection-only request that remains NEW/STUDY in the parent table.
     jobs, srs = wr_children(wr_no)
-    tirs = query("SELECT status, sent_at FROM inspection_reports WHERE wr_no=?", (wr_no,))
+    tirs = _wr_inspection_documents(wr_no)
+    return _wr_documents_ready_for_requester_close(jobs, srs, tirs)
+
+
+def is_wr_closed(wr_no):
+    """A WR is closed when rejected, or after all documents are closed and the requester closes any inspection-based WR."""
+    if not wr_no:
+        return False
+    rows = query(
+        "SELECT status, accepted_date FROM work_requests WHERE doc_no=?",
+        (wr_no,),
+    )
+    if not rows:
+        return False
+    work_request = rows[0]
+    if work_request["status"] == "REJECTED":
+        return True
+    jobs, srs = wr_children(wr_no)
+    tirs = _wr_inspection_documents(wr_no)
     if not (jobs or srs or tirs):
         return False
-    all_jobs_done = all(j["status"] == "C" and
-                        (j.get("accepted_date") or j.get("auto_closed_at")) for j in jobs)
-    all_srs_done = all(s["status"] == "C" and bool(s.get("accepted_date")) for s in srs)
-    # An inspection report is not complete for the Work Request until
-    # Planning has sent it to the requesting department.
-    all_tirs_done = all(
+    all_jobs_done = all(
+        j["status"] == "C" and (j.get("accepted_date") or j.get("auto_closed_at"))
+        for j in jobs
+    )
+    all_srs_done = all(
+        s["status"] == "C" and bool(s.get("accepted_date")) for s in srs
+    )
+    all_tirs_sent = all(
         t["status"] == "C" and bool(t.get("sent_at")) for t in tirs
     )
-    return all_jobs_done and all_srs_done and all_tirs_done
+    # Sending a report is not requester acceptance. Inspection-based WRs remain
+    # open until the requesting department explicitly closes the parent request.
+    requester_closed_inspection = not tirs or bool(work_request.get("accepted_date"))
+    return all_jobs_done and all_srs_done and all_tirs_sent and requester_closed_inspection
+
+
+def accept_wr(wr_no, actor=None, note=None):
+    """The requesting department explicitly accepts and closes an inspection-based Work Request."""
+    _require_daily_workday_type(_today(), actor, "closing Work Requests")
+    with tx() as conn:
+        work_request = conn.execute(
+            "SELECT status, requesting_dept, accepted_date FROM work_requests WHERE doc_no=?",
+            (wr_no,),
+        ).fetchone()
+        if not work_request:
+            raise ValueError("Work Request does not exist")
+        if work_request["status"] == "REJECTED":
+            raise ValueError("Rejected Work Requests are already closed")
+        if work_request["accepted_date"]:
+            raise ValueError("Work Request is already accepted and closed")
+        authorized_requester = (
+            actor == "PLN" if work_request["requesting_dept"] == "OTH"
+            else actor == work_request["requesting_dept"]
+        )
+        if not actor or not authorized_requester:
+            raise ValueError("Only the requesting department can close this Work Request")
+        jobs = [dict(row) for row in conn.execute(
+            "SELECT * FROM jobs WHERE wr_no=? ORDER BY doc_no", (wr_no,)
+        ).fetchall()]
+        srs = [dict(row) for row in conn.execute(
+            "SELECT * FROM service_requests WHERE wr_no=? ORDER BY doc_no", (wr_no,)
+        ).fetchall()]
+        tirs = [dict(row) for row in _wr_inspection_documents(wr_no, conn=conn)]
+        if not _wr_documents_ready_for_requester_close(jobs, srs, tirs):
+            raise ValueError(
+                "All related Work Orders and Service Requests must be accepted, "
+                "and all Inspection Reports must be completed and sent before closing the Work Request"
+            )
+        closed_date = _today().isoformat()
+        conn.execute(
+            "UPDATE work_requests SET accepted_date=?, accepted_by=? WHERE doc_no=?",
+            (closed_date, actor, wr_no),
+        )
+        log_event(
+            conn, wr_no, "WR_ACCEPTED", actor,
+            (note or "Work Request accepted and closed by the requesting department").strip(),
+            field="Status", old_value="Awaiting requester closure", new_value="Closed",
+        )
 
 
 def set_wr_status(doc_no, status, actor=None, note=None):
@@ -3048,6 +3138,8 @@ def job_stage(j, open_sr=0):
 
 def wr_stage(w, job=None, open_sr=0, sr=None):
     s_ = w["status"]
+    if w.get("accepted_date"):
+        return 5, "Closed — accepted by requesting department"
     if s_ == "SERVICE":
         if sr and sr["status"] == "C":
             return 6, "Required service completed (" + sr["doc_no"] + ")"
@@ -3063,6 +3155,16 @@ def wr_stage(w, job=None, open_sr=0, sr=None):
     if job:
         return job_stage(job, open_sr)
     return 3, "Converted to Work Order"
+
+
+def _tir_step(tir):
+    if tir.get("sent_at"):
+        return 4, "Inspection report sent — awaiting requester closure"
+    if tir["status"] == "C":
+        return 4, "Inspection report submitted — awaiting Planning dispatch"
+    if tir["status"] == "O":
+        return 3, "Inspection in progress"
+    return 2, "Inspection Request issued — awaiting Inspection"
 
 
 def _sr_step(sr):
@@ -3099,7 +3201,7 @@ def my_items(dept, only=None):
     wrs = query("SELECT * FROM work_requests WHERE requesting_dept=?" + cond +
                 " ORDER BY doc_date DESC, doc_no DESC", par)
     open_sr = _open_sr_map()
-    jobs_by, srs_by = {}, {}
+    jobs_by, srs_by, tirs_by = {}, {}, {}
     if wrs:
         for j in query("SELECT j.* FROM jobs j JOIN work_requests w ON w.doc_no=j.wr_no"
                        " WHERE w.requesting_dept=?" + wcond + " ORDER BY j.doc_no", par):
@@ -3108,21 +3210,50 @@ def my_items(dept, only=None):
                         " ON w.doc_no=s.wr_no WHERE w.requesting_dept=?" + wcond +
                         " ORDER BY s.doc_no", par):
             srs_by.setdefault(s_["wr_no"], []).append(s_)
+        wr_numbers = [row["doc_no"] for row in wrs]
+        marks = ",".join("?" for _ in wr_numbers)
+        for tir in query(
+            "SELECT ir.* FROM inspection_reports ir WHERE ir.wr_no IN (" + marks + ") "
+            "OR ir.job_no IN (SELECT doc_no FROM jobs WHERE wr_no IN (" + marks + ")) "
+            "ORDER BY ir.doc_no",
+            tuple(wr_numbers + wr_numbers),
+        ):
+            parent_wr = tir.get("wr_no")
+            if not parent_wr and tir.get("job_no"):
+                for wr_no, related_jobs in jobs_by.items():
+                    if any(job["doc_no"] == tir["job_no"] for job in related_jobs):
+                        parent_wr = wr_no
+                        break
+            if parent_wr:
+                tirs_by.setdefault(parent_wr, []).append(tir)
     out = []
     for w in wrs:
-        jobs, srs = jobs_by.get(w["doc_no"], []), srs_by.get(w["doc_no"], [])
-        if w["status"] in ("CONVERTED", "SERVICE") and (jobs or srs):
-            cands = [job_stage(j, open_sr.get(j["doc_no"], 0)) for j in jobs] + \
-                    [_sr_step(s_) for s_ in srs]
+        jobs = jobs_by.get(w["doc_no"], [])
+        srs = srs_by.get(w["doc_no"], [])
+        tirs = tirs_by.get(w["doc_no"], [])
+        if w.get("accepted_date") or w["status"] == "REJECTED":
+            step, label = wr_stage(w)
+            progress = 100 if w.get("accepted_date") else 0
+            awaiting, awaiting_sr = [], []
+            docs = [j["doc_no"] for j in jobs] + [s_["doc_no"] for s_ in srs] + [t["doc_no"] for t in tirs]
+        elif jobs or srs or tirs:
+            cands = (
+                [job_stage(j, open_sr.get(j["doc_no"], 0)) for j in jobs]
+                + [_sr_step(s_) for s_ in srs]
+                + [_tir_step(t) for t in tirs]
+            )
             step, label = min(cands, key=lambda c: c[0])
             if len(cands) > 1:
                 label += f" — (+{len(cands) - 1} additional document(s))"
-            parts = [100 if j["status"] == "C" else (j["progress"] or 0) for j in jobs] + \
-                    [100 if s_["status"] == "C" else (s_.get("progress") or 0) for s_ in srs]
-            progress = round(sum(parts) / len(parts))
+            parts = (
+                [100 if j["status"] == "C" else (j["progress"] or 0) for j in jobs]
+                + [100 if s_["status"] == "C" else (s_.get("progress") or 0) for s_ in srs]
+                + [100 if t["status"] == "C" else 0 for t in tirs]
+            )
+            progress = round(sum(parts) / len(parts)) if parts else 0
             awaiting = [j["doc_no"] for j in jobs if job_stage(j)[0] == 5]
             awaiting_sr = [s_["doc_no"] for s_ in srs if _sr_step(s_)[0] == 5]
-            docs = [j["doc_no"] for j in jobs] + [s_["doc_no"] for s_ in srs]
+            docs = [j["doc_no"] for j in jobs] + [s_["doc_no"] for s_ in srs] + [t["doc_no"] for t in tirs]
         else:
             step, label = wr_stage(w)
             progress, awaiting, awaiting_sr, docs = 0, [], [], []
