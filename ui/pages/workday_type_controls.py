@@ -2,20 +2,19 @@
 
 
 def render_daily_workday_type_control(*, st, db, role, actor_name, work_date, key_prefix):
-    """Let the first of M/E/I/Planning classify the date; corrections go to Admin."""
+    """Allow the first of M/E/I/Planning to classify a date; other departments may object."""
     if role not in ("M", "E", "I", "PLN"):
         return
 
     day = work_date.isoformat()
     current = db.get_daily_workday_type(work_date)
     labels = db.DAILY_WORKDAY_TYPE_LABELS
-    st.subheader("Daily Workday Type")
+    st.subheader("Shared Daily Workday Type")
 
     if not current:
         st.warning(
-            "No shared day type has been selected for today. "
-            "The first department to select it will set the classification for "
-            "Mechanical, Electrical, Instrumentation and Planning."
+            "No day type has been selected yet. The first of Mechanical, Electrical, "
+            "Instrumentation or Planning to take action must classify the day for all four departments."
         )
         with st.form(f"{key_prefix}_initial_day_type_form"):
             selected = st.selectbox(
@@ -46,13 +45,20 @@ def render_daily_workday_type_control(*, st, db, role, actor_name, work_date, ke
         return
 
     current_type = current["day_type"]
+    creator_dept = current.get("created_dept")
+    creator_label = (
+        db.dept_en(creator_dept) if creator_dept in ("M", "E", "I", "PLN")
+        else "System"
+    )
     st.info(
         f"**{labels[current_type]}** — {day}. "
-        f"Set by {current.get('created_by') or '—'} "
-        f"({db.dept_en(current.get('created_dept')) if current.get('created_dept') else '—'})."
+        f"Set by {current.get('created_by') or '—'} ({creator_label})."
     )
     if current_type == "NON_WORKING":
-        st.caption("Attendance and planned daily capacity are not required. Actual emergency work hours may still be recorded.")
+        st.caption(
+            "Attendance and planned daily capacity are not required. "
+            "Actual emergency work hours may still be recorded by any of the four departments."
+        )
 
     pending = [
         row for row in db.list_daily_workday_type_change_requests("PENDING")
@@ -61,43 +67,54 @@ def render_daily_workday_type_control(*, st, db, role, actor_name, work_date, ke
     if pending:
         request = pending[0]
         st.warning(
-            f"A correction request is awaiting Admin review: "
-            f"{labels[request['current_type']]} → {labels[request['requested_type']]}. "
-            f"Submitted by {request['requested_by']} ({db.dept_en(request['requested_dept'])})."
+            f"ADMIN REVIEW PENDING: {labels[request['current_type']]} → "
+            f"{labels[request['requested_type']]}. Objection submitted by "
+            f"{request['requested_by']} ({db.dept_en(request['requested_dept'])}). "
+            f"Reason: {request['reason']}"
         )
         return
 
-    with st.expander("Request a correction to the day type"):
+    if creator_dept == role:
         st.caption(
-            "Departments cannot change an approved day type. Submit a request; "
-            "Admin will review it and apply the correction for all four departments."
+            "Your department selected this classification. Only another department "
+            "may submit an objection; the current classification remains in force until Admin decides."
+        )
+        return
+
+    with st.expander("Object to the shared day type"):
+        st.caption(
+            "Use this when your department disagrees with the classification selected by another "
+            "department. The request alerts Admin; the current classification remains active "
+            "until Admin reviews it after coordination outside the system."
         )
         alternative = "NON_WORKING" if current_type == "NORMAL" else "NORMAL"
-        with st.form(f"{key_prefix}_day_type_correction_form"):
+        with st.form(f"{key_prefix}_day_type_objection_form"):
             requested = st.selectbox(
-                "Requested day type",
+                "Day type requested by your department",
                 options=[alternative],
                 format_func=labels.get,
                 key=f"{key_prefix}_requested_day_type",
             )
             reason = st.text_area(
-                "Reason for correction",
-                key=f"{key_prefix}_day_type_correction_reason",
+                "Reason for objection",
+                key=f"{key_prefix}_day_type_objection_reason",
             )
             confirmed = st.checkbox(
-                "I confirm this correction request is necessary.",
-                key=f"{key_prefix}_confirm_day_type_correction",
+                "I confirm that this objection represents my department's position.",
+                key=f"{key_prefix}_confirm_day_type_objection",
             )
-            submit = st.form_submit_button("Send Correction Request")
+            submit = st.form_submit_button("Send Objection to Admin")
         if submit:
-            if not confirmed:
-                st.error("Confirm the correction request before submitting.")
+            if not reason.strip():
+                st.error("Enter the reason for objection.")
+            elif not confirmed:
+                st.error("Confirm the objection before submitting.")
             else:
                 try:
                     db.request_daily_workday_type_change(
                         work_date, requested, reason, actor_name or role, role
                     )
-                    st.success("Correction request sent to Admin.")
+                    st.success("Objection sent to Admin. The current day type remains in force pending review.")
                     st.rerun()
                 except ValueError as exc:
                     st.error(str(exc))
