@@ -286,3 +286,95 @@ def test_auto_classifies_only_inactive_past_days_as_non_working(monkeypatch):
                 (previous_activation,),
             )
 
+
+
+def test_admin_can_directly_classify_or_correct_day_type_and_resolve_pending_objection():
+    from datetime import date
+
+    day = date(2098, 7, 10)
+    db.set_daily_workday_type(day, "NORMAL", "Mechanical User", "M")
+    request_id = db.request_daily_workday_type_change(
+        day, "NON_WORKING", "Electrical reports an unplanned full-day stoppage",
+        "Electrical User", "E",
+    )
+
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+
+    with pytest.raises(PermissionError):
+        db.admin_set_daily_workday_type(day, "NON_WORKING", None, "Confirmed by management")
+
+    with pytest.raises(ValueError, match="reason"):
+        db.admin_set_daily_workday_type(day, "NON_WORKING", token, "  ")
+
+    result = db.admin_set_daily_workday_type(
+        day, "NON_WORKING", token, "Confirmed after coordination with both departments"
+    )
+    assert result == {
+        "work_date": day.isoformat(),
+        "old_type": "NORMAL",
+        "new_type": "NON_WORKING",
+    }
+    assert db.get_daily_workday_type(day)["day_type"] == "NON_WORKING"
+
+    request = next(
+        row for row in db.list_daily_workday_type_change_requests(None)
+        if row["id"] == request_id
+    )
+    assert request["status"] == "SUPERSEDED"
+    assert "Confirmed after coordination" in request["review_note"]
+
+    history = db.query(
+        "SELECT old_type,new_type,action,actor,actor_dept,reason "
+        "FROM daily_workday_type_history WHERE work_date=? ORDER BY id",
+        (day.isoformat(),),
+    )
+    assert history[-1]["action"] == "ADMIN_DIRECT_CORRECTION"
+    assert history[-1]["actor"] == "admin"
+    assert history[-1]["actor_dept"] == "ADMIN"
+    assert "Confirmed after coordination" in history[-1]["reason"]
+
+    audit = db.query(
+        "SELECT action,old_value,new_value FROM admin_audit_log "
+        "WHERE action='ADMIN_DIRECT_CORRECTION' ORDER BY id DESC LIMIT 1"
+    )[0]
+    assert audit["old_value"] == "NORMAL"
+    assert "NON_WORKING" in audit["new_value"]
+    assert "Confirmed after coordination" in audit["new_value"]
+    db.admin_logout(token)
+
+
+def test_admin_can_classify_an_unclassified_day_with_recorded_activity():
+    from datetime import date
+
+    day = date(2098, 7, 11)
+    # Admin can resolve an active date that the automatic process deliberately leaves unclassified.
+    with db.tx() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO manpower_daily(report_date,dept,technicians,supervisors,contract) "
+            "VALUES(?, 'M', 0, 0, 0)",
+            (day.isoformat(),),
+        )
+
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+    result = db.admin_set_daily_workday_type(
+        day, "NORMAL", token, "Reviewed existing activity and confirmed this was a normal workday"
+    )
+    assert result["old_type"] is None
+    assert db.get_daily_workday_type(day)["day_type"] == "NORMAL"
+    history = db.query(
+        "SELECT action,old_type,new_type FROM daily_workday_type_history WHERE work_date=?",
+        (day.isoformat(),),
+    )
+    assert history[-1]["action"] == "ADMIN_INITIAL_CLASSIFICATION"
+    assert history[-1]["old_type"] is None
+    db.admin_logout(token)
