@@ -1070,7 +1070,7 @@ def test_tir_actions_require_their_authorized_roles(today):
 
 
 
-def test_planning_work_request_status_tracks_inspection_dispatch(today):
+def test_planning_work_request_status_tracks_requester_closure(today):
     wr = db.create_wr(today, "REF", "M", "Inspection-only request status",
                       tag_no="TIR-STATUS-01", actor="REF")
     tir = db.create_tir(today, wr, "Visual inspection", actor="PLN")
@@ -1092,21 +1092,30 @@ def test_planning_work_request_status_tracks_inspection_dispatch(today):
     db.submit_tir(tir, "Inspection findings", recommendations="No further work", actor="INSP")
     db.tir_send(tir, "PLN", has_recs=False)
 
+    awaiting_view = planning_view()
+    awaiting_row = next(row for row in awaiting_view["work_requests"]
+                        if row["reference"] == wr)
+    assert not db.is_wr_closed(wr)
+    assert awaiting_row["status"] == "Completed — Awaiting Requester Closure"
+    assert awaiting_row["status_key"] == "awaiting_acceptance"
+    assert awaiting_view["work_request_counts"]["open_total"] == (
+        awaiting_view["work_request_counts"]["new"]
+        + awaiting_view["work_request_counts"]["under_review"]
+        + awaiting_view["work_request_counts"]["in_progress"]
+        + awaiting_view["work_request_counts"]["awaiting_acceptance"]
+        + awaiting_view["work_request_counts"]["returned"]
+    )
+
+    db.accept_wr(wr, actor="REF")
     closed_view = planning_view()
     closed_row = next(row for row in closed_view["work_requests"]
                       if row["reference"] == wr)
     assert db.is_wr_closed(wr)
     assert closed_row["status"] == "Accepted"
     assert closed_row["status_key"] == "accepted"
-    assert closed_view["work_request_counts"]["open_total"] == (
-        closed_view["work_request_counts"]["new"]
-        + closed_view["work_request_counts"]["under_review"]
-        + closed_view["work_request_counts"]["in_progress"]
-        + closed_view["work_request_counts"]["awaiting_acceptance"]
-        + closed_view["work_request_counts"]["returned"]
-    )
 
-def test_work_request_stays_open_until_linked_inspection_report_is_sent(today):
+
+def test_work_request_stays_open_after_inspection_dispatch_until_requester_closes(today):
     wr = db.create_wr(today, "REF", "M", "Inspection report acceptance",
                       tag_no="TIR-CLOSE-01", actor="REF")
     tir = db.create_tir(today, wr, "Visual inspection", actor="PLN")
@@ -1114,9 +1123,36 @@ def test_work_request_stays_open_until_linked_inspection_report_is_sent(today):
 
     assert db.get_tir(tir)["status"] == "C"
     assert not db.is_wr_closed(wr)
+    assert not db.wr_ready_for_requester_close(wr)
+    with pytest.raises(ValueError, match="completed and sent"):
+        db.accept_wr(wr, actor="REF")
 
     db.tir_send(tir, "PLN", has_recs=False)
+    assert not db.is_wr_closed(wr)
+    assert db.wr_ready_for_requester_close(wr)
+
+    item = db.my_items("REF", only=wr)[0]
+    assert item["step"] == 4
+    assert item["stage"] == "Inspection report sent — awaiting requester closure"
+
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.accept_wr(wr, actor="OM")
+
+    db.accept_wr(wr, actor="REF")
     assert db.is_wr_closed(wr)
+    closed_item = db.my_items("REF", only=wr)[0]
+    assert closed_item["step"] == 5
+    assert closed_item["stage"] == "Closed — accepted by requesting department"
+    accepted = db.query(
+        "SELECT accepted_date, accepted_by FROM work_requests WHERE doc_no=?",
+        (wr,),
+    )[0]
+    assert accepted["accepted_date"] == today.isoformat()
+    assert accepted["accepted_by"] == "REF"
+    assert any(
+        event["event"] == "WR_ACCEPTED" and event["actor"] == "REF"
+        for event in db.timeline(wr)
+    )
 
 
 def test_work_request_stays_open_until_service_request_is_accepted(today):
