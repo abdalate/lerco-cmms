@@ -80,7 +80,8 @@ def test_related_docs_resolves_legacy_linked_wo_pointer(today):
 
     assert wo in db.related_docs(wr)
     assert wr in db.related_docs(wo)
-    assert any(e["event"] == "WR_CREATED" and e["doc_no"] == wr
+    assert not any(e["event"] == "WR_CREATED" for e in db.timeline(wo))
+    assert any(e["event"] == "WO_ISSUED" and e["doc_no"] == wo
                for e in db.timeline(wo))
 
 
@@ -95,7 +96,8 @@ def test_related_docs_resolves_legacy_linked_sr_pointer(today):
 
     assert sr in db.related_docs(wr)
     assert wr in db.related_docs(sr)
-    assert any(e["event"] == "WR_CREATED" and e["doc_no"] == wr
+    assert not any(e["event"] == "WR_CREATED" for e in db.timeline(sr))
+    assert any(e["event"] == "SR_ISSUED" and e["doc_no"] == sr
                for e in db.timeline(sr))
 
 
@@ -124,7 +126,7 @@ def test_timeline_actor_records_display_name_and_department(today):
     assert actors["WR_CREATED"] == "REF"
 
 
-def test_child_document_issuance_is_shown_once_in_related_timelines(today):
+def test_each_document_timeline_contains_only_its_own_events(today):
     wr = db.create_wr(today, "REF", "M", "Issue related documents",
                       tag_no="TL-ISSUE-01", actor="REF")
     wo = db.create_job("WO", today, "M", "Issue related documents", wr_no=wr,
@@ -132,16 +134,24 @@ def test_child_document_issuance_is_shown_once_in_related_timelines(today):
     sr = db.create_sr(today, "PAINT", "Painting support", "REF", wr_no=wr,
                       actor="PLN", executor="Timeline Vendor", tag_no="TL-ISSUE-01")
 
-    for start_doc in (wr, wo, sr):
-        events = db.timeline(start_doc)
-        wo_issue = [e for e in events if e["doc_no"] in (wr, wo)
-                    and e["event"] in ("WR_CONVERTED", "WO_ISSUED")]
-        sr_issue = [e for e in events if e["doc_no"] in (wr, sr)
-                    and e["event"] in ("WR_TO_SR", "SR_ISSUED")]
-        assert len(wo_issue) == 1
-        assert (wo_issue[0]["doc_no"], wo_issue[0]["event"]) == (wo, "WO_ISSUED")
-        assert len(sr_issue) == 1
-        assert (sr_issue[0]["doc_no"], sr_issue[0]["event"]) == (sr, "SR_ISSUED")
+    wr_events = db.timeline(wr)
+    wo_events = db.timeline(wo)
+    sr_events = db.timeline(sr)
+
+    assert all(event["doc_no"] == wr for event in wr_events)
+    assert all(event["doc_no"] == wo for event in wo_events)
+    assert all(event["doc_no"] == sr for event in sr_events)
+
+    # Each document retains its own issuance event; related documents do not
+    # contribute their events to the current document's timeline.
+    assert any(event["event"] == "WR_CONVERTED" for event in wr_events)
+    assert not any(event["event"] == "WO_ISSUED" for event in wr_events)
+    assert any(event["event"] == "WO_ISSUED" for event in wo_events)
+    assert not any(event["event"] == "WR_CONVERTED" for event in wo_events)
+    assert any(event["event"] == "WR_TO_SR" for event in wr_events)
+    assert not any(event["event"] == "SR_ISSUED" for event in wr_events)
+    assert any(event["event"] == "SR_ISSUED" for event in sr_events)
+    assert not any(event["event"] == "WR_TO_SR" for event in sr_events)
 
 
 def test_wr_to_wo_to_acceptance(today):
@@ -875,7 +885,7 @@ def test_work_group_reassignment_logs_unlink_and_link_once(today):
     ]
     assert len(old_events) == 1
     assert len(new_events) == 1
-    assert len(historical_links) == 1  # The earlier group link remains in the connected history.
+    assert len(historical_links) == 0  # Events recorded under another group stay in that group's timeline.
     assert old_events[0]["new_value"] == new_group
     assert wr in db.related_docs(old_group)
     assert wr in db.related_docs(new_group)
@@ -893,8 +903,10 @@ def test_work_group_timeline_keeps_historical_members_after_unlink(today):
     related = db.related_docs(group)
     assert wr in related and wo in related
     events = db.timeline(group)
-    assert any(e["event"] == "WR_CREATED" and e["doc_no"] == wr for e in events)
-    assert any(e["event"] == "WO_ISSUED" and e["doc_no"] == wo for e in events)
+    assert events
+    assert all(event["doc_no"] == group for event in events)
+    assert any(event["event"] == "WG_CREATED" for event in events)
+    assert not any(event["event"] in ("WR_CREATED", "WO_ISSUED") for event in events)
 
 
 def test_job_card_source_link_requires_matching_requesting_department(today):
@@ -937,8 +949,7 @@ def test_job_card_source_relationship_is_visible_from_both_sides(today):
     assert wr in db.related_docs(jc) and wr in db.related_docs(second_jc)
     source_events = [e for e in db.timeline(wr) if e["event"] == "WR_FROM_JC"]
     assert [e["note"] for e in source_events] == [jc, second_jc]
-    assert any(e["event"] == "WR_FROM_JC" and e["doc_no"] == wr
-               for e in db.timeline(jc))
+    assert not any(e["event"] == "WR_FROM_JC" for e in db.timeline(jc))
 
 def test_equipment_data_updates_require_assigned_roles(today):
     equipment_id = db.save_equipment("AUTH-EQ-01", "Authorization Test Pump", "Unit 1")
