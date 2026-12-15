@@ -70,6 +70,7 @@ def render_work_request_review(
             need_ar=NEED_LABELS.get(w["need"], w["need"] or ""),
             prio=fmt_prio(w["priority"]),
             status=bucket,
+            doc_status=w.get("status"),
             st_ar=display_status,
             workflow_step=workflow_step,
         ))
@@ -297,7 +298,7 @@ def render_work_request_review(
                     st.markdown(f"**{stage_label or '—'}**")
                 stepper(stage_no)
 
-                if w.get("status") == "REJECTED":
+                if w.get("doc_status") == "REJECTED":
                     st.error(
                         "Work Request rejected: "
                         + (w.get("reject_reason") or "No rejection reason recorded.")
@@ -317,12 +318,12 @@ def render_work_request_review(
                 # Planning Actions — retain the existing role, status and closure rules.
                 st.markdown("**Planning Actions**")
                 w_closed = db.is_wr_closed(w["doc_no"])
-                if w.get("status") == "REJECTED":
+                if w.get("doc_status") == "REJECTED":
                     st.caption("This rejected Work Request is closed and cannot be modified.")
                 elif w_closed:
                     st.caption("This Work Request is closed and cannot receive additional documents.")
                 else:
-                    done_st = w.get("status") in ("CONVERTED", "SERVICE") or bool(jobs or srs or tirs)
+                    done_st = w.get("doc_status") in ("CONVERTED", "SERVICE") or bool(jobs or srs or tirs)
                     buttons = st.columns(3)
                     need = w.get("need") or ""
                     if buttons[0].button(
@@ -343,9 +344,9 @@ def render_work_request_review(
                     ):
                         dlg_tir(w)
 
-                    if w.get("status") in ("NEW", "STUDY") and not (jobs or srs or tirs):
+                    if w.get("doc_status") in ("NEW", "STUDY") and not (jobs or srs or tirs):
                         review_cols = st.columns(2)
-                        if w.get("status") == "NEW" and review_cols[0].button(
+                        if w.get("doc_status") == "NEW" and review_cols[0].button(
                             "🔎 Start Review", key=f"study_{w['doc_no']}",
                             use_container_width=True,
                         ):
@@ -434,3 +435,20 @@ def render_work_request_review(
 
             with timeline_tab:
                 show_timeline(w["doc_no"])
+
+                # Keep the WR timeline limited to its own events; expose related
+                # child-document histories below it, clearly labeled by document.
+                related_activity = (
+                    [("Work Order", [job["doc_no"] for job in jobs if job.get("doc_type") == "WO"])]
+                    + [("Service Request", [sr["doc_no"] for sr in srs])]
+                    + [("Inspection Request", [tir["doc_no"] for tir in tirs])]
+                )
+                if any(numbers for _, numbers in related_activity):
+                    st.markdown("**Related Documents Activity**")
+                    for document_type, document_numbers in related_activity:
+                        for document_no in document_numbers:
+                            with st.expander(
+                                f"{document_type}: {document_no}",
+                                expanded=False,
+                            ):
+                                show_timeline(document_no, height=300)
