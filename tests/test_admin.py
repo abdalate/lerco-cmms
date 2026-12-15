@@ -212,7 +212,12 @@ def test_non_working_day_allows_manpower_without_attendance_distribution():
     from datetime import date
     day = date(2098, 4, 15)
     db.set_daily_workday_type(day, "NON_WORKING", "Mechanical User", "M")
-    db.save_manpower(day, "M", actor_dept="M", technicians=0, supervisors=0)
+    db.save_manpower(day, "M", actor_dept="M", technicians=3, supervisors=1,
+                     contract=2, leave_n=1)
+    manpower = db.get_manpower(day, "M")
+    assert manpower["technicians"] == 3
+    assert manpower["supervisors"] == 1
+    assert manpower["contract"] == 2
     capacity = db.get_daily_labor_capacity(day, "M")
     assert capacity["is_non_working_day"] is True
     assert capacity["attendance_required"] is False
