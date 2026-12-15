@@ -1313,6 +1313,15 @@ def _shift_hours_per_day():
     return float(get_setting("shift_hours"))
 
 
+def _is_non_working_day(conn, work_date):
+    """Read the shared classification on the current transaction connection."""
+    row = conn.execute(
+        "SELECT day_type FROM daily_workday_types WHERE work_date=?",
+        (_iso(work_date),),
+    ).fetchone()
+    return bool(row and row["day_type"] == "NON_WORKING")
+
+
 def _validate_daily_tech_hours(conn, job_no, work_date, new_tech_hours,
                                replacing=False):
     """يتحقق من مجموع ساعات الفنيين العادية مقابل حضور فنيي القسم في اليوم."""
@@ -1321,6 +1330,8 @@ def _validate_daily_tech_hours(conn, job_no, work_date, new_tech_hours,
         raise ValueError("Document does not exist")
     dept = job["exec_dept"]
     day = _iso(work_date)
+    if _is_non_working_day(conn, work_date):
+        return
 
     totals = conn.execute(
         """SELECT COALESCE(SUM(l.tech_hours), 0) AS used,
@@ -1365,6 +1376,8 @@ def _validate_daily_contract_hours(conn, job_no, work_date, new_cont_hours,
         raise ValueError("Document does not exist")
     dept = job["exec_dept"]
     day = _iso(work_date)
+    if _is_non_working_day(conn, work_date):
+        return
     totals = conn.execute(
         """SELECT COALESCE(SUM(l.cont_hours), 0) AS used,
                   COALESCE(SUM(CASE WHEN l.job_no=? THEN l.cont_hours ELSE 0 END), 0) AS current_job
@@ -1397,6 +1410,8 @@ def _validate_daily_supervisor_hours(conn, job_no, work_date, new_spv_hours,
         raise ValueError("Document does not exist")
     dept = job["exec_dept"]
     day = _iso(work_date)
+    if _is_non_working_day(conn, work_date):
+        return
     totals = conn.execute(
         """SELECT COALESCE(SUM(l.spv_hours), 0) AS used,
                   COALESCE(SUM(CASE WHEN l.job_no=? THEN l.spv_hours ELSE 0 END), 0) AS current_job
@@ -2274,10 +2289,11 @@ def auto_suspend_unworked_work_orders(as_of=None, from_date=None):
             if day_row["day_type"] == "NORMAL":
                 jobs = conn.execute(
                     "SELECT doc_no,exec_dept,remarks,progress FROM jobs "
-                    "WHERE doc_type='WO' AND status='O' AND doc_date<=? "
+                    "WHERE doc_type='WO' AND status='O' AND start_date IS NOT NULL "
+                    "AND start_date<=? AND doc_date<=? "
                     "AND accepted_date IS NULL AND auto_closed_at IS NULL "
                     "AND close_reason IS NULL",
-                    (day,),
+                    (day, day),
                 ).fetchall()
                 for job in jobs:
                     same_day = conn.execute(
