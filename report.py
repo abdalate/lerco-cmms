@@ -140,7 +140,8 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
     elif not day_type:
         ws.cell(
             r + 3, 4,
-            "Day type not classified: attendance and planned capacity cannot be evaluated until Admin review.",
+            "Day type not classified: manpower distribution remains reconciled against Approved; "
+            "normal capacity evaluation is withheld until Admin review.",
         ).font = Font(bold=True, italic=True)
     else:
         shift_hours = float(db.get_setting("shift_hours") or 5)
