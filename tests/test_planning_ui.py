@@ -1,7 +1,10 @@
 """Focused tests for Planning home status-filter behavior."""
 
 from ui.planning import _filter_status_rows, _next_metric_filter
-from ui.pages.work_request_review import _request_review_bucket
+from ui.pages.work_request_review import (
+    _request_review_bucket,
+    _request_review_status,
+)
 
 
 def test_inspection_based_request_leaves_pending_review_when_inspection_is_issued():
@@ -22,6 +25,22 @@ def test_completed_and_accepted_child_documents_use_closed_filter():
 
 def test_unprocessed_request_remains_in_pending_review():
     assert _request_review_bucket("NEW", 1) == "Pending Review"
+
+
+def test_inspection_report_sent_displays_completed_awaiting_requester_closure():
+    assert _request_review_status(
+        "NEW", 5, "Completed — Awaiting Requester Closure"
+    ) == "Completed — Awaiting Requester Closure"
+
+
+def test_inspection_report_completed_but_not_dispatched_remains_in_progress():
+    assert _request_review_status(
+        "NEW", 4, "Inspection report completed — awaiting Planning dispatch"
+    ) == "In Progress"
+
+
+def test_requester_closed_work_request_displays_closed():
+    assert _request_review_status("CLOSED", 6) == "Closed"
 
 
 def test_clicking_another_metric_selects_that_filter():
