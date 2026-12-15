@@ -2547,17 +2547,20 @@ def save_manpower(report_date, dept, actor_dept=None, **vals):
     non_working = day_type["day_type"] == "NON_WORKING"
     technicians = row[MANPOWER_FIELDS.index("technicians")]
     with tx() as conn:
-        # Approved is controlled by the administrator, never by daily department entry.
-        approval = conn.execute("SELECT approved FROM department_approvals WHERE dept=?", (dept,)).fetchone()
+        approval = conn.execute(
+            "SELECT approved FROM department_approvals WHERE dept=?", (dept,)
+        ).fetchone()
         row[MANPOWER_FIELDS.index("approved")] = int(approval["approved"]) if approval else 0
         if not non_working:
-            validate_manpower_distribution(row[MANPOWER_FIELDS.index("approved")], dict(zip(MANPOWER_FIELDS, row)))
-        if not non_working:
+            validate_manpower_distribution(
+                row[MANPOWER_FIELDS.index("approved")], dict(zip(MANPOWER_FIELDS, row))
+            )
             used = conn.execute(
-                    """SELECT COALESCE(SUM(l.tech_hours), 0) AS used
-                       FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
-                       WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)).fetchone()
-                recorded = float(used["used"] or 0)
+                """SELECT COALESCE(SUM(l.tech_hours), 0) AS used
+                   FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
+                   WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)
+            ).fetchone()
+            recorded = float(used["used"] or 0)
             capacity = technicians * _shift_hours_per_day()
             if recorded > capacity:
                 raise ValueError(
@@ -2568,7 +2571,8 @@ def save_manpower(report_date, dept, actor_dept=None, **vals):
             supervisor_used = conn.execute(
                 """SELECT COALESCE(SUM(l.spv_hours), 0) AS used
                    FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
-                   WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)).fetchone()
+                   WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)
+            ).fetchone()
             supervisor_hours = float(supervisor_used["used"] or 0)
             supervisor_count = row[MANPOWER_FIELDS.index("supervisors")]
             supervisor_daily_limit = float(get_setting("supervisor_hours_per_day"))
@@ -2582,7 +2586,8 @@ def save_manpower(report_date, dept, actor_dept=None, **vals):
             contract_used = conn.execute(
                 """SELECT COALESCE(SUM(l.cont_hours), 0) AS used
                    FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
-                   WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)).fetchone()
+                   WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)
+            ).fetchone()
             contractor_hours = float(contract_used["used"] or 0)
             contractor_capacity = row[MANPOWER_FIELDS.index("contract")] * _shift_hours_per_day()
             if contractor_hours > contractor_capacity:
@@ -2591,7 +2596,6 @@ def save_manpower(report_date, dept, actor_dept=None, **vals):
                     f"recorded, but {row[MANPOWER_FIELDS.index('contract')]} contractors provide "
                     f"only {contractor_capacity:g} hours of daily capacity."
                 )
-
         conn.execute(
             f"INSERT OR REPLACE INTO manpower_daily(report_date,dept,"
             f"{','.join(MANPOWER_FIELDS)}) VALUES(?,?,{','.join('?' * len(MANPOWER_FIELDS))})",
