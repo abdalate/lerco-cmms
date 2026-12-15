@@ -3510,7 +3510,7 @@ def _link_wr(conn, wr_no, group_no, actor=None):
         raise ValueError("Only Planning can link or unlink Work Requests to Work Groups")
     if not (wr_no or "").startswith("WR-"):
         raise ValueError("Only the Work Request (WR) can be linked to a Work Group")
-    w = conn.execute("SELECT status, group_no FROM work_requests WHERE doc_no=?",
+    w = conn.execute("SELECT status, group_no, accepted_date FROM work_requests WHERE doc_no=?",
                      (wr_no,)).fetchone()
     if not w:
         raise ValueError("Work Request does not exist")
@@ -3518,6 +3518,8 @@ def _link_wr(conn, wr_no, group_no, actor=None):
     new_group = group_no or None
     if old_group == new_group:
         return
+    if w["status"] in ("REJECTED", "CLOSED") or w["accepted_date"]:
+        raise ValueError("Closed Work Requests cannot be changed or linked to a Work Group")
     if new_group:
         g = conn.execute("SELECT status FROM work_groups WHERE group_no=?",
                          (new_group,)).fetchone()
@@ -4392,14 +4394,18 @@ def link_wr_to_tir(wr_no, tir_no, actor=None):
             raise ValueError("The inspection report was not sent with recommendations")
         source = conn.execute("SELECT requesting_dept FROM work_requests WHERE doc_no=?",
                               (t["wr_no"],)).fetchone()
-        w = conn.execute("SELECT requesting_dept, src_tir FROM work_requests WHERE doc_no=?",
-                         (wr_no,)).fetchone()
+        w = conn.execute(
+            "SELECT requesting_dept, src_tir, status, accepted_date FROM work_requests WHERE doc_no=?",
+            (wr_no,),
+        ).fetchone()
         if not w:
             raise ValueError("Work Request does not exist")
         if not source or not actor or actor != source["requesting_dept"] or w["requesting_dept"] != source["requesting_dept"]:
             raise ValueError("Only the requesting department can link its Work Request to this inspection report")
         if w["src_tir"] == tir_no:
             return
+        if w["status"] in ("REJECTED", "CLOSED") or w["accepted_date"]:
+            raise ValueError("Closed Work Requests cannot be changed or linked to an inspection report")
         conn.execute("UPDATE work_requests SET src_tir=? WHERE doc_no=?", (tir_no, wr_no))
         log_event(conn, wr_no, "WR_FROM_TIR", actor, tir_no)
 
@@ -5141,8 +5147,10 @@ def link_wr_to_jc(wr_no, jc_no, actor=None):
                          " WHERE doc_no=?", (jc_no,)).fetchone()
         if not j or j["doc_type"] != "JC" or not j["close_reason"]:
             raise ValueError("The Job Card was not closed before completion")
-        w = conn.execute("SELECT requesting_dept, src_jc FROM work_requests"
-                         " WHERE doc_no=?", (wr_no,)).fetchone()
+        w = conn.execute(
+            "SELECT requesting_dept, src_jc, status, accepted_date FROM work_requests "
+            "WHERE doc_no=?", (wr_no,)
+        ).fetchone()
         if not w:
             raise ValueError("Work Request does not exist")
         if (not actor or actor != j["requesting_dept"]
@@ -5150,5 +5158,7 @@ def link_wr_to_jc(wr_no, jc_no, actor=None):
             raise ValueError("Only the original requesting department can link its Work Request to this Job Card")
         if w["src_jc"] == jc_no:
             return
+        if w["status"] in ("REJECTED", "CLOSED") or w["accepted_date"]:
+            raise ValueError("Closed Work Requests cannot be changed or linked to a Job Card")
         conn.execute("UPDATE work_requests SET src_jc=? WHERE doc_no=?", (jc_no, wr_no))
         log_event(conn, wr_no, "WR_FROM_JC", actor, jc_no)
