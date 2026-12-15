@@ -378,6 +378,24 @@ def render_my_requests(
             with timeline_tab:
                 show_timeline(sel["doc_no"])
 
+                # Keep each document's event history independent, but make the
+                # related WO/SR/Inspection histories accessible from the parent WR.
+                if selected_is_wr:
+                    related_activity = (
+                        [("Work Order", work_order_numbers)]
+                        + [("Service Request", sorted(service_request_numbers))]
+                        + [("Inspection Request", inspection_numbers)]
+                    )
+                    if any(numbers for _, numbers in related_activity):
+                        st.markdown("**Related Documents Activity**")
+                        for document_type, document_numbers in related_activity:
+                            for document_no in document_numbers:
+                                with st.expander(
+                                    f"{document_type}: {document_no}",
+                                    expanded=False,
+                                ):
+                                    show_timeline(document_no, height=300)
+
 
 # ----------------------------------------------------------------------------
 # التخطيط: الرئيسية + مراجعة الطلبات
