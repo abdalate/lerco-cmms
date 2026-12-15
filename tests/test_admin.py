@@ -259,6 +259,8 @@ def test_auto_classifies_only_inactive_past_days_as_non_working(monkeypatch):
         )
         # A recorded department action prevents the system from guessing the day type.
         db.save_manpower(activity_day, "M", actor_dept="M")
+        alerts = db.list_unclassified_active_workdays()
+        assert any(row["activity_date"] == activity_day.isoformat() for row in alerts)
         assert db.auto_classify_unselected_days() == 1
 
         rest_day = db.get_daily_workday_type(activation)
