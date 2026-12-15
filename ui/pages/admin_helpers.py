@@ -108,17 +108,24 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
             except (ValueError, PermissionError) as exc:
                 st.error(str(exc))
 
-        st.subheader("Shared Daily Workday Type — Correction Requests")
-        st.caption("The day type is selected once by Planning or any Maintenance department and applies to M, E, I and Planning. Only Admin can correct an established classification.")
+        st.subheader("Shared Daily Workday Type — Department Objections")
+        st.caption(
+            "The first of M, E, I or Planning selects the shared day type. An opposing department "
+            "submits an objection; the current type remains active while the departments coordinate "
+            "outside the system. Admin records the final decision and its reason here."
+        )
         pending = db.list_daily_workday_type_change_requests("PENDING")
         if pending:
-            st.warning(f"{len(pending)} daily workday-type correction request(s) require Admin review.")
+            st.error(
+                f"ADMIN ALERT — {len(pending)} department objection(s) require review. "
+                "The current day classification remains in force until an administrator decides."
+            )
             st.dataframe(pd.DataFrame([{
                 "Request": r["id"], "Date": r["work_date"],
                 "Current Type": db.DAILY_WORKDAY_TYPE_LABELS[r["current_type"]],
                 "Requested Type": db.DAILY_WORKDAY_TYPE_LABELS[r["requested_type"]],
                 "Reason": r["reason"], "Requested By": r["requested_by"],
-                "Department": db.dept_en(r["requested_dept"]),
+                "Objecting Department": db.dept_en(r["requested_dept"]),
                 "Submitted": r["created_at"],
             } for r in pending]), hide_index=True, width="stretch")
             request_ids = [r["id"] for r in pending]
@@ -133,10 +140,15 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
                 key="admin_day_type_request_id",
             )
             chosen = next(r for r in pending if r["id"] == selected_request)
-            st.caption(f"Reason: {chosen['reason']}")
-            st.warning("Approval changes the shared day classification for all four departments. Existing headcount and work-hour records are retained; the daily report and applicable capacity rules follow the corrected day type.")
-            review_note = st.text_input(
-                "Admin review note (optional)", key="admin_day_type_review_note"
+            st.caption(f"Department objection: {chosen['reason']}")
+            st.warning(
+                "After coordinating with the departments outside the system, record the decision "
+                "below. Approving changes the shared classification for all four departments; "
+                "rejecting keeps the current classification."
+            )
+            review_note = st.text_area(
+                "Admin decision and reason (required)",
+                key="admin_day_type_review_note",
             )
             c1, c2 = st.columns(2)
             if c1.button("Approve Correction", type="primary", key="admin_approve_day_type"):
@@ -168,7 +180,7 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
                 "Current Type at Request": db.DAILY_WORKDAY_TYPE_LABELS[r["current_type"]],
                 "Requested Type": db.DAILY_WORKDAY_TYPE_LABELS[r["requested_type"]],
                 "Reason": r["reason"], "Requested By": r["requested_by"],
-                "Department": db.dept_en(r["requested_dept"]),
+                "Objecting Department": db.dept_en(r["requested_dept"]),
                 "Status": r["status"], "Reviewed By": r["reviewed_by"] or "—",
                 "Review Note": r["review_note"] or "—",
                 "Submitted": r["created_at"], "Reviewed": r["reviewed_at"] or "—",
