@@ -77,7 +77,8 @@ SERVICE_TYPES = {"CRANE": "Crane", "FORKLIFT": "Forklift",
                  "PAINT": "Painting", "WELD": "Welding",
                  "INSUL": "Thermal Insulation", "OTHER": "Other"}
 WR_STATUS = {"NEW": "New", "STUDY": "Under Review", "CONVERTED": "Converted to Work Order",
-             "SERVICE": "Converted to Service Request", "REJECTED": "Rejected"}
+             "SERVICE": "Converted to Service Request", "REJECTED": "Rejected",
+             "CLOSED": "Closed"}
 TIR_SCOPE = {"VISUAL": "Visual Inspection", "THICKNESS": "Thickness Measurement",
              "NDT": "Non-Destructive Testing (NDT)", "HYDRO": "Hydrostatic Pressure Test",
              "GENERAL": "General Inspection", "OTHER": "Other"}
@@ -962,7 +963,7 @@ def is_wr_closed(wr_no):
     if not rows:
         return False
     work_request = rows[0]
-    if work_request["status"] == "REJECTED":
+    if work_request["status"] in ("REJECTED", "CLOSED"):
         return True
     jobs, srs = wr_children(wr_no)
     tirs = _wr_inspection_documents(wr_no)
@@ -1018,7 +1019,7 @@ def accept_wr(wr_no, actor=None, note=None):
             )
         closed_date = _today().isoformat()
         conn.execute(
-            "UPDATE work_requests SET accepted_date=?, accepted_by=? WHERE doc_no=?",
+            "UPDATE work_requests SET status='CLOSED', accepted_date=?, accepted_by=? WHERE doc_no=?",
             (closed_date, actor, wr_no),
         )
         log_event(
@@ -3667,7 +3668,8 @@ def _wr_entry(w, ch):
         "equip": equipment_label(w["tag_no"], w["equipment_name"], w["location"]),
         "requesting_dept": w["requesting_dept"], "exec_dept": w["exec_dept"],
         "wr_status": w["status"], "status": overall, "group_no": w["group_no"],
-        "reject_reason": w["reject_reason"], "notes": w.get("notes") or "", "children": ch,
+        "reject_reason": w["reject_reason"], "accepted_date": w.get("accepted_date"),
+        "accepted_by": w.get("accepted_by"), "notes": w.get("notes") or "", "children": ch,
         "progress": calc_progress(ch) if ch else 0,
         "mh_today": sum(c["mh_today"] for c in ch),
         "start_date": min(starts) if starts else None,
@@ -3836,6 +3838,8 @@ def _apply_daily_work_request_history(work_requests, events):
         status = "NEW"
         reviewed_at = None
         reject_reason = None
+        accepted_date = None
+        accepted_by = None
 
         for event in by_doc.get(request["doc_no"], []):
             name = event["event"]
@@ -3862,10 +3866,16 @@ def _apply_daily_work_request_history(work_requests, events):
                 status = "SERVICE"
                 if reviewed_at is None:
                     reviewed_at = event_day
+            elif name == "WR_ACCEPTED":
+                status = "CLOSED"
+                accepted_date = event_day
+                accepted_by = event.get("actor")
 
         request["status"] = status
         request["reviewed_at"] = reviewed_at
         request["reject_reason"] = reject_reason
+        request["accepted_date"] = accepted_date
+        request["accepted_by"] = accepted_by
 
     return work_requests
 
@@ -3893,9 +3903,9 @@ def planning_daily_report(report_date):
     if wr_nos:
         wr_marks = ",".join("?" for _ in wr_nos)
         wr_history = query(
-            f"SELECT doc_no, ts, event, note, old_value, new_value FROM events "
+            f"SELECT doc_no, ts, event, actor, note, old_value, new_value FROM events "
             f"WHERE doc_no IN ({wr_marks}) AND substr(ts,1,10)<=? "
-            "AND event IN ('WR_STATUS','WR_STUDY','WR_REJECTED','WR_CONVERTED','WR_TO_SR') "
+            "AND event IN ('WR_STATUS','WR_STUDY','WR_REJECTED','WR_CONVERTED','WR_TO_SR','WR_ACCEPTED') "
             "ORDER BY ts, id",
             (*wr_nos, d),
         )
@@ -3908,9 +3918,11 @@ def planning_daily_report(report_date):
         return c["status"] == "C" and (c.get("done_date") or "") < d
 
     def wr_hidden(e):
-        """طلب عمل كل مستنداته اكتملت قبل اليوم، أو مرفوض في يوم سابق."""
+        """إخفاء الطلب المغلق قبل يوم التقرير، أو المرفوض، أو المكتمل سابقاً."""
         if e["wr_status"] == "REJECTED":
             return True
+        if e["wr_status"] == "CLOSED":
+            return (e.get("accepted_date") or "")[:10] != d
         return (e["wr_status"] in ("CONVERTED", "SERVICE") and bool(e["children"])
                 and all(done_before(c) for c in e["children"]))
 
