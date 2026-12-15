@@ -28,7 +28,7 @@ def build_app_config(db):
             "age": "Age (days)",
         },
         "MP_LABELS": {
-            "approved": "Approved",
+            "approved": "Approved Total (Technicians + Supervisors)",
             "supervisors": "Available Supervisors",
             "technicians": "Available Technicians",
             "leave_n": "Leave",
