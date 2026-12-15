@@ -172,7 +172,7 @@ def render_work_request_review(
                 if info else db.wr_stage(w)
             )
             request_status = stage_label or db.WR_STATUS.get(
-                w.get("status"), w.get("status") or "—"
+                w.get("doc_status"), w.get("doc_status") or "—"
             )
 
             jobs, srs = db.wr_children(w["doc_no"])
