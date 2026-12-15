@@ -49,8 +49,8 @@ def _continuous_pending_starts(db, jobs):
     return active
 
 
-def _work_request_is_closed(jobs, service_requests, inspections):
-    """Check closure using already-loaded child rows; avoid per-request DB queries."""
+def _work_request_children_complete(jobs, service_requests, inspections):
+    """Check that all issued child documents are complete and accepted/dispatched."""
     if not (jobs or service_requests or inspections):
         return False
     all_jobs_done = all(
@@ -66,6 +66,22 @@ def _work_request_is_closed(jobs, service_requests, inspections):
         for report in inspections
     )
     return all_jobs_done and all_service_requests_done and all_inspections_sent
+
+
+def _work_request_ready_for_requester_close(work_request, jobs, service_requests, inspections):
+    """An inspection-based WR awaits explicit closure by its original requester."""
+    return (
+        bool(inspections)
+        and not work_request.get("accepted_date")
+        and _work_request_children_complete(jobs, service_requests, inspections)
+    )
+
+
+def _work_request_is_closed(work_request, jobs, service_requests, inspections):
+    """Inspection-based WRs close only after requester confirmation; other WRs retain child acceptance."""
+    if not _work_request_children_complete(jobs, service_requests, inspections):
+        return False
+    return not inspections or bool(work_request.get("accepted_date"))
 
 
 def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
@@ -138,10 +154,12 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             if children is not None:
                 children["srs"].append(document)
         for document in db.query(
-            "SELECT doc_no, status, sent_at, wr_no FROM inspection_reports "
-            "WHERE wr_no IS NOT NULL ORDER BY doc_no"
+            "SELECT ir.doc_no, ir.status, ir.sent_at, ir.wr_no, j.wr_no AS job_wr_no "
+            "FROM inspection_reports ir LEFT JOIN jobs j ON j.doc_no=ir.job_no "
+            "WHERE ir.wr_no IS NOT NULL OR j.wr_no IS NOT NULL ORDER BY ir.doc_no"
         ):
-            children = children_by_wr.get(document.get("wr_no"))
+            parent_wr = document.get("wr_no") or document.get("job_wr_no")
+            children = children_by_wr.get(parent_wr)
             if children is not None:
                 children["tirs"].append(document)
 
@@ -227,7 +245,10 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             ):
                 state_key, state_label = "awaiting_acceptance", "Completed — Awaiting Requester Acceptance"
                 action = "Await requester acceptance"
-            elif _work_request_is_closed(jobs, srs, tirs):
+            elif _work_request_ready_for_requester_close(row, jobs, srs, tirs):
+                state_key, state_label = "awaiting_acceptance", "Completed — Awaiting Requester Closure"
+                action = "Review the inspection report and close the Work Request"
+            elif _work_request_is_closed(row, jobs, srs, tirs):
                 if any(j.get("auto_closed_at") for j in jobs):
                     state_key, state_label = "administratively_closed", "Administratively Closed"
                     action = "Closed by system — not requester acceptance"
