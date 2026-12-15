@@ -214,3 +214,92 @@ def test_department_calendar_exception_requires_reason_and_admin():
         db.set_department_calendar_exception("M", date.today(), "", None)
     with pytest.raises(PermissionError):
         db.set_department_calendar_exception("M", date.today(), "Plant stoppage", None)
+
+
+
+def test_shared_daily_workday_type_is_set_once_for_all_departments():
+    from datetime import date
+    day = date(2098, 4, 12)
+    db.set_daily_workday_type(day, "NON_WORKING", "Mechanical User", "M")
+    saved = db.get_daily_workday_type(day)
+    assert saved["day_type"] == "NON_WORKING"
+    assert saved["created_dept"] == "M"
+    with pytest.raises(ValueError, match="already been set"):
+        db.set_daily_workday_type(day, "NORMAL", "Planning User", "PLN")
+    history = db.query(
+        "SELECT old_type,new_type,action FROM daily_workday_type_history WHERE work_date=?",
+        (day.isoformat(),),
+    )
+    assert len(history) == 1
+    assert history[0]["old_type"] is None
+    assert history[0]["new_type"] == "NON_WORKING"
+    assert history[0]["action"] == "INITIAL_SET"
+
+
+def test_daily_workday_type_correction_requires_admin_and_preserves_history():
+    from datetime import date
+    day = date(2098, 4, 13)
+    db.set_daily_workday_type(day, "NORMAL", "Planning User", "PLN")
+    request_id = db.request_daily_workday_type_change(
+        day, "NON_WORKING", "Unexpected plant-wide stoppage", "Electrical User", "E"
+    )
+    pending = db.list_daily_workday_type_change_requests("PENDING")
+    assert any(row["id"] == request_id for row in pending)
+    with pytest.raises(PermissionError):
+        db.review_daily_workday_type_change(request_id, None, True)
+
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+    result = db.review_daily_workday_type_change(
+        request_id, token, True, "Verified against management instruction"
+    )
+    assert result["status"] == "APPROVED"
+    assert db.get_daily_workday_type(day)["day_type"] == "NON_WORKING"
+    history = db.query(
+        "SELECT old_type,new_type,action,actor,reason FROM daily_workday_type_history "
+        "WHERE work_date=? ORDER BY id",
+        (day.isoformat(),),
+    )
+    assert [(row["old_type"], row["new_type"]) for row in history] == [
+        (None, "NORMAL"), ("NORMAL", "NON_WORKING")
+    ]
+    assert history[-1]["action"] == "ADMIN_CORRECTION"
+    assert history[-1]["actor"] == "admin"
+    assert history[-1]["reason"] == "Unexpected plant-wide stoppage"
+    assert not db.list_daily_workday_type_change_requests("PENDING")
+    assert db.list_daily_workday_type_change_requests("APPROVED")[0]["id"] == request_id
+    db.admin_logout(token)
+
+
+def test_daily_workday_type_correction_can_be_rejected():
+    from datetime import date
+    day = date(2098, 4, 14)
+    db.set_daily_workday_type(day, "NORMAL", "Mechanical User", "M")
+    request_id = db.request_daily_workday_type_change(
+        day, "NON_WORKING", "Request submitted in error", "Planning User", "PLN"
+    )
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+    result = db.review_daily_workday_type_change(request_id, token, False, "Not approved")
+    assert result["status"] == "REJECTED"
+    assert db.get_daily_workday_type(day)["day_type"] == "NORMAL"
+    assert db.list_daily_workday_type_change_requests("REJECTED")[0]["review_note"] == "Not approved"
+    db.admin_logout(token)
+
+
+def test_non_working_day_allows_manpower_without_attendance_distribution():
+    from datetime import date
+    day = date(2098, 4, 15)
+    db.set_daily_workday_type(day, "NON_WORKING", "Mechanical User", "M")
+    db.save_manpower(day, "M", actor_dept="M", technicians=0, supervisors=0)
+    capacity = db.get_daily_labor_capacity(day, "M")
+    assert capacity["is_non_working_day"] is True
+    assert capacity["attendance_required"] is False
