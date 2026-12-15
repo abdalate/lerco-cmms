@@ -167,21 +167,31 @@ def _set_test_clock(monkeypatch, day):
     monkeypatch.setattr(db, "NOW_FN", lambda value=fixed_now: value)
 
 
-def test_planning_daily_report_uses_requester_return_status_for_selected_day(today, monkeypatch):
-    day_two = today + timedelta(days=1)
-    day_three = today + timedelta(days=2)
+def _ensure_normal_test_day(day):
+    current = db.get_daily_workday_type(day)
+    if current is None:
+        db.set_daily_workday_type(day, "NORMAL", "M", "M")
+    else:
+        assert current["day_type"] == "NORMAL"
 
-    wr = db.create_wr(today, "REF", "M", "Planning daily historical requester return",
+
+def test_planning_daily_report_uses_requester_return_status_for_selected_day(today, monkeypatch):
+    day_one = today + timedelta(days=8000)
+    day_two = day_one + timedelta(days=1)
+    day_three = day_one + timedelta(days=2)
+
+    _set_test_clock(monkeypatch, day_one)
+    for work_day in (day_one, day_two, day_three):
+        _ensure_normal_test_day(work_day)
+
+    wr = db.create_wr(day_one, "REF", "M", "Planning daily historical requester return",
                       tag_no="PLAN-HIST-RETURN-01", actor="REF")
-    wo = db.create_job("WO", today, "M", "Planning daily historical requester return",
+    wo = db.create_job("WO", day_one, "M", "Planning daily historical requester return",
                        wr_no=wr, actor="PLN", requesting_dept="REF",
                        tag_no="PLAN-HIST-RETURN-01")
     db.set_stock_checked(wo, True, actor="M")
-    db.set_daily_workday_type(day_two, "NORMAL", "M", "M")
-    db.set_daily_workday_type(day_three, "NORMAL", "M", "M")
 
-    _set_test_clock(monkeypatch, today)
-    db.set_job_status(wo, "O", 0, on_date=today, actor="M")
+    db.set_job_status(wo, "O", 0, on_date=day_one, actor="M")
 
     _set_test_clock(monkeypatch, day_two)
     db.set_job_status(wo, "C", 100, remarks="First completion", actor="M")
@@ -208,13 +218,16 @@ def test_planning_daily_report_uses_requester_return_status_for_selected_day(tod
 
 
 def test_planning_daily_report_uses_work_request_state_for_selected_day(today, monkeypatch):
-    day_two = today + timedelta(days=1)
-    day_three = today + timedelta(days=2)
+    day_one = today + timedelta(days=8100)
+    day_two = day_one + timedelta(days=1)
+    day_three = day_one + timedelta(days=2)
 
-    wr = db.create_wr(today, "REF", "M", "Planning daily request-state history",
+    _set_test_clock(monkeypatch, day_one)
+    for work_day in (day_one, day_two, day_three):
+        _ensure_normal_test_day(work_day)
+
+    wr = db.create_wr(day_one, "REF", "M", "Planning daily request-state history",
                       tag_no="PLAN-HIST-WR-01", actor="REF")
-    db.set_daily_workday_type(day_two, "NORMAL", "M", "M")
-    db.set_daily_workday_type(day_three, "NORMAL", "M", "M")
 
     _set_test_clock(monkeypatch, day_two)
     db.wr_review(wr, "STUDY", actor="PLN")
@@ -224,7 +237,7 @@ def test_planning_daily_report_uses_work_request_state_for_selected_day(today, m
                        wr_no=wr, actor="PLN", requesting_dept="REF",
                        tag_no="PLAN-HIST-WR-01")
 
-    day_one_work = next(item for item in db.planning_daily_report(today)
+    day_one_work = next(item for item in db.planning_daily_report(day_one)
                         if item["kind"] == "WR" and item["key"] == wr)
     day_two_work = next(item for item in db.planning_daily_report(day_two)
                         if item["kind"] == "WR" and item["key"] == wr)
