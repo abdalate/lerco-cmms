@@ -2375,6 +2375,20 @@ def _has_daily_workday_department_activity(conn, work_date):
     return any(conn.execute(sql, params).fetchone() for sql, params in checks)
 
 
+def _ensure_daily_workday_type_settings():
+    """Self-heal the settings table if Streamlit reuses a cached DB initializer."""
+    with tx() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS daily_workday_type_settings("
+            "setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO daily_workday_type_settings(setting_key,setting_value) "
+            "VALUES('activation_date',?)",
+            (NOW_FN().date().isoformat(),),
+        )
+
+
 def auto_classify_unselected_days(as_of=None, from_date=None):
     """Classify past dates with no four-department activity as non-working days.
 
@@ -2382,6 +2396,7 @@ def auto_classify_unselected_days(as_of=None, from_date=None):
     Dates containing recorded activity but lacking a day type are deliberately
     left untouched because the system cannot safely infer normal vs emergency work.
     """
+    _ensure_daily_workday_type_settings()
     today = _as_date(as_of or NOW_FN().date())
     last_completed_day = today - timedelta(days=1)
     setting = query(
