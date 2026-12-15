@@ -1,5 +1,7 @@
 """Administrator UI helpers shared by the sign-in screen and control panel."""
 
+from datetime import date
+
 
 def create_admin_helpers(st, pd, db, ROLES, MAINT):
     def _render_department_user_admin(admin_token):
@@ -104,6 +106,53 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
             try:
                 db.set_department_approved(dept, approved, admin_token)
                 st.success(f"Approved headcount for {db.dept_en(dept)} saved.")
+                st.rerun()
+            except (ValueError, PermissionError) as exc:
+                st.error(str(exc))
+
+        st.subheader("Admin Direct Workday Classification / Correction")
+        correction_date = st.date_input(
+            "Date to classify or correct",
+            value=date.today(),
+            key="admin_direct_day_type_date",
+        )
+        existing_type = db.get_daily_workday_type(correction_date)
+        if existing_type:
+            st.caption(
+                f"Current classification: "
+                f"{db.DAILY_WORKDAY_TYPE_LABELS[existing_type['day_type']]}"
+            )
+            default_index = 0 if existing_type["day_type"] == "NORMAL" else 1
+        else:
+            st.caption(
+                "No classification is recorded for this date. Admin can set one here "
+                "after reviewing the department activity."
+            )
+            default_index = 0
+        with st.form("admin_direct_day_type_form"):
+            corrected_type = st.selectbox(
+                "Day type",
+                options=["NORMAL", "NON_WORKING"],
+                index=default_index,
+                format_func=db.DAILY_WORKDAY_TYPE_LABELS.get,
+            )
+            correction_reason = st.text_area(
+                "Administrator reason (required)",
+                key="admin_direct_day_type_reason",
+            )
+            direct_save = st.form_submit_button(
+                "Save Admin Classification / Correction", type="primary"
+            )
+        if direct_save:
+            try:
+                result = db.admin_set_daily_workday_type(
+                    correction_date, corrected_type, admin_token, correction_reason
+                )
+                st.success(
+                    f"Day type saved for {result['work_date']}: "
+                    f"{db.DAILY_WORKDAY_TYPE_LABELS[result['new_type']]}. "
+                    "The change was added to the audit history."
+                )
                 st.rerun()
             except (ValueError, PermissionError) as exc:
                 st.error(str(exc))
