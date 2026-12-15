@@ -54,7 +54,7 @@ def render_daily_workday_type_control(*, st, db, role, actor_name, work_date, ke
     )
     st.info(
         f"**{labels[current_type]}** — {day}. "
-        f"Set by {current.get('created_by') or '—'} ({creator_label})."
+        f"Initially selected by {current.get('created_by') or '—'} ({creator_label})."
     )
     if current_type == "NON_WORKING":
         st.caption(
