@@ -27,22 +27,21 @@ def render_daily_work_hours(
         mp = db.get_manpower(d, dept)
         day_type = db.get_daily_workday_type(d)
         if day_type and day_type["day_type"] == "NON_WORKING":
-            st.info("Manpower attendance is not required for this non-working day. Record any emergency work hours in the job table below.")
-        else:
-            st.caption(f"Approved Technicians (administrator-controlled): {approved_technicians}")
-            with st.form(f"mp_{dept}_{d}"):
-                cols = st.columns(6)
-                daily_fields = [k for k in db.MANPOWER_FIELDS if k != "approved"]
-                vals = {k: cols[i % 6].number_input(manpower_labels[k], min_value=0, step=1,
-                                                    value=int(mp.get(k, 0) or 0))
-                        for i, k in enumerate(daily_fields)}
-                if st.form_submit_button("Save Manpower"):
-                    try:
-                        db.save_manpower(d, dept, actor_dept=role, **vals)
-                        st.success("Saved")
-                        rerun_page()
-                    except ValueError as e:
-                        st.error(str(e))
+            st.info("Non-working day: record the actual headcount for reference. Regular attendance distribution and daily capacity limits are not applied.")
+        st.caption(f"Approved Technicians (administrator-controlled): {approved_technicians}")
+        with st.form(f"mp_{dept}_{d}"):
+            cols = st.columns(6)
+            daily_fields = [k for k in db.MANPOWER_FIELDS if k != "approved"]
+            vals = {k: cols[i % 6].number_input(manpower_labels[k], min_value=0, step=1,
+                                                value=int(mp.get(k, 0) or 0))
+                    for i, k in enumerate(daily_fields)}
+            if st.form_submit_button("Save Manpower"):
+                try:
+                    db.save_manpower(d, dept, actor_dept=role, **vals)
+                    st.success("Saved")
+                    rerun_page()
+                except ValueError as e:
+                    st.error(str(e))
 
 
     capacity = db.get_daily_labor_capacity(d, dept)
