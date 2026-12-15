@@ -47,8 +47,10 @@ def render_daily_workday_type_control(*, st, db, role, actor_name, work_date, ke
     current_type = current["day_type"]
     creator_dept = current.get("created_dept")
     creator_label = (
-        db.dept_en(creator_dept) if creator_dept in ("M", "E", "I", "PLN")
-        else "System"
+        "Administrator" if creator_dept == "ADMIN"
+        else "System" if creator_dept == "SYSTEM"
+        else db.dept_en(creator_dept) if creator_dept in ("M", "E", "I", "PLN")
+        else (creator_dept or "—")
     )
     st.info(
         f"**{labels[current_type]}** — {day}. "
