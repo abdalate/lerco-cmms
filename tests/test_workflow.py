@@ -335,7 +335,7 @@ def test_daily_report_excludes_jobs_that_start_after_selected_date(today):
 
     job_no = db.create_job(
         "JC", today, "M", "Future-start report filter test",
-        actor="REF", requesting_dept="REF",
+        actor="REF", requesting_dept="REF", tag_no="DAILY-FUTURE-01",
     )
     later_start = today + timedelta(days=1)
     with db.tx() as conn:
@@ -357,7 +357,7 @@ def test_daily_report_uses_status_and_progress_as_of_selected_date(today):
 
     job_no = db.create_job(
         "JC", today, "M", "Historical daily report snapshot test",
-        actor="REF", requesting_dept="REF",
+        actor="REF", requesting_dept="REF", tag_no="DAILY-HISTORY-01",
     )
     next_day = today + timedelta(days=1)
     with db.tx() as conn:
