@@ -1171,7 +1171,7 @@ def test_supervisor_daily_limit_is_four_hours_per_supervisor(today):
 
 def test_supervisor_limit_validates_replacement_and_manpower_reduction(today):
     work_day = today + timedelta(days=5001)
-    set_approved_headcount("M", 1)
+    set_approved_headcount("M", 3)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=2)
     wr = db.create_wr(work_day, "REF", "M", "Supervisor replacement limit",
                       tag_no="SPV-LIMIT-02", actor="REF")
