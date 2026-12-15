@@ -14,3 +14,4 @@ def bootstrap_app(*, st, db, initialize_database, apply_global_theme):
     initialize_database()
     db.jc_auto_close()  # Safety net: close Job Cards left open at the end of their day.
     db.auto_close_unaccepted_jobs()  # Apply the requester acceptance deadline.
+    db.auto_suspend_unworked_work_orders()  # Ignore non-working days; suspend idle open WOs after normal workdays.
