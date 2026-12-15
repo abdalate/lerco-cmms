@@ -2,6 +2,19 @@
 
 
 def render_daily_workday_type_control(*, st, db, role, actor_name, work_date, key_prefix):
+    """Render the shared day-type workflow inside a compact, collapsible Home section."""
+    current = db.get_daily_workday_type(work_date)
+    with st.expander("Daily Workday Settings", expanded=not bool(current)):
+        _render_daily_workday_type_control_content(
+            st=st, db=db, role=role, actor_name=actor_name,
+            work_date=work_date, key_prefix=key_prefix,
+        )
+
+
+"""Shared daily workday-type controls for Maintenance and Planning users."""
+
+
+def _render_daily_workday_type_control_content(*, st, db, role, actor_name, work_date, key_prefix):
     """Allow the first of M/E/I/Planning to classify a date; other departments may object."""
     if role not in ("M", "E", "I", "PLN"):
         return
@@ -9,7 +22,6 @@ def render_daily_workday_type_control(*, st, db, role, actor_name, work_date, ke
     day = work_date.isoformat()
     current = db.get_daily_workday_type(work_date)
     labels = db.DAILY_WORKDAY_TYPE_LABELS
-    st.subheader("Shared Daily Workday Type")
 
     if not current:
         st.warning(
