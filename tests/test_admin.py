@@ -270,6 +270,8 @@ def test_auto_classifies_only_inactive_past_days_as_non_working(monkeypatch):
         assert rest_day["day_type"] == "NON_WORKING"
         assert rest_day["created_dept"] == "SYSTEM"
         assert db.get_daily_workday_type(activity_day) is None
+        auto_alerts = db.list_auto_classified_non_working_days()
+        assert any(row["work_date"] == activation.isoformat() for row in auto_alerts)
         history = db.query(
             "SELECT action,actor,reason FROM daily_workday_type_history "
             "WHERE work_date=?",
