@@ -224,9 +224,11 @@ def build_planning_daily_xlsx(report_date, works):
             f" > {db.dept_en(w['exec_dept'])}" if w["exec_dept"] else "")
         remarks = (f"Rejected: {w['reject_reason']}"
                    if w["wr_status"] == "REJECTED" and w["reject_reason"] else "")
+        # The WR value is a roll-up of its child documents. Keep it blank here
+        # so exported M/H totals count only the source WO/SR entries once.
         put([n, pad + w["key"], "WR", w["key"], w["equip"], w["title"], party, state,
              w["start_date"], w["end_date"], f"{w['progress']}%",
-             w["mh_today"] or None, remarks], Font(bold=True), fills["WR"])
+             None, remarks], Font(bold=True), fills["WR"])
         for c_ in w["children"]:
             put([None, cpad + c_["doc_no"], c_["kind"], w["key"], None, c_["description"],
                  c_["party"], c_["status"], c_["start_date"], c_["end_date"],
@@ -240,7 +242,7 @@ def build_planning_daily_xlsx(report_date, works):
             put([n, w["key"], "WG", None, w["equip"], w["title"],
                  db.dept_en(w["requesting_dept"]) if w["requesting_dept"] else "",
                  w["status"], w["start_date"], w["end_date"], f"{w['progress']}%",
-                 w["mh_today"] or None,
+                 None,
                  linked + (f" | {w['remarks']}" if w["remarks"] else "")],
                 Font(bold=True), fills["WG"])
             for x in w["wrs"]:
@@ -254,7 +256,9 @@ def build_planning_daily_xlsx(report_date, works):
                       "TIR=Technical Inspection Report.  Status O=In Progress ; C=Completed ; "
                       "P=Pending.  Documents completed on a previous day are not listed.  A main "
                       "work's status and Ach. % come from ALL its linked documents (weighted by "
-                      "estimated hours); it is completed only when all of them are completed."
+                      "estimated hours); it is completed only when all of them are completed. "
+                      "M/H today is shown only on WO/SR execution rows; parent WR/WG rows are blank "
+                      "to avoid double-counting."
             ).font = Font(italic=True, size=9)
     ws.cell(r + 3, 1, "Approved by: Division Head").font = Font(bold=True)
     ws.cell(r + 5, 1, "Maintenance Planning Division").font = Font(size=9)

@@ -27,8 +27,10 @@ def create_work_hierarchy_helpers(*, db, fmt_status):
         def wr_rows(w, wpad, cpad):
             party = db.dept_en(w["requesting_dept"]) + (
                 f" → {db.dept_en(w['exec_dept'])}" if w["exec_dept"] else "")
+            # Hours are displayed only on the execution document rows below.
+            # WR hours are a roll-up of its children and would duplicate those values.
             row(wpad, "WR", w["key"], w["title"], w.get("notes"), w["equip"], party, _wr_label(w),
-                w["progress"], w["mh_today"], w["start_date"], w["end_date"])
+                w["progress"], None, w["start_date"], w["end_date"])
             for c in w["children"]:
                 row(cpad, c["kind"], c["doc_no"], c["description"], c.get("notes"), "", c["party"],
                     fmt_status(c["status"]), c["progress"], c["mh_today"],
@@ -38,7 +40,7 @@ def create_work_hierarchy_helpers(*, db, fmt_status):
             if w["kind"] == "WG":
                 row("", "WG", w["key"], w["title"], w.get("notes") or w.get("remarks"), w["equip"],
                     db.dept_en(w["requesting_dept"]) if w["requesting_dept"] else "",
-                    fmt_status(w["status"]), w["progress"], w["mh_today"],
+                    fmt_status(w["status"]), w["progress"], None,
                     w["start_date"], w["end_date"])
                 for x in w["wrs"]:
                     wr_rows(x, "   └ ", "        └ ")
