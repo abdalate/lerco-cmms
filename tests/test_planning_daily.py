@@ -165,6 +165,35 @@ def test_work_request_history_replays_review_conversion_service_and_rejection():
     assert through_decisions[1]["reject_reason"] == "Damaged"
 
 
+def test_work_request_history_replays_requester_closure():
+    requests = [{
+        "doc_no": "WR-CLOSE",
+        "status": "CLOSED",
+        "reviewed_at": "2026-02-03",
+        "reject_reason": None,
+        "accepted_date": "2026-02-04",
+        "accepted_by": "REF",
+    }]
+    events = [{
+        "doc_no": "WR-CLOSE",
+        "ts": "2026-02-04 11:30:00",
+        "event": "WR_ACCEPTED",
+        "actor": "REF",
+    }]
+
+    before_closure = _apply_daily_work_request_history(requests, [])
+    assert before_closure[0]["status"] == "NEW"
+    assert before_closure[0]["accepted_date"] is None
+    assert before_closure[0]["accepted_by"] is None
+
+    after_closure = _apply_daily_work_request_history(
+        requests, _events_through(events, "2026-02-04")
+    )
+    assert after_closure[0]["status"] == "CLOSED"
+    assert after_closure[0]["accepted_date"] == "2026-02-04"
+    assert after_closure[0]["accepted_by"] == "REF"
+
+
 def _set_test_clock(monkeypatch, day):
     fixed_now = datetime.combine(day, datetime.min.time()).replace(hour=10)
     monkeypatch.setattr(db, "NOW_FN", lambda value=fixed_now: value)
