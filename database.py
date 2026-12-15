@@ -1208,8 +1208,7 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
 
 def accept_job(doc_no, actor=None, accept=True, note=None):
     """تأكيد الجهة الطالبة لاستلام العمل المكتمل (إغلاق) أو إعادته للصيانة."""
-    if actor == "PLN":
-        _require_daily_workday_type(_today(), actor, "accepting or returning Work Orders")
+    _require_daily_workday_type(_today(), actor, "accepting or returning Work Orders")
     with tx() as conn:
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
         if not job:
@@ -1896,8 +1895,7 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
 
 def accept_sr(doc_no, actor=None, accept=True, note=None):
     """Requester accepts a completed Service Request or returns it with a mandatory reason."""
-    if actor == "PLN":
-        _require_daily_workday_type(_today(), actor, "accepting or returning Service Requests")
+    _require_daily_workday_type(_today(), actor, "accepting or returning Service Requests")
     with tx() as conn:
         sr = conn.execute(
             "SELECT status, progress, accepted_date, requesting_dept FROM service_requests WHERE doc_no=?",
@@ -2257,7 +2255,9 @@ def review_daily_workday_type_change(request_id, admin_token, approve, review_no
             "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) "
             "VALUES(?,?,?,?,?)",
             (admin["username"], action, request["requested_dept"],
-             request["current_type"], request["requested_type"] if approve else request["current_type"]))
+             request["current_type"],
+             f"{request['requested_type'] if approve else request['current_type']}; "
+             f"Admin decision: {note}; department objection: {request['reason']}"))
     return {"status": new_status, "work_date": request["work_date"]}
 
 
