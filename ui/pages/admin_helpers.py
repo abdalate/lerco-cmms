@@ -235,7 +235,7 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
             )
             review_note = st.text_area(
                 "Admin decision and reason (required)",
-                key="admin_day_type_review_note",
+                key=f"admin_day_type_review_note_{selected_request}",
             )
             c1, c2 = st.columns(2)
             if c1.button("Approve Correction", type="primary", key="admin_approve_day_type"):
