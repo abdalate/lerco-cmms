@@ -126,12 +126,14 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
     if is_non_working:
         if total_mh:
             rest_day_note = (
-                "Non-working day: attendance and planned capacity are not required. "
+                "Non-working day: manpower distribution remains reconciled to Approved; "
+                "normal daily capacity limits do not apply. "
                 f"Emergency work recorded: {total_mh:g} actual hours."
             )
         else:
             rest_day_note = (
-                "Non-working day: attendance and planned capacity are not required. "
+                "Non-working day: manpower distribution remains reconciled to Approved; "
+                "normal daily capacity limits do not apply. "
                 "No emergency work hours were recorded."
             )
         ws.cell(r + 3, 4, rest_day_note).font = Font(bold=True, italic=True)
