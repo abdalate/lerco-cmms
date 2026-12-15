@@ -621,6 +621,9 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
     ]
     for row in work_requests_follow_up:
         row["age_days"] = _age_days(row.get("date"), now.date())
+        row["equipment_description"] = " — ".join(
+            value for value in (row.get("equipment"), row.get("description")) if value
+        ) or "—"
     work_requests_follow_up.sort(
         key=lambda item: (
             priority_rank.get(item.get("priority"), 4),
