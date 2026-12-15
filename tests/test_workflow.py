@@ -1124,6 +1124,9 @@ def test_work_request_stays_open_after_inspection_dispatch_until_requester_close
     assert db.get_tir(tir)["status"] == "C"
     assert not db.is_wr_closed(wr)
     assert not db.wr_ready_for_requester_close(wr)
+    before_dispatch = db.my_items("REF", only=wr)[0]
+    assert before_dispatch["step"] == 4
+    assert before_dispatch["stage"] == "Inspection report completed — awaiting Planning dispatch"
     with pytest.raises(ValueError, match="completed and sent"):
         db.accept_wr(wr, actor="REF")
 
@@ -1133,7 +1136,7 @@ def test_work_request_stays_open_after_inspection_dispatch_until_requester_close
 
     item = db.my_items("REF", only=wr)[0]
     assert item["step"] == 5
-    assert item["stage"] == "Inspection report sent — awaiting requester closure"
+    assert item["stage"] == "Completed — Awaiting Requester Closure"
 
     with pytest.raises(ValueError, match="Only the requesting department"):
         db.accept_wr(wr, actor="OM")
