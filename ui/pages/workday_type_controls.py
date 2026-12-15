@@ -51,6 +51,8 @@ def render_daily_workday_type_control(*, st, db, role, actor_name, work_date, ke
         f"Set by {current.get('created_by') or '—'} "
         f"({db.dept_en(current.get('created_dept')) if current.get('created_dept') else '—'})."
     )
+    if current_type == "NON_WORKING":
+        st.caption("Attendance and planned daily capacity are not required. Actual emergency work hours may still be recorded.")
 
     pending = [
         row for row in db.list_daily_workday_type_change_requests("PENDING")
