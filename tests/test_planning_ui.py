@@ -124,3 +124,12 @@ def test_age_days_uses_calendar_dates_and_never_returns_negative_values():
     assert _age_days("2026-12-10", date(2026, 12, 15)) == 5
     assert _age_days("2026-12-16", date(2026, 12, 15)) == 0
     assert _age_days(None, date(2026, 12, 15)) is None
+
+
+def test_work_order_closed_with_planning_reason_is_not_waiting_for_acceptance():
+    from services.planning import _work_order_followup_state
+
+    assert _work_order_followup_state({
+        "status": "C",
+        "close_reason": "PLANNING",
+    }) == ("Closed — Needs Planning Review", "needs_planning_review")
