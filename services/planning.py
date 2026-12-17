@@ -121,6 +121,14 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         "WHERE j.doc_type='WO' ORDER BY j.doc_date, j.doc_no"
     )
     maintenance_departments = db.dept_codes("MAINTENANCE")
+    # A single WR may generate multiple work orders assigned to different
+    # maintenance departments. Keep every linked executor for department Home views.
+    related_exec_depts_by_wr = {}
+    for job in all_jobs:
+        wr_no = job.get("wr_no")
+        exec_dept = job.get("exec_dept")
+        if wr_no and exec_dept:
+            related_exec_depts_by_wr.setdefault(wr_no, set()).add(exec_dept)
     pending_starts = _continuous_pending_starts(db, all_jobs)
     suspended_now = set(pending_starts)
     department_work_orders = {}
@@ -340,6 +348,10 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             ) or "—",
             "requesting_dept": row.get("requesting_dept"),
             "executing_dept": row.get("exec_dept"),
+            "executing_depts": sorted(
+                related_exec_depts_by_wr.get(wr_no, set())
+                | ({row.get("exec_dept")} if row.get("exec_dept") else set())
+            ),
             "doc_status": row.get("status"),
         })
 
