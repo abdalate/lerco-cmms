@@ -4,6 +4,11 @@
 def render_daily_workday_type_control(*, st, db, role, actor_name, work_date, key_prefix):
     """Render the shared day-type workflow inside a compact, collapsible Home section."""
     current = db.get_daily_workday_type(work_date)
+    if not current:
+        st.warning(
+            "Action required: Daily workday type has not been selected for today. "
+            "Please select it in Daily Workday Settings before proceeding."
+        )
     with st.expander("Daily Workday Settings", expanded=not bool(current)):
         _render_daily_workday_type_control_content(
             st=st, db=db, role=role, actor_name=actor_name,
@@ -24,9 +29,9 @@ def _render_daily_workday_type_control_content(*, st, db, role, actor_name, work
     labels = db.DAILY_WORKDAY_TYPE_LABELS
 
     if not current:
-        st.warning(
-            "No day type has been selected yet. The first of Mechanical, Electrical, "
-            "Instrumentation or Planning to take action must classify the day for all four departments."
+        st.caption(
+            "The first of Mechanical, Electrical, Instrumentation or Planning to take action "
+            "must classify the day for all four departments."
         )
         with st.form(f"{key_prefix}_initial_day_type_form"):
             selected = st.selectbox(
