@@ -438,38 +438,105 @@ def render_maintenance_home(
                 service.get("pending_note") or service.get("remarks") or service.get("notes") or "",
             )
 
-    # 6. Inspection stages that are currently waiting on Planning.
-    # Resolve the original WR so only its requesting department sees the dependency.
+    # 6. Inspection stages and outstanding preparation documents.
+    # Resolve the original WR so only its requester or an actual executor sees
+    # the dependency. Preparation ownership comes from the linked document.
     wrs_by_reference = {
         request.get("reference"): request
         for request in (wr_model.get("work_requests_follow_up") or [])
     }
+    inspection_target_days = _setting_number("insp_target_days", 10)
     dispatch_target_days = _setting_number("dispatch_target_days", 2)
+
+    pending_preparation_docs = {
+        req.get("doc_no")
+        for inspection in (wr_model.get("open_inspections") or [])
+        if inspection.get("stage") == "PREP"
+        for req in (inspection.get("reqs") or [])
+        if not req.get("done") and req.get("doc_no")
+    }
+    preparation_jobs = {}
+    preparation_services = {}
+    if pending_preparation_docs:
+        prep_numbers = sorted(pending_preparation_docs)
+        prep_marks = ",".join("?" for _ in prep_numbers)
+        for row in db.query(
+            f"SELECT doc_no, exec_dept FROM jobs WHERE doc_no IN ({prep_marks})",
+            tuple(prep_numbers),
+        ):
+            preparation_jobs[row.get("doc_no")] = row
+        for row in db.query(
+            f"SELECT doc_no, executor FROM service_requests WHERE doc_no IN ({prep_marks})",
+            tuple(prep_numbers),
+        ):
+            preparation_services[row.get("doc_no")] = row
+
     for inspection in (wr_model.get("open_inspections") or []):
         parent_wr = wrs_by_reference.get(inspection.get("work_request"))
-        if not parent_wr or parent_wr.get("requesting_dept") != dept:
-            continue
+        is_requester = bool(parent_wr and parent_wr.get("requesting_dept") == dept)
         stage = inspection.get("stage")
-        if stage == "ISSUE":
-            elapsed_days = _days_between(
-                inspection.get("studied_at") or inspection.get("date"), today
-            )
+        elapsed_days = _days_between(
+            inspection.get("studied_at") or inspection.get("date"), today
+        )
+
+        if stage == "ISSUE" and is_requester:
             reason = "Inspection Preparation Waiting on Planning"
-        elif stage == "SEND":
+            waiting_on = "Maintenance Planning"
+            notes = inspection.get("notes") or inspection.get("description") or ""
+        elif stage == "SEND" and is_requester:
             elapsed_days = _days_between(
                 inspection.get("submitted_at") or inspection.get("date"), today
             )
             reason = "Inspection Report Awaiting Planning Dispatch"
             if elapsed_days >= dispatch_target_days:
                 reason += " — Overdue"
+            waiting_on = "Maintenance Planning"
+            notes = inspection.get("notes") or inspection.get("description") or ""
+        elif stage == "PREP":
+            pending_reqs = [
+                req for req in (inspection.get("reqs") or [])
+                if not req.get("done") and req.get("doc_no")
+            ]
+            owners = set()
+            relevant_to_department = is_requester
+            req_notes = []
+            for req in pending_reqs:
+                doc_no = req.get("doc_no")
+                job = preparation_jobs.get(doc_no)
+                service = preparation_services.get(doc_no)
+                if job:
+                    owner_code = job.get("exec_dept")
+                    owner = db.dept_en(owner_code) or owner_code or "Assigned Executor"
+                    if owner_code == dept:
+                        relevant_to_department = True
+                elif service:
+                    owner = service.get("executor") or "Assigned Service Executor"
+                else:
+                    owner = "Assigned Executor"
+                owners.add(str(owner))
+                req_notes.append(
+                    f"{doc_no}: {req.get('state_ar') or req.get('detail') or req.get('kind_ar') or req.get('kind') or 'Preparation pending'}"
+                )
+            if not relevant_to_department:
+                continue
+            reason = "Inspection Preparation — Supporting Work Pending"
+            waiting_on = " / ".join(sorted(owners)) or "Supporting Executor"
+            notes = " | ".join(req_notes)
+        elif stage in ("READY", "INSP") and is_requester:
+            if elapsed_days < inspection_target_days:
+                continue
+            reason = "Inspection Awaiting Inspection Department — Overdue"
+            waiting_on = "Inspection Department"
+            notes = inspection.get("notes") or inspection.get("description") or ""
         else:
             continue
+
         _attention_item(
             inspection.get("reference"), "Inspection",
-            inspection.get("equipment") or parent_wr.get("equipment") or "—",
-            reason, "Maintenance Planning", elapsed_days,
-            inspection.get("priority") or parent_wr.get("priority") or "—",
-            inspection.get("notes") or inspection.get("description") or "",
+            inspection.get("equipment") or (parent_wr or {}).get("equipment") or "—",
+            reason, waiting_on, elapsed_days,
+            inspection.get("priority") or (parent_wr or {}).get("priority") or "—",
+            notes,
         )
 
     # 7. Inspection-based Work Requests that are complete and await explicit
