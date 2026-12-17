@@ -381,6 +381,40 @@ def render_maintenance_home(
             wr.get("priority") or "—", wr.get("notes") or "",
         )
 
+    # 5. Inspection stages that are currently waiting on Planning.
+    # Resolve the original WR so only its requesting department sees the dependency.
+    wrs_by_reference = {
+        request.get("reference"): request
+        for request in (wr_model.get("work_requests_follow_up") or [])
+    }
+    dispatch_target_days = _setting_number("dispatch_target_days", 2)
+    for inspection in (wr_model.get("open_inspections") or []):
+        parent_wr = wrs_by_reference.get(inspection.get("work_request"))
+        if not parent_wr or parent_wr.get("requesting_dept") != dept:
+            continue
+        stage = inspection.get("stage")
+        if stage == "ISSUE":
+            elapsed_days = _days_between(
+                inspection.get("studied_at") or inspection.get("date"), today
+            )
+            reason = "Inspection Preparation Waiting on Planning"
+        elif stage == "SEND":
+            elapsed_days = _days_between(
+                inspection.get("submitted_at") or inspection.get("date"), today
+            )
+            reason = "Inspection Report Awaiting Planning Dispatch"
+            if elapsed_days >= dispatch_target_days:
+                reason += " — Overdue"
+        else:
+            continue
+        _attention_item(
+            inspection.get("reference"), "Inspection",
+            inspection.get("equipment") or parent_wr.get("equipment") or "—",
+            reason, "Maintenance Planning", elapsed_days,
+            inspection.get("priority") or parent_wr.get("priority") or "—",
+            inspection.get("notes") or inspection.get("description") or "",
+        )
+
     # 5. Inspection-based Work Requests that are complete and await explicit
     # closure by their original requesting department.
     for request in (wr_model.get("work_requests_follow_up") or []):
