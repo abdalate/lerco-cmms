@@ -293,6 +293,9 @@ MAINTENANCE_PAGE_RENDERERS = create_maintenance_page_renderers(
     table_height=_h, job_readonly=_job_readonly, select_department=seg,
     number_value=_num, status_label=fmt_status, rerun_page=rerun_current_page,
     actor_name=_dept_user["display_name"], fmt_prio=fmt_prio, fmt_status=fmt_status,
+    planning_home_view_model=lambda: _cached_planning_home_view_model(
+        db.data_version(), date.today().isoformat()
+    ),
     with_equip=with_equip, priority_badge=priority_badge, ltr=ltr, seg=seg,
     show_df=show_df, show_timeline=show_timeline,
     report_builder=report.build_daily_xlsx, done=done,
