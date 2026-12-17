@@ -79,7 +79,8 @@ def _render_home_table(st, rows, columns, *, key, empty_message):
         styled,
         hide_index=True,
         width="stretch",
-        height=min(470, max(150, 38 * len(rows) + 42)),
+        # Fit short queues to their content; cap the viewport at 10 rows.
+        height=min(422, max(80, 38 * min(len(rows), 10) + 42)),
         column_config=config,
         key=key,
     )
