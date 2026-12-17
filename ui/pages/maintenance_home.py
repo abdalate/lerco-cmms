@@ -212,7 +212,10 @@ def render_maintenance_home(
     for job in open_jobs:
         doc_no = job.get("doc_no")
         history = events_by_doc.get(doc_no, [])
-        latest = history[-1] if history else None
+        workflow_history = [
+            event for event in history if event.get("event") != "WO_INSPECTED"
+        ]
+        latest = workflow_history[-1] if workflow_history else None
         age_days = int(job.get("age") or 0)
         notes = job.get("remarks") or job.get("notes") or ""
 
