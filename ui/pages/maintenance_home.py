@@ -383,11 +383,17 @@ def render_maintenance_home(
 
     def _render_home_table(section, container=None):
         title, rows, columns = section
-        if not rows:
-            return False
 
         def _draw():
             st.subheader(title)
+            if not rows:
+                empty_messages = {
+                    "Needs Attention": "No documents require attention today.",
+                    "Open Work Orders": "No open work orders are assigned to this department.",
+                    "Work Requests Follow-up": "No work requests are awaiting follow-up.",
+                }
+                st.info(empty_messages.get(title, "No records to display."))
+                return
             # Home tables show at most 10 rows; larger queues scroll internally.
             visible_rows = min(len(rows), 10)
             show_df(rows, columns, height=table_height(visible_rows, 400), filter_rows=False)
@@ -397,20 +403,12 @@ def render_maintenance_home(
         else:
             with container:
                 _draw()
-        return True
 
+    # Keep all three operational queues visible, including their empty states.
     # Needs Attention occupies the full first row.
     _render_home_table(sections[0])
 
-    # The two regular queues share the lower row. A lone non-empty table uses
-    # the full page width instead of leaving an empty half-page.
-    lower_sections = [section for section in sections[1:] if section[1]]
-    if len(lower_sections) == 2:
-        lower_columns = st.columns(2, gap="large")
-        for section, container in zip(lower_sections, lower_columns):
-            _render_home_table(section, container)
-    elif len(lower_sections) == 1:
-        _render_home_table(lower_sections[0])
-
-    if not attention_rows and not open_rows and not work_request_rows:
-        st.info("No current work orders or follow-up items for this department.")
+    # The two regular queues always share the lower row.
+    lower_columns = st.columns(2, gap="large")
+    for section, container in zip(sections[1:], lower_columns):
+        _render_home_table(section, container)
