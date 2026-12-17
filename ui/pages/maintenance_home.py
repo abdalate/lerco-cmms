@@ -246,11 +246,18 @@ def render_maintenance_home(
         title, rows, columns = section
         if not rows:
             return False
-        target = container if container is not None else st
-        target.subheader(title)
-        # Home tables show at most 10 rows; larger queues scroll internally.
-        visible_rows = min(len(rows), 10)
-        target.show_df(rows, columns, height=table_height(visible_rows, 400))
+
+        def _draw():
+            st.subheader(title)
+            # Home tables show at most 10 rows; larger queues scroll internally.
+            visible_rows = min(len(rows), 10)
+            show_df(rows, columns, height=table_height(visible_rows, 400))
+
+        if container is None:
+            _draw()
+        else:
+            with container:
+                _draw()
         return True
 
     # Two side-by-side tables per row; keep Needs Attention full-width at the bottom.
