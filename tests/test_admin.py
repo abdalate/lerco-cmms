@@ -512,3 +512,65 @@ def test_workday_settings_schema_guard_is_safe_to_rerun(monkeypatch):
     expected = before[0]["setting_value"] if before else today.isoformat()
     assert after_first[0]["setting_value"] == expected
     assert after_second[0]["setting_value"] == expected
+
+
+def test_priority_work_request_sla_defaults_persist_and_are_admin_only():
+    defaults = db.get_attention_sla_settings()
+    assert defaults == {
+        "Emergency": {"response_hours": 4.0, "processing_days": 1.0},
+        "Urgent": {"response_hours": 24.0, "processing_days": 2.0},
+        "Shutdown": {"response_hours": 24.0, "processing_days": 3.0},
+        "Normal": {"response_hours": 72.0, "processing_days": 5.0},
+    }
+
+    with pytest.raises(PermissionError):
+        db.admin_set_attention_sla_settings(None, defaults)
+
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+
+    changed = {
+        priority: dict(values)
+        for priority, values in defaults.items()
+    }
+    changed["Emergency"]["response_hours"] = 2
+    changed["Normal"]["processing_days"] = 7
+    saved = db.admin_set_attention_sla_settings(token, changed)
+    assert saved["Emergency"]["response_hours"] == 2
+    assert saved["Normal"]["processing_days"] == 7
+    # Values are stored in the shared settings table and survive a fresh read.
+    assert db.get_attention_sla_settings() == saved
+
+    audit = db.admin_audit_log()
+    assert audit[0]["action"] == "WORK_REQUEST_SLA_UPDATED"
+    assert "Emergency" in audit[0]["old_value"]
+    assert "Emergency" in audit[0]["new_value"]
+
+    db.admin_logout(token)
+    with pytest.raises(PermissionError):
+        db.admin_set_attention_sla_settings(token, defaults)
+
+
+def test_priority_work_request_sla_rejects_missing_or_invalid_values():
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+    values = db.get_attention_sla_settings()
+
+    invalid = {priority: dict(item) for priority, item in values.items()}
+    invalid["Urgent"]["response_hours"] = 0
+    with pytest.raises(ValueError, match="greater than zero"):
+        db.admin_set_attention_sla_settings(token, invalid)
+
+    missing = {priority: dict(item) for priority, item in values.items()}
+    del missing["Normal"]
+    with pytest.raises(ValueError, match="Missing SLA values"):
+        db.admin_set_attention_sla_settings(token, missing)
+    db.admin_logout(token)
