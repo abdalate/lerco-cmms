@@ -62,20 +62,12 @@ def render_maintenance_home(
         and not job.get("close_reason")
     ]
 
-    # Work Requests Follow-up uses the same lifecycle calculation as Planning Home,
-    # so the maintenance department sees the current Planning state without duplicating
-    # workflow rules here.
+    # Work Requests Follow-up shows only requests originally submitted by
+    # the signed-in maintenance department, regardless of their execution assignment.
     wr_model = planning_home_view_model() if planning_home_view_model else {}
     work_request_rows = []
     for request in (wr_model.get("work_requests_follow_up") or []):
-        # Include a WR when any linked work order is assigned to this department.
-        # Keep one row per WR even when Planning issued several work orders for it.
-        linked_departments = set(request.get("executing_depts") or [])
-        if not linked_departments:
-            legacy_executor = request.get("executing_dept")
-            if legacy_executor:
-                linked_departments.add(legacy_executor)
-        if dept not in linked_departments:
+        if request.get("requesting_dept") != dept:
             continue
         work_request_rows.append({
             "doc_no": request.get("reference"),
