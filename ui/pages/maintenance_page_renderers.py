@@ -21,6 +21,7 @@ def create_maintenance_page_renderers(
             render_kpi_cards=render_kpi_cards, job_rows=job_rows,
             apply_table_controls=apply_table_controls, record_browser=record_browser,
             table_height=table_height, job_readonly=job_readonly,
+            show_df=show_df,
         )
 
     def page_hours(embedded=False):
