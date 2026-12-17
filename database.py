@@ -329,6 +329,29 @@ CREATE TABLE IF NOT EXISTS manpower_daily(
     shift_rest INTEGER DEFAULT 0, other INTEGER DEFAULT 0,
     contract INTEGER DEFAULT 0,
     PRIMARY KEY (report_date, dept));
+
+-- Department-specific weekly calendars with effective dating.
+CREATE TABLE IF NOT EXISTS department_work_calendar(
+    dept TEXT NOT NULL,
+    weekday INTEGER NOT NULL CHECK(weekday BETWEEN 0 AND 6),
+    is_workday INTEGER NOT NULL CHECK(is_workday IN (0,1)),
+    effective_from TEXT NOT NULL,
+    updated_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (dept, weekday, effective_from));
+CREATE INDEX IF NOT EXISTS ix_department_work_calendar_lookup
+    ON department_work_calendar(dept, weekday, effective_from);
+
+-- Explicit department rest-day exceptions override the weekly calendar.
+CREATE TABLE IF NOT EXISTS department_calendar_exceptions(
+    dept TEXT NOT NULL,
+    exception_date TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    updated_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (dept, exception_date));
+CREATE INDEX IF NOT EXISTS ix_department_calendar_exceptions_date
+    ON department_calendar_exceptions(dept, exception_date);
 """
 
 
@@ -2282,6 +2305,78 @@ DAILY_WORKDAY_TYPE_LABELS = {
     "NON_WORKING": "Non-working day",
 }
 DAILY_WORKDAY_DEPARTMENTS = ("M", "E", "I", "PLN")
+
+
+def list_department_working_dates(dept, start_date, end_date):
+    """Return working dates for a department, honoring its weekly calendar and shared rest days.
+
+    The most recent calendar version effective on a date is used. When the first
+    saved calendar version is the only available history, it is also treated as
+    the baseline for earlier dates so historical SLA periods remain calculable.
+    A department exception or shared NON_WORKING classification always wins.
+    Departments without a saved weekly calendar retain the legacy NORMAL-day rule.
+    """
+    start = _as_date(start_date)
+    end = _as_date(end_date)
+    if start > end:
+        return []
+
+    start_iso = start.isoformat()
+    end_iso = end.isoformat()
+    shared_types = {
+        row["work_date"]: row["day_type"]
+        for row in query(
+            "SELECT work_date,day_type FROM daily_workday_types "
+            "WHERE work_date>=? AND work_date<=?",
+            (start_iso, end_iso),
+        )
+    }
+    exceptions = {
+        row["exception_date"]
+        for row in query(
+            "SELECT exception_date FROM department_calendar_exceptions "
+            "WHERE dept=? AND exception_date>=? AND exception_date<=?",
+            (dept, start_iso, end_iso),
+        )
+    }
+    calendar_rows = query(
+        "SELECT weekday,is_workday,effective_from "
+        "FROM department_work_calendar WHERE dept=? AND effective_from<=? "
+        "ORDER BY effective_from,weekday",
+        (dept, end_iso),
+    )
+    calendar_by_weekday = {}
+    for row in calendar_rows:
+        calendar_by_weekday.setdefault(int(row["weekday"]), []).append(row)
+
+    working_dates = []
+    current = start
+    while current <= end:
+        day_iso = current.isoformat()
+        if shared_types.get(day_iso) == "NON_WORKING" or day_iso in exceptions:
+            current += timedelta(days=1)
+            continue
+
+        versions = calendar_by_weekday.get(current.weekday(), [])
+        if versions:
+            applicable = [
+                row for row in versions
+                if row["effective_from"] <= day_iso
+            ]
+            selected = (
+                max(applicable, key=lambda row: row["effective_from"])
+                if applicable else min(versions, key=lambda row: row["effective_from"])
+            )
+            is_workday = bool(selected["is_workday"])
+        else:
+            # Backward-compatible behavior until this department has a calendar.
+            is_workday = shared_types.get(day_iso) == "NORMAL"
+
+        if is_workday:
+            working_dates.append(day_iso)
+        current += timedelta(days=1)
+
+    return working_dates
 
 
 def get_daily_workday_type(work_date):
