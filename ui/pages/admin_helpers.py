@@ -113,7 +113,7 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
         st.subheader("Work Request Attention SLA")
         st.caption(
             "Default response and processing limits by priority. "
-            "Response is measured in hours; processing is measured in working days."
+            "Both response and processing are measured in working hours."
         )
         sla_values = db.get_attention_sla_settings()
         with st.form("admin_work_request_sla_form"):
@@ -128,10 +128,10 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
                         value=float(sla_values[priority]["response_hours"]),
                         key=f"admin_sla_response_{priority.lower()}",
                     ),
-                    "processing_days": processing_col.number_input(
-                        "Processing (working days)",
+                    "processing_hours": processing_col.number_input(
+                        "Processing (working hours)",
                         min_value=0.25, max_value=365.0, step=0.25,
-                        value=float(sla_values[priority]["processing_days"]),
+                        value=float(sla_values[priority]["processing_hours"]),
                         key=f"admin_sla_processing_{priority.lower()}",
                     ),
                 }
