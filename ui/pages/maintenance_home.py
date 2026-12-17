@@ -299,7 +299,7 @@ def render_maintenance_home(
     # New = response clock; Under Review = processing clock. Converted requests
     # leave this WR SLA queue because their execution documents are tracked above.
     own_wr_details = db.query(
-        "SELECT doc_no, submitted_at, reviewed_at, doc_date, priority, notes, "
+        "SELECT doc_no, submitted_at, reviewed_at, doc_date, created_at, priority, notes, "
         "description, tag_no, equipment_name, location "
         "FROM work_requests WHERE requesting_dept=? AND status IN ('NEW','STUDY')",
         (dept,),
@@ -315,7 +315,7 @@ def render_maintenance_home(
         limits = sla_settings.get(priority_key) or sla_settings["Normal"]
         status = request.get("planning_status")
         if status == "New":
-            start_time = source.get("submitted_at") or source.get("doc_date")
+            start_time = source.get("submitted_at") or source.get("created_at") or source.get("doc_date")
             elapsed = _elapsed_hours(start_time)
             limit = float(limits["response_hours"])
             if elapsed is None or elapsed <= limit:
