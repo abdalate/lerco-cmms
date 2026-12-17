@@ -10,6 +10,7 @@ def create_maintenance_page_renderers(
     apply_table_controls, record_browser, table_height, job_readonly,
     select_department, number_value, status_label, rerun_page,
     actor_name, fmt_prio, fmt_status, with_equip, priority_badge,
+    planning_home_view_model=None,
     ltr, seg, show_df, show_timeline, report_builder, done,
 ):
     """Build the existing maintenance-related page callables without changing behavior."""
@@ -22,6 +23,7 @@ def create_maintenance_page_renderers(
             apply_table_controls=apply_table_controls, record_browser=record_browser,
             table_height=table_height, job_readonly=job_readonly,
             show_df=show_df,
+            planning_home_view_model=planning_home_view_model,
         )
 
     def page_hours(embedded=False):
