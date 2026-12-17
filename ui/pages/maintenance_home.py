@@ -92,9 +92,9 @@ def render_maintenance_home(
         )
 
     # 1. Open Work Orders — includes stock-check, ready, in-progress and suspended orders.
-    open_rows = job_rows(open_jobs)
+    open_job_rows = job_rows(open_jobs)
     open_table = []
-    for job in open_rows:
+    for job in open_job_rows:
         if job.get("status") == "O":
             current_status = "In Progress"
         elif not job.get("stock_checked"):
@@ -160,7 +160,7 @@ def render_maintenance_home(
 
     # 4. Needs Attention — requester returns, or continuous suspension for 14+ days.
     attention_rows = []
-    for job in open_rows:
+    for job in open_job_rows:
         history = events_by_doc.get(job["doc_no"], [])
         latest = history[-1] if history else None
         reason = None
