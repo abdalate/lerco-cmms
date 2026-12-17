@@ -89,7 +89,10 @@ def render_maintenance_home(
 
     def _is_suspended(job):
         history = events_by_doc.get(job.get("doc_no"), [])
-        latest = history[-1] if history else None
+        status_history = [
+            event for event in history if event.get("event") != "WO_INSPECTED"
+        ]
+        latest = status_history[-1] if status_history else None
         return bool(
             job.get("status") == "P"
             and job.get("stock_checked")
@@ -227,8 +230,10 @@ def render_maintenance_home(
             and not _is_suspended(job)
         ):
             stock_checks = [event for event in history if event.get("event") == "WO_INSPECTED"]
-            stock_checked_at = stock_checks[-1].get("ts") if stock_checks else None
-            days_since_check = _days_between(stock_checked_at, today) if stock_checked_at else None
+            stock_checked_at = (
+                stock_checks[-1].get("ts") if stock_checks else job.get("doc_date")
+            )
+            days_since_check = _days_between(stock_checked_at, today)
             if days_since_check is not None and days_since_check >= backlog_target_days:
                 _attention_item(
                     doc_no, "Work Order", job.get("equip"),
