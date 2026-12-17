@@ -1,5 +1,7 @@
 """Home page for Mechanical, Electrical, and Instrumentation departments."""
 
+from datetime import date
+
 
 _PRIORITY_ORDER = {"Emergency": 0, "Urgent": 1, "Shutdown": 2, "Normal": 3, "—": 4, "": 5}
 
