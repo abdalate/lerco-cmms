@@ -574,3 +574,84 @@ def test_priority_work_request_sla_rejects_missing_or_invalid_values():
     with pytest.raises(ValueError, match="Missing SLA values"):
         db.admin_set_attention_sla_settings(token, missing)
     db.admin_logout(token)
+
+
+def test_department_work_calendar_is_admin_managed_and_applies_effective_dates_and_overrides():
+    from datetime import date
+
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+
+    start = date(2099, 1, 1)  # Thursday
+    schedule = {weekday: weekday in (6, 0, 1, 2, 3) for weekday in range(7)}
+    with pytest.raises(PermissionError):
+        db.admin_set_department_work_calendar(None, "M", schedule, start)
+    saved = db.admin_set_department_work_calendar(token, "M", schedule, start)
+    assert len(saved) == 7
+    assert db.list_department_working_dates("M", start, date(2099, 1, 7)) == [
+        "2099-01-01", "2099-01-04", "2099-01-05", "2099-01-06", "2099-01-07"
+    ]
+
+    # A later effective schedule changes only dates from its effective date onward.
+    later = date(2099, 1, 5)
+    revised = {weekday: weekday in (0, 1, 2, 3, 4) for weekday in range(7)}
+    db.admin_set_department_work_calendar(token, "M", revised, later)
+    assert db.list_department_working_dates("M", start, date(2099, 1, 7)) == [
+        "2099-01-01", "2099-01-05", "2099-01-06", "2099-01-07"
+    ]
+
+    # Shared NON_WORKING days and department-specific exceptions override the schedule.
+    db.set_daily_workday_type(date(2099, 1, 6), "NON_WORKING", "Planning User", "PLN")
+    db.admin_set_department_calendar_exception(
+        token, "M", date(2099, 1, 7), "Mechanical department shutdown"
+    )
+    assert db.list_department_working_dates("M", start, date(2099, 1, 7)) == [
+        "2099-01-01", "2099-01-05"
+    ]
+    assert db.list_department_calendar_exceptions("M")[0]["reason"] == "Mechanical department shutdown"
+    db.admin_delete_department_calendar_exception(token, "M", date(2099, 1, 7))
+    assert db.list_department_working_dates("M", start, date(2099, 1, 7)) == [
+        "2099-01-01", "2099-01-05", "2099-01-07"
+    ]
+
+    audit_actions = [row["action"] for row in db.admin_audit_log(20)]
+    assert "DEPARTMENT_WORK_CALENDAR_UPDATED" in audit_actions
+    assert "DEPARTMENT_CALENDAR_EXCEPTION_SET" in audit_actions
+    assert "DEPARTMENT_CALENDAR_EXCEPTION_REMOVED" in audit_actions
+    db.admin_logout(token)
+
+
+def test_department_work_calendar_falls_back_to_shared_classification_without_schedule():
+    from datetime import date
+
+    start = date(2099, 2, 1)
+    db.set_daily_workday_type(start, "NORMAL", "Planning User", "PLN")
+    db.set_daily_workday_type(date(2099, 2, 2), "NON_WORKING", "Planning User", "PLN")
+    assert db.list_department_working_dates("E", start, date(2099, 2, 2)) == [
+        "2099-02-01"
+    ]
+
+
+def test_department_work_calendar_requires_complete_valid_week_and_reasoned_exception():
+    from datetime import date
+
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+
+    with pytest.raises(ValueError, match="all seven weekdays"):
+        db.admin_set_department_work_calendar(token, "M", {0: True}, date(2099, 3, 1))
+    with pytest.raises(ValueError, match="valid maintenance department"):
+        db.admin_set_department_work_calendar(
+            token, "REF", {weekday: True for weekday in range(7)}, date(2099, 3, 1)
+        )
+    with pytest.raises(ValueError, match="reason"):
+        db.admin_set_department_calendar_exception(token, "M", date(2099, 3, 2), " ")
+    db.admin_logout(token)
