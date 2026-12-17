@@ -29,7 +29,7 @@ def _days_between(start, today):
 def render_maintenance_home(
     *, st, db, date, dept, render_kpi_cards, job_rows,
     apply_table_controls, record_browser, table_height, job_readonly,
-    show_df, render_home_daily_workday_settings=None,
+    show_df, render_home_daily_workday_settings=None, planning_home_view_model=None,
 ):
     """Render read-only operational queues for the signed-in maintenance department."""
     today = date.today()
@@ -61,6 +61,24 @@ def render_maintenance_home(
         and not job.get("auto_closed_at")
         and not job.get("close_reason")
     ]
+
+    # Work Requests Follow-up uses the same lifecycle calculation as Planning Home,
+    # so the maintenance department sees the current Planning state without duplicating
+    # workflow rules here.
+    wr_model = planning_home_view_model() if planning_home_view_model else {}
+    work_request_rows = []
+    for request in (wr_model.get("work_requests_follow_up") or []):
+        if request.get("executing_dept") != db.dept_en(dept):
+            continue
+        work_request_rows.append({
+            "doc_no": request.get("reference"),
+            "equip": request.get("equipment") or "—",
+            "description": request.get("description") or "",
+            "planning_status": request.get("status") or "—",
+            "priority": request.get("priority") or "—",
+            "age_days": int(request.get("age_days") or 0),
+            "notes": request.get("notes") or "",
+        })
 
     # Read the latest relevant workflow events once; they distinguish a genuinely
     # suspended order from a ready order (both use the database's Pending status).
@@ -199,6 +217,11 @@ def render_maintenance_home(
 
     # Render only non-empty tables; Home is a read-only operational view, not a transaction page.
     sections = [
+        ("Work Requests Follow-up", work_request_rows, {
+            "doc_no": "WR No.", "equip": "Equipment", "description": "Description",
+            "planning_status": "Planning Status", "priority": "Priority",
+            "age_days": "Age (Days)", "notes": "Notes",
+        }),
         ("Open Work Orders", open_rows, {
             "doc_no": "WO No.", "equip": "Equipment", "description": "Description",
             "current_status": "Current Status", "progress": "Progress %",
@@ -231,4 +254,4 @@ def render_maintenance_home(
         rendered += 1
 
     if not rendered:
-        st.info("No current work orders, job cards, or follow-up items for this department.")
+        st.info("No current work requests, work orders, job cards, or follow-up items for this department.")
