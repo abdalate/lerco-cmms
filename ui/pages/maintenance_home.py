@@ -49,7 +49,7 @@ def render_maintenance_home(
 
     overview = db.maint_overview(dept, today=today)
     open_jobs = [
-        dict(job)
+        dict(job, _home_group=key)
         for key in ("new", "ready", "waiting_sr", "in_progress")
         for job in overview[key]
         if job.get("doc_type") == "WO"
@@ -95,7 +95,9 @@ def render_maintenance_home(
     open_job_rows = job_rows(open_jobs)
     open_table = []
     for job in open_job_rows:
-        if job.get("status") == "O":
+        if job.get("_home_group") == "waiting_sr":
+            current_status = "Awaiting Supporting Service"
+        elif job.get("status") == "O":
             current_status = "In Progress"
         elif not job.get("stock_checked"):
             current_status = "Awaiting Stock Check"
