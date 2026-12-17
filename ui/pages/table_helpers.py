@@ -101,12 +101,12 @@ def create_table_helpers(*, st, pd, _show_blank, fmt_prio, _h, rerun_current_pag
         return _cap(out, base)
     
     
-    def show_df(rows, rename=None, height=None):
+    def show_df(rows, rename=None, height=None, filter_rows=True):
         if not rows:
             st.info("No data available.")
             return
         rows, rename = add_priority_column(rows, rename)
-        rows = filter_bar(rows, rename, always=False)
+        rows = filter_bar(rows, rename, always=False) if filter_rows else list(rows)
         if not rows:
             return
         df = pd.DataFrame(rows)
