@@ -69,6 +69,14 @@ SETTINGS_DEFAULT = {
     "insp_target_days": ("10", "Inspection report target after issue (days)"),
     "dispatch_target_days": ("2", "Planning dispatch target after report submission (days)"),
     "jc_cutoff": ("23:59", "Job Card automatic closure time (HH:MM)")}
+
+# Priority-based Work Request SLA defaults. Values are administrator-controlled.
+ATTENTION_SLA_DEFAULTS = {
+    "Emergency": {"response_hours": 4, "processing_days": 1},
+    "Urgent": {"response_hours": 24, "processing_days": 2},
+    "Shutdown": {"response_hours": 24, "processing_days": 3},
+    "Normal": {"response_hours": 72, "processing_days": 5},
+}
 CATEGORY = {"CM": "Corrective (CM)", "PM": "Preventive (PM)", "PD": "Predictive (PD)"}
 PRIORITY = {"Normal": "Normal", "Urgent": "Urgent",
             "Shut down": "Shutdown", "Emergency": "Emergency"}
@@ -2201,6 +2209,72 @@ def set_department_approved(dept, approved, admin_token):
 def admin_audit_log(limit=100):
     return query("SELECT created_at, username, action, dept, old_value, new_value "
                  "FROM admin_audit_log ORDER BY id DESC LIMIT ?", (int(limit),))
+
+
+def get_attention_sla_settings():
+    """Return persisted priority-based Work Request response and processing limits."""
+    saved = {
+        row["key"]: row["value"]
+        for row in query(
+            "SELECT key,value FROM settings WHERE key LIKE 'attention_sla_%'"
+        )
+    }
+    result = {}
+    for priority, defaults in ATTENTION_SLA_DEFAULTS.items():
+        result[priority] = {}
+        for phase, default in defaults.items():
+            key = f"attention_sla_{phase}_{priority.lower()}"
+            try:
+                value = float(saved.get(key, default))
+            except (TypeError, ValueError):
+                value = float(default)
+            result[priority][phase] = value
+    return result
+
+
+def admin_set_attention_sla_settings(admin_token, values):
+    """Save all priority-based Work Request SLAs with administrator authorization and audit."""
+    if not isinstance(values, dict):
+        raise ValueError("SLA settings must be supplied as a priority mapping")
+    normalized = {}
+    for priority, defaults in ATTENTION_SLA_DEFAULTS.items():
+        supplied = values.get(priority)
+        if not isinstance(supplied, dict):
+            raise ValueError(f"Missing SLA values for {priority}")
+        normalized[priority] = {}
+        for phase, default in defaults.items():
+            try:
+                value = float(supplied.get(phase))
+            except (TypeError, ValueError):
+                raise ValueError(f"Enter a valid {phase.replace('_', ' ')} value for {priority}")
+            if value <= 0 or value > 8760:
+                raise ValueError("SLA values must be greater than zero and no more than 8760")
+            normalized[priority][phase] = value
+
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        old_values = get_attention_sla_settings()
+        for priority, phases in normalized.items():
+            for phase, value in phases.items():
+                key = f"attention_sla_{phase}_{priority.lower()}"
+                conn.execute(
+                    "INSERT INTO settings(key,value) VALUES(?,?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (key, str(value)),
+                )
+        if old_values != normalized:
+            conn.execute(
+                "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) "
+                "VALUES(?,?,?,?,?)",
+                (
+                    admin["username"], "WORK_REQUEST_SLA_UPDATED", None,
+                    json.dumps(old_values, sort_keys=True),
+                    json.dumps(normalized, sort_keys=True),
+                ),
+            )
+    return get_attention_sla_settings()
 
 
 DAILY_WORKDAY_TYPE_LABELS = {
