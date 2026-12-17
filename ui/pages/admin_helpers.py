@@ -144,6 +144,116 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
             except (ValueError, PermissionError) as exc:
                 st.error(str(exc))
 
+        st.subheader("Department Work Calendars")
+        st.caption(
+            "Configure each maintenance department's weekly working days. "
+            "The schedule is effective from the selected date; earlier versions remain in history. "
+            "A shared NON_WORKING date always overrides the department schedule."
+        )
+        calendar_dept = st.selectbox(
+            "Calendar Department", MAINT, format_func=db.dept_en,
+            key="admin_department_calendar_dept",
+        )
+        calendar_rows = db.list_department_work_calendar(calendar_dept)
+        calendar_effective = date.today()
+        if calendar_rows:
+            calendar_effective = date.fromisoformat(calendar_rows[0]["effective_from"])
+            latest_version = {
+                int(row["weekday"]): bool(row["is_workday"])
+                for row in calendar_rows
+                if row["effective_from"] == calendar_effective.isoformat()
+            }
+        else:
+            latest_version = {}
+            st.info(
+                "No weekly calendar has been saved for this department. "
+                "The existing shared day classification remains in use until a schedule is saved."
+            )
+        weekday_labels = {
+            0: "Monday", 1: "Tuesday", 2: "Wednesday", 3: "Thursday",
+            4: "Friday", 5: "Saturday", 6: "Sunday",
+        }
+        with st.form("admin_department_work_calendar_form"):
+            effective_from = st.date_input(
+                "Calendar effective from", value=date.today(),
+                key="admin_department_calendar_effective_from",
+            )
+            weekday_values = {}
+            weekday_columns = st.columns(4)
+            for weekday in range(7):
+                column = weekday_columns[weekday] if weekday < 4 else st.columns(3)[weekday - 4]
+                weekday_values[weekday] = column.checkbox(
+                    f"{weekday_labels[weekday]} is a working day",
+                    value=latest_version.get(weekday, False),
+                    key=f"admin_department_calendar_weekday_{calendar_dept}_{weekday}",
+                )
+            save_calendar = st.form_submit_button(
+                "Save Department Work Calendar", type="primary"
+            )
+        if save_calendar:
+            try:
+                db.admin_set_department_work_calendar(
+                    admin_token, calendar_dept, weekday_values, effective_from
+                )
+                st.success(f"Weekly calendar saved for {db.dept_en(calendar_dept)}.")
+                st.rerun()
+            except (ValueError, PermissionError) as exc:
+                st.error(str(exc))
+
+        if calendar_rows:
+            st.caption("Saved calendar versions")
+            st.dataframe(pd.DataFrame([{
+                "Effective From": row["effective_from"],
+                "Weekday": weekday_labels[int(row["weekday"])],
+                "Working Day": "Yes" if row["is_workday"] else "No",
+                "Updated By": row["updated_by"],
+                "Updated At": row["updated_at"],
+            } for row in calendar_rows]), hide_index=True, width="stretch")
+
+        st.subheader("Department Calendar Exceptions")
+        st.caption(
+            "Use an exception when this department will not work on a date that is normally scheduled."
+        )
+        with st.form("admin_department_calendar_exception_form"):
+            exception_date = st.date_input(
+                "Exception date", value=date.today(),
+                key="admin_department_calendar_exception_date",
+            )
+            exception_reason = st.text_input(
+                "Reason", key="admin_department_calendar_exception_reason"
+            )
+            save_exception = st.form_submit_button("Save Department Exception")
+        if save_exception:
+            try:
+                db.admin_set_department_calendar_exception(
+                    admin_token, calendar_dept, exception_date, exception_reason
+                )
+                st.success("Department calendar exception saved.")
+                st.rerun()
+            except (ValueError, PermissionError) as exc:
+                st.error(str(exc))
+
+        exceptions = db.list_department_calendar_exceptions(calendar_dept)
+        if exceptions:
+            st.dataframe(pd.DataFrame([{
+                "Date": row["exception_date"], "Reason": row["reason"],
+                "Updated By": row["updated_by"], "Updated At": row["updated_at"],
+            } for row in exceptions]), hide_index=True, width="stretch")
+            exception_to_remove = st.selectbox(
+                "Select exception to remove",
+                [row["exception_date"] for row in exceptions],
+                key="admin_department_calendar_exception_remove_date",
+            )
+            if st.button("Remove Selected Department Exception"):
+                try:
+                    db.admin_delete_department_calendar_exception(
+                        admin_token, calendar_dept, exception_to_remove
+                    )
+                    st.success("Department calendar exception removed.")
+                    st.rerun()
+                except (ValueError, PermissionError) as exc:
+                    st.error(str(exc))
+
         auto_rest_days = db.list_auto_classified_non_working_days()
         if auto_rest_days:
             st.warning(
