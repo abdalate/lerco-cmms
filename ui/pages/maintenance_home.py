@@ -80,7 +80,7 @@ def render_maintenance_home(
         events = db.query(
             "SELECT doc_no, ts, event, note, new_value FROM events "
             f"WHERE doc_no IN ({marks}) AND event IN "
-            "('JOB_RETURNED','JOB_PENDING','JOB_STATUS','JOB_STARTED','JOB_REOPENED','WO_INSPECTED') "
+            "('JOB_RETURNED','JOB_PENDING','JOB_STATUS','JOB_STARTED','WO_INSPECTED') "
             "ORDER BY ts, id",
             tuple(doc_nos),
         )
@@ -141,42 +141,53 @@ def render_maintenance_home(
     sla_settings = db.get_attention_sla_settings()
     now = datetime.now()
 
-    def _elapsed_hours(value):
+    def _parse_sla_timestamp(value):
         if not value:
             return None
         try:
             moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
             if moment.tzinfo:
                 moment = moment.astimezone().replace(tzinfo=None)
-            return max(0.0, (now - moment).total_seconds() / 3600)
+            return moment
         except (TypeError, ValueError):
             return None
 
+    def _working_hours_between(start_value):
+        start = _parse_sla_timestamp(start_value)
+        if not start or start > now:
+            return None
+        day_types = db.query(
+            "SELECT work_date, day_type FROM daily_workday_types "
+            "WHERE work_date>=? AND work_date<=?",
+            (start.date().isoformat(), today_iso),
+        )
+        by_day = {row["work_date"]: row["day_type"] for row in day_types}
+        total_hours = 0.0
+        current = start.date()
+        while current <= today:
+            if by_day.get(current.isoformat()) == "NORMAL":
+                interval_start = max(start, datetime.combine(current, datetime.min.time()))
+                next_day = date.fromordinal(current.toordinal() + 1)
+                interval_end = min(now, datetime.combine(next_day, datetime.min.time()))
+                if interval_end > interval_start:
+                    total_hours += (interval_end - interval_start).total_seconds() / 3600
+            current = date.fromordinal(current.toordinal() + 1)
+        return total_hours
+
     def _working_days_between(start_value, end_day=today):
-        if not start_value:
+        start = _parse_sla_timestamp(start_value)
+        if not start or start.date() > end_day:
             return 0
-        try:
-            first = date.fromisoformat(str(start_value)[:10])
-        except (TypeError, ValueError):
-            return 0
-        if first > end_day:
-            return 0
-        # The shared day-type calendar is authoritative. For dates not yet
-        # classified, use elapsed calendar days rather than silently inventing
-        # a local weekend or shift calendar.
         classified = db.query(
             "SELECT work_date, day_type FROM daily_workday_types "
             "WHERE work_date>=? AND work_date<=?",
-            (first.isoformat(), end_day.isoformat()),
+            (start.date().isoformat(), end_day.isoformat()),
         )
         by_day = {row["work_date"]: row["day_type"] for row in classified}
         count = 0
-        current = first
+        current = start.date()
         while current <= end_day:
-            day_type = by_day.get(current.isoformat())
-            if day_type == "NORMAL":
-                count += 1
-            elif day_type is None:
+            if by_day.get(current.isoformat()) == "NORMAL":
                 count += 1
             current = date.fromordinal(current.toordinal() + 1)
         return count
@@ -316,7 +327,7 @@ def render_maintenance_home(
         status = request.get("planning_status")
         if status == "New":
             start_time = source.get("submitted_at") or source.get("created_at") or source.get("doc_date")
-            elapsed = _elapsed_hours(start_time)
+            elapsed = _working_hours_between(start_time)
             limit = float(limits["response_hours"])
             if elapsed is None or elapsed <= limit:
                 continue
