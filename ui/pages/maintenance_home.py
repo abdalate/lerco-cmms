@@ -156,16 +156,13 @@ def render_maintenance_home(
         start = _parse_sla_timestamp(start_value)
         if not start or start > now:
             return None
-        day_types = db.query(
-            "SELECT work_date, day_type FROM daily_workday_types "
-            "WHERE work_date>=? AND work_date<=?",
-            (start.date().isoformat(), today_iso),
+        working_dates = set(
+            db.list_department_working_dates(dept, start.date(), today)
         )
-        by_day = {row["work_date"]: row["day_type"] for row in day_types}
         total_hours = 0.0
         current = start.date()
         while current <= today:
-            if by_day.get(current.isoformat()) == "NORMAL":
+            if current.isoformat() in working_dates:
                 interval_start = max(start, datetime.combine(current, datetime.min.time()))
                 next_day = date.fromordinal(current.toordinal() + 1)
                 interval_end = min(now, datetime.combine(next_day, datetime.min.time()))
@@ -178,19 +175,9 @@ def render_maintenance_home(
         start = _parse_sla_timestamp(start_value)
         if not start or start.date() > end_day:
             return 0
-        classified = db.query(
-            "SELECT work_date, day_type FROM daily_workday_types "
-            "WHERE work_date>=? AND work_date<=?",
-            (start.date().isoformat(), end_day.isoformat()),
+        return len(
+            db.list_department_working_dates(dept, start.date(), end_day)
         )
-        by_day = {row["work_date"]: row["day_type"] for row in classified}
-        count = 0
-        current = start.date()
-        while current <= end_day:
-            if by_day.get(current.isoformat()) == "NORMAL":
-                count += 1
-            current = date.fromordinal(current.toordinal() + 1)
-        return count
 
     attention_by_document = {}
 
