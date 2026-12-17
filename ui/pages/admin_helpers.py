@@ -110,6 +110,40 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
             except (ValueError, PermissionError) as exc:
                 st.error(str(exc))
 
+        st.subheader("Work Request Attention SLA")
+        st.caption(
+            "Default response and processing limits by priority. "
+            "Response is measured in hours; processing is measured in working days."
+        )
+        sla_values = db.get_attention_sla_settings()
+        with st.form("admin_work_request_sla_form"):
+            edited_sla = {}
+            for priority in ("Emergency", "Urgent", "Shutdown", "Normal"):
+                st.markdown(f"**{priority}**")
+                response_col, processing_col = st.columns(2)
+                edited_sla[priority] = {
+                    "response_hours": response_col.number_input(
+                        "Response (hours)",
+                        min_value=0.25, max_value=8760.0, step=0.25,
+                        value=float(sla_values[priority]["response_hours"]),
+                        key=f"admin_sla_response_{priority.lower()}",
+                    ),
+                    "processing_days": processing_col.number_input(
+                        "Processing (working days)",
+                        min_value=0.25, max_value=365.0, step=0.25,
+                        value=float(sla_values[priority]["processing_days"]),
+                        key=f"admin_sla_processing_{priority.lower()}",
+                    ),
+                }
+            save_sla = st.form_submit_button("Save Work Request SLA Settings", type="primary")
+        if save_sla:
+            try:
+                db.admin_set_attention_sla_settings(admin_token, edited_sla)
+                st.success("Work Request SLA settings saved.")
+                st.rerun()
+            except (ValueError, PermissionError) as exc:
+                st.error(str(exc))
+
         auto_rest_days = db.list_auto_classified_non_working_days()
         if auto_rest_days:
             st.warning(
