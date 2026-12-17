@@ -72,10 +72,10 @@ SETTINGS_DEFAULT = {
 
 # Priority-based Work Request SLA defaults. Values are administrator-controlled.
 ATTENTION_SLA_DEFAULTS = {
-    "Emergency": {"response_hours": 4, "processing_days": 1},
-    "Urgent": {"response_hours": 24, "processing_days": 2},
-    "Shutdown": {"response_hours": 24, "processing_days": 3},
-    "Normal": {"response_hours": 72, "processing_days": 5},
+    "Emergency": {"response_hours": 4, "processing_hours": 4},
+    "Urgent": {"response_hours": 4, "processing_hours": 4},
+    "Shutdown": {"response_hours": 4, "processing_hours": 4},
+    "Normal": {"response_hours": 4, "processing_hours": 4},
 }
 CATEGORY = {"CM": "Corrective (CM)", "PM": "Preventive (PM)", "PD": "Predictive (PD)"}
 PRIORITY = {"Normal": "Normal", "Urgent": "Urgent",
