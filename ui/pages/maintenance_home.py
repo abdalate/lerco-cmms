@@ -523,6 +523,7 @@ def render_maintenance_home(
             waiting_on = " / ".join(sorted(owners)) or "Supporting Executor"
             notes = " | ".join(req_notes)
         elif stage in ("READY", "INSP") and is_requester:
+            elapsed_days = _days_between(inspection.get("date"), today)
             if elapsed_days < inspection_target_days:
                 continue
             reason = "Inspection Awaiting Inspection Department — Overdue"
