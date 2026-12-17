@@ -1,120 +1,212 @@
 """Home page for Mechanical, Electrical, and Instrumentation departments."""
 
 
+_PRIORITY_ORDER = {"Emergency": 0, "Urgent": 1, "Shutdown": 2, "Normal": 3, "—": 4, "": 5}
+
+
+def _sort_operational_rows(rows, duration_key):
+    return sorted(
+        rows,
+        key=lambda row: (
+            _PRIORITY_ORDER.get(str(row.get("priority") or "").strip(), 5),
+            -int(row.get(duration_key) or 0),
+            str(row.get("doc_no") or ""),
+        ),
+    )
+
+
+def _days_between(start, today):
+    if not start:
+        return 0
+    try:
+        return max(0, (today - date.fromisoformat(str(start)[:10])).days)
+    except (TypeError, ValueError):
+        return 0
+
+
 def render_maintenance_home(
     *, st, db, date, dept, render_kpi_cards, job_rows,
     apply_table_controls, record_browser, table_height, job_readonly,
-    render_home_daily_workday_settings=None,
+    show_df, render_home_daily_workday_settings=None,
 ):
-    """Render maintenance work-order KPIs and the open work register."""
+    """Render read-only operational queues for the signed-in maintenance department."""
+    today = date.today()
+    today_iso = today.isoformat()
+
     st.header(f"{db.dept_en(dept)} — Home")
-    st.caption(f"Current operational status · {date.today().strftime('%d %b %Y')}")
+    st.caption(f"Current operational status · {today.strftime('%d %b %Y')}")
     if render_home_daily_workday_settings:
         render_home_daily_workday_settings()
-    g = db.maint_overview(dept)
-    all_open = sum(len(g[k]) for k in ("new", "ready", "waiting_sr", "in_progress", "awaiting"))
-    today_capacity = db.get_daily_labor_capacity(date.today(), dept)
-    if not today_capacity["has_manpower"]:
-        st.warning("Daily manpower has not been entered. Save technician attendance before recording regular TECH hours.")
-    else:
-        render_kpi_cards(st, [
-            ("Available Technician Hours", f'{today_capacity["capacity"]:g} h', "Daily capacity: technicians present × standard hours", "", "hours"),
-            ("Consumed Technician Hours", f'{today_capacity["used"]:g} h', "Regular technician hours already recorded", "", "hours"),
-            ("Remaining Technician Hours", f'{today_capacity["remaining"]:g} h', "Available capacity not yet used", "", "hours"),
-            ("Hours Utilization", f'{(today_capacity["used"] / today_capacity["capacity"] * 100):.1f}%' if today_capacity["capacity"] else "0.0%", "Consumed hours as a share of available capacity", "", "hours"),
-        ])
-    render_kpi_cards(st, [
-        ("Supervisor Hours Limit", f'{today_capacity["supervisor_limit"]:g} h',
-         f'{today_capacity["supervisors"]} supervisors × {today_capacity["supervisor_hours_per_day"]:g} h/day', "", "people"),
-        ("Consumed Supervisor Hours", f'{today_capacity["supervisor_used"]:g} h',
-         "Regular supervisor hours recorded today", "", "hours"),
-        ("Remaining Supervisor Hours", f'{today_capacity["supervisor_remaining"]:g} h',
-         "Supervisor allowance not yet used", "", "hours"),
-    ])
-    render_kpi_cards(st, [
-        ("Open Work Orders", all_open, "Work orders currently in the maintenance workflow", "", "work"),
-        ("Awaiting Inspection / Stock Check", len(g["new"]), "New orders awaiting inspection or material check", "", "clock"),
-        ("Ready / In Progress", len(g["ready"]) + len(g["in_progress"]), "Orders ready for or undergoing execution", "blue", "work"),
-        ("Awaiting Requester Acceptance", len(g["awaiting"]), "Completed work awaiting requester acceptance", "", "check"),
-    ])
-    with st.container():
-        names = {
-            "new": "New (Awaiting Inspection)",
-            "ready": "Ready for Execution",
-            "waiting_sr": "Awaiting Service",
-            "in_progress": "In Progress",
-            "awaiting": "Awaiting Requester Acceptance",
-        }
-        allj = [j for k in names for j in g[k]]
-        if not allj:
-            st.success("No open Work Orders.")
-            return
 
-        rows = []
-        for status_key, status_jobs in g.items():
-            if status_key not in names:
-                continue
-            for job in status_jobs:
-                row = dict(job)
-                row["_home_status"] = status_key
-                rows.append(row)
-        rows = job_rows(rows)
-        for row in rows:
-            if row.get("doc_type") == "JC":
-                row["progress"] = None
-
-        status_counts = {key: len(g[key]) for key in names}
-        maintenance_columns = {
-            "doc_no": "No.", "doc_type": "Type", "equip": "Equipment",
-            "description": "Description", "stage": "Stage",
-        }
-        if any(j.get("doc_type") == "WO" for j in rows):
-            maintenance_columns["progress"] = "Progress %"
-        maintenance_columns["age"] = "Age"
-        maintenance_columns["notes"] = "Notes"
-        maintenance_columns["priority"] = "Priority"
-
-        filtered_rows = apply_table_controls(
-            st, rows, maintenance_columns, key="maintenance_home_work_orders",
-            filters=[
-                {
-                    "key": "status", "label": "Status", "field": "_home_status",
-                    "inline": True, "width": 1.8,
-                    "options": list(names),
-                    "default": "new" if status_counts["new"] else "All",
-                    "format_func": lambda value: (
-                        f"{names[value]} ({status_counts[value]})" if value in names
-                        else f"All ({len(rows)})" if value == "All" else value
-                    ),
-                },
-                {
-                    "key": "priority", "label": "Priority", "field": "priority",
-                },
-                {
-                    "key": "doc_type", "label": "Document Type", "field": "doc_type",
-                    "options": ["WO", "JC"],
-                    "format_func": lambda value: "Work Order" if value == "WO"
-                    else "Job Card" if value == "JC" else value,
-                },
-            ],
-            sort_options=["date_desc", "date_asc", "priority", "age_desc",
-                          "progress_asc", "doc_asc"],
-            default_sort="date_desc",
-            date_key="doc_date" if "doc_date" in rows[0] else None,
-            search_placeholder="Search number, equipment, description...",
-            show_sort=True,
+    manpower = db.get_daily_labor_capacity(today, dept)
+    if not manpower["has_manpower"]:
+        st.warning(
+            "Daily manpower has not been entered. Save technician and supervisor "
+            "attendance before recording regular work hours."
         )
-        sel, detail = record_browser(
-            filtered_rows, maintenance_columns, "maintenance_home_work_orders",
-            title="Work Order List", height=table_height(len(filtered_rows), 430),
-            progress="Progress %" if "progress" in maintenance_columns else None,
-            filter_rows=False, details_expanded=True,
-            panel_height=900, table_height=800,
+
+    overview = db.maint_overview(dept, today=today)
+    open_jobs = [
+        dict(job)
+        for key in ("new", "ready", "waiting_sr", "in_progress")
+        for job in overview[key]
+        if job.get("doc_type") == "WO"
+    ]
+    awaiting_jobs = [
+        dict(job) for job in overview["awaiting"]
+        if job.get("doc_type") == "WO"
+        and not job.get("accepted_date")
+        and not job.get("auto_closed_at")
+        and not job.get("close_reason")
+    ]
+
+    # 1. Open Work Orders — includes stock-check, ready, in-progress and suspended orders.
+    open_rows = job_rows(open_jobs)
+    open_table = []
+    for job in open_rows:
+        if job.get("status") == "O":
+            current_status = "In Progress"
+        elif not job.get("stock_checked"):
+            current_status = "Awaiting Stock Check"
+        else:
+            current_status = "Suspended"
+        open_table.append({
+            "doc_no": job.get("doc_no"),
+            "equip": job.get("equip"),
+            "description": job.get("description"),
+            "current_status": current_status,
+            "progress": int(job.get("progress") or 0),
+            "age": int(job.get("age") or 0),
+            "priority": job.get("priority") or "—",
+            "notes": job.get("remarks") or job.get("notes") or "",
+        })
+    open_rows = _sort_operational_rows(open_table, "age")
+
+    # 2. Job Cards — only cards issued today, with hours recorded for today.
+    jc_source = db.query(
+        "SELECT j.*, COALESCE(SUM(l.spv_hours+l.tech_hours+l.ot_hours+l.cont_hours),0) "
+        "AS recorded_hours FROM jobs j LEFT JOIN labor_log l "
+        "ON l.job_no=j.doc_no AND l.work_date=? "
+        "WHERE j.exec_dept=? AND j.doc_type='JC' AND j.doc_date=? "
+        "GROUP BY j.doc_no ORDER BY j.doc_no",
+        (today_iso, dept, today_iso),
+    )
+    jc_rows = job_rows(jc_source)
+    cards_today = [{
+        "doc_no": job.get("doc_no"),
+        "equip": job.get("equip"),
+        "description": job.get("description"),
+        "category": job.get("category"),
+        "work_date": job.get("doc_date"),
+        "recorded_hours": round(float(job.get("recorded_hours") or 0), 1),
+        "priority": job.get("priority") or "—",
+    } for job in jc_rows]
+    cards_today = _sort_operational_rows(cards_today, "recorded_hours")
+
+    # 3. Completed Work Orders waiting for requester acceptance.
+    accepted_rows = job_rows(awaiting_jobs)
+    awaiting_acceptance = []
+    for job in accepted_rows:
+        completion_date = job.get("end_date") or (
+            str(job.get("completed_at") or "")[:10] or None
         )
-        if sel:
-            with detail:
-                job = db.get_job(sel["doc_no"])
-                if not job:
-                    st.warning("The selected record could not be loaded.")
-                else:
-                    job_readonly(job)
+        awaiting_acceptance.append({
+            "doc_no": job.get("doc_no"),
+            "equip": job.get("equip"),
+            "description": job.get("description"),
+            "completion_date": completion_date or "—",
+            "progress": 100,
+            "waiting_days": _days_between(completion_date, today),
+            "notes": job.get("remarks") or job.get("notes") or "",
+            "priority": job.get("priority") or "—",
+        })
+    awaiting_acceptance = _sort_operational_rows(awaiting_acceptance, "waiting_days")
+
+    # 4. Needs Attention — requester returns, or continuous suspension for 14+ days.
+    attention_rows = []
+    attention_source = open_jobs
+    if attention_source:
+        doc_nos = [job["doc_no"] for job in attention_source]
+        marks = ",".join("?" for _ in doc_nos)
+        events = db.query(
+            "SELECT doc_no, ts, event, note, new_value FROM events "
+            f"WHERE doc_no IN ({marks}) AND event IN "
+            "('JOB_RETURNED','JOB_PENDING','JOB_STATUS','JOB_STARTED','JOB_REOPENED') "
+            "ORDER BY ts, id",
+            tuple(doc_nos),
+        )
+        events_by_doc = {}
+        for event in events:
+            events_by_doc.setdefault(event["doc_no"], []).append(event)
+
+        for job in open_rows:
+            history = events_by_doc.get(job["doc_no"], [])
+            latest = history[-1] if history else None
+            reason = None
+            since = None
+            notes = job.get("notes") or ""
+
+            if latest and latest.get("event") == "JOB_RETURNED" and job.get("status") == "O":
+                reason = "Returned by Requester"
+                since = str(latest.get("ts") or "")[:10]
+                notes = latest.get("note") or job.get("remarks") or notes
+            elif job.get("status") == "P" and job.get("stock_checked"):
+                pending_events = [
+                    event for event in history
+                    if event.get("event") == "JOB_PENDING"
+                    or (event.get("event") == "JOB_STATUS" and event.get("new_value") == "P")
+                ]
+                pending_event = pending_events[-1] if pending_events else None
+                since = (
+                    str(pending_event.get("ts") or "")[:10] if pending_event
+                    else str(job.get("updated_at") or job.get("doc_date") or "")[:10]
+                )
+                duration = _days_between(since, today)
+                if duration >= 14:
+                    reason = "Suspended for 14+ days"
+                    notes = job.get("remarks") or job.get("notes") or ""
+            if reason:
+                duration = _days_between(since, today)
+                attention_rows.append({
+                    "doc_no": job.get("doc_no"),
+                    "equip": job.get("equip"),
+                    "reason": reason,
+                    "duration": duration,
+                    "priority": job.get("priority") or "—",
+                    "notes": notes,
+                })
+    attention_rows = _sort_operational_rows(attention_rows, "duration")
+
+    # Render only non-empty tables; Home is a read-only operational view, not a transaction page.
+    sections = [
+        ("Open Work Orders", open_rows, {
+            "doc_no": "WO No.", "equip": "Equipment", "description": "Description",
+            "current_status": "Current Status", "progress": "Progress %",
+            "age": "Age (Days)", "priority": "Priority", "notes": "Notes",
+        }),
+        ("Job Cards — Today", cards_today, {
+            "doc_no": "JC No.", "equip": "Equipment", "description": "Description",
+            "category": "Work Category", "work_date": "Work Date",
+            "recorded_hours": "Recorded Hours", "priority": "Priority",
+        }),
+        ("Awaiting Requester Acceptance", awaiting_acceptance, {
+            "doc_no": "WO No.", "equip": "Equipment", "description": "Description",
+            "completion_date": "Completion Date", "progress": "Progress %",
+            "waiting_days": "Waiting Days", "priority": "Priority", "notes": "Notes",
+        }),
+        ("Needs Attention", attention_rows, {
+            "doc_no": "WO No.", "equip": "Equipment", "reason": "Reason",
+            "duration": "Duration (Days)", "priority": "Priority", "notes": "Notes",
+        }),
+    ]
+
+    rendered = 0
+    for title, rows, columns in sections:
+        if not rows:
+            continue
+        st.subheader(title)
+        show_df(rows, columns, height=table_height(len(rows), 360))
+        rendered += 1
+
+    if not rendered:
+        st.info("No current work orders, job cards, or follow-up items for this department.")
