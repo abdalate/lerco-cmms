@@ -2310,11 +2310,10 @@ DAILY_WORKDAY_DEPARTMENTS = ("M", "E", "I", "PLN")
 def list_department_working_dates(dept, start_date, end_date):
     """Return working dates for a department, honoring its weekly calendar and shared rest days.
 
-    The most recent calendar version effective on a date is used. When the first
-    saved calendar version is the only available history, it is also treated as
-    the baseline for earlier dates so historical SLA periods remain calculable.
-    A department exception or shared NON_WORKING classification always wins.
-    Departments without a saved weekly calendar retain the legacy NORMAL-day rule.
+    The most recent calendar version effective on a date is used. Dates before
+    the first saved version retain the legacy shared classification. A department
+    exception or shared NON_WORKING classification always wins. Departments
+    without a saved weekly calendar retain the legacy NORMAL-day rule.
     """
     start = _as_date(start_date)
     end = _as_date(end_date)
@@ -2358,18 +2357,16 @@ def list_department_working_dates(dept, start_date, end_date):
             continue
 
         versions = calendar_by_weekday.get(current.weekday(), [])
-        if versions:
-            applicable = [
-                row for row in versions
-                if row["effective_from"] <= day_iso
-            ]
-            selected = (
-                max(applicable, key=lambda row: row["effective_from"])
-                if applicable else min(versions, key=lambda row: row["effective_from"])
-            )
+        applicable = [
+            row for row in versions
+            if row["effective_from"] <= day_iso
+        ]
+        if applicable:
+            selected = max(applicable, key=lambda row: row["effective_from"])
             is_workday = bool(selected["is_workday"])
         else:
-            # Backward-compatible behavior until this department has a calendar.
+            # Before the department's first effective calendar version, retain
+            # the legacy shared classification rather than applying future rules.
             is_workday = shared_types.get(day_iso) == "NORMAL"
 
         if is_workday:
