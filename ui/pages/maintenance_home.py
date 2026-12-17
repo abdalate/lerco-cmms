@@ -242,15 +242,28 @@ def render_maintenance_home(
         }),
     ]
 
-    rendered = 0
-    for title, rows, columns in sections:
+    def _render_home_table(section, container=None):
+        title, rows, columns = section
         if not rows:
-            continue
-        st.subheader(title)
+            return False
+        target = container if container is not None else st
+        target.subheader(title)
         # Home tables show at most 10 rows; larger queues scroll internally.
         visible_rows = min(len(rows), 10)
-        show_df(rows, columns, height=table_height(visible_rows, 400))
-        rendered += 1
+        target.show_df(rows, columns, height=table_height(visible_rows, 400))
+        return True
+
+    # Two side-by-side tables per row; keep Needs Attention full-width at the bottom.
+    rendered = 0
+    top_columns = st.columns(2, gap="large")
+    for section, container in zip(sections[:2], top_columns):
+        rendered += int(_render_home_table(section, container))
+
+    second_columns = st.columns(2, gap="large")
+    for section, container in zip(sections[2:4], second_columns):
+        rendered += int(_render_home_table(section, container))
+
+    rendered += int(_render_home_table(sections[4]))
 
     if not rendered:
         st.info("No current work requests, work orders, job cards, or follow-up items for this department.")
