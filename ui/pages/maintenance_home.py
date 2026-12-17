@@ -390,9 +390,13 @@ def render_maintenance_home(
         "(SELECT e.ts FROM events e WHERE e.doc_no=sr.doc_no "
         "AND e.event='SR_RETURNED' ORDER BY e.id DESC LIMIT 1) AS returned_at, "
         "(SELECT e.note FROM events e WHERE e.doc_no=sr.doc_no "
-        "AND e.event='SR_RETURNED' ORDER BY e.id DESC LIMIT 1) AS return_note "
+        "AND e.event='SR_RETURNED' ORDER BY e.id DESC LIMIT 1) AS return_note, "
+        "(SELECT e.ts FROM events e WHERE e.doc_no=sr.doc_no "
+        "AND e.event='SR_PENDING' ORDER BY e.id DESC LIMIT 1) AS pending_at, "
+        "(SELECT e.note FROM events e WHERE e.doc_no=sr.doc_no "
+        "AND e.event='SR_PENDING' ORDER BY e.id DESC LIMIT 1) AS pending_note "
         "FROM service_requests sr WHERE sr.requesting_dept=? "
-        "AND (sr.status='O' OR (sr.status='C' AND sr.accepted_date IS NULL)) "
+        "AND (sr.status IN ('P','O') OR (sr.status='C' AND sr.accepted_date IS NULL)) "
         "ORDER BY sr.doc_date, sr.doc_no",
         (dept,),
     )
@@ -420,6 +424,16 @@ def render_maintenance_home(
                 _days_between(service.get("returned_at"), today),
                 service.get("priority"),
                 service.get("return_note") or service.get("remarks") or service.get("notes") or "",
+            )
+        elif service.get("status") == "P":
+            pending_since = service.get("pending_at") or service.get("doc_date")
+            _attention_item(
+                service.get("doc_no"), "Service Request", equip,
+                "Service Request Pending — Awaiting Executor",
+                service.get("executor") or "Assigned Service Executor",
+                _days_between(pending_since, today),
+                service.get("priority"),
+                service.get("pending_note") or service.get("remarks") or service.get("notes") or "",
             )
 
     # 5. Inspection stages that are currently waiting on Planning.
