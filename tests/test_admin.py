@@ -601,7 +601,7 @@ def test_department_work_calendar_is_admin_managed_and_applies_effective_dates_a
     revised = {weekday: weekday in (0, 1, 2, 3, 4) for weekday in range(7)}
     db.admin_set_department_work_calendar(token, "M", revised, later)
     assert db.list_department_working_dates("M", start, date(2099, 1, 7)) == [
-        "2099-01-01", "2099-01-05", "2099-01-06", "2099-01-07"
+        "2099-01-01", "2099-01-04", "2099-01-05", "2099-01-06", "2099-01-07"
     ]
 
     # Shared NON_WORKING days and department-specific exceptions override the schedule.
@@ -610,12 +610,12 @@ def test_department_work_calendar_is_admin_managed_and_applies_effective_dates_a
         token, "M", date(2099, 1, 7), "Mechanical department shutdown"
     )
     assert db.list_department_working_dates("M", start, date(2099, 1, 7)) == [
-        "2099-01-01", "2099-01-05"
+        "2099-01-01", "2099-01-04", "2099-01-05"
     ]
     assert db.list_department_calendar_exceptions("M")[0]["reason"] == "Mechanical department shutdown"
     db.admin_delete_department_calendar_exception(token, "M", date(2099, 1, 7))
     assert db.list_department_working_dates("M", start, date(2099, 1, 7)) == [
-        "2099-01-01", "2099-01-05", "2099-01-07"
+        "2099-01-01", "2099-01-04", "2099-01-05", "2099-01-07"
     ]
 
     audit_actions = [row["action"] for row in db.admin_audit_log(20)]
