@@ -68,7 +68,14 @@ def render_maintenance_home(
     wr_model = planning_home_view_model() if planning_home_view_model else {}
     work_request_rows = []
     for request in (wr_model.get("work_requests_follow_up") or []):
-        if request.get("executing_dept") != db.dept_en(dept):
+        # Include a WR when any linked work order is assigned to this department.
+        # Keep one row per WR even when Planning issued several work orders for it.
+        linked_departments = set(request.get("executing_depts") or [])
+        if not linked_departments:
+            legacy_executor = request.get("executing_dept")
+            if legacy_executor:
+                linked_departments.add(legacy_executor)
+        if dept not in linked_departments:
             continue
         work_request_rows.append({
             "doc_no": request.get("reference"),
