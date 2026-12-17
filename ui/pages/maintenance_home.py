@@ -1,6 +1,6 @@
 """Home page for Mechanical, Electrical, and Instrumentation departments."""
 
-from datetime import date
+from datetime import date, datetime
 
 
 _PRIORITY_ORDER = {"Emergency": 0, "Urgent": 1, "Shutdown": 2, "Normal": 3, "—": 4, "": 5}
@@ -54,14 +54,6 @@ def render_maintenance_home(
         for job in overview[key]
         if job.get("doc_type") == "WO"
     ]
-    awaiting_jobs = [
-        dict(job) for job in overview["awaiting"]
-        if job.get("doc_type") == "WO"
-        and not job.get("accepted_date")
-        and not job.get("auto_closed_at")
-        and not job.get("close_reason")
-    ]
-
     # Work Requests Follow-up shows only requests originally submitted by
     # the signed-in maintenance department, regardless of their execution assignment.
     wr_model = planning_home_view_model() if planning_home_view_model else {}
@@ -88,7 +80,7 @@ def render_maintenance_home(
         events = db.query(
             "SELECT doc_no, ts, event, note, new_value FROM events "
             f"WHERE doc_no IN ({marks}) AND event IN "
-            "('JOB_RETURNED','JOB_PENDING','JOB_STATUS','JOB_STARTED','JOB_REOPENED') "
+            "('JOB_RETURNED','JOB_PENDING','JOB_STATUS','JOB_STARTED','JOB_REOPENED','WO_INSPECTED') "
             "ORDER BY ts, id",
             tuple(doc_nos),
         )
@@ -134,111 +126,293 @@ def render_maintenance_home(
         })
     open_rows = _sort_operational_rows(open_table, "age")
 
-    # 2. Job Cards — only cards issued today, with hours recorded for today.
-    jc_source = db.query(
-        "SELECT j.*, COALESCE(SUM(l.spv_hours+l.tech_hours+l.ot_hours+l.cont_hours),0) "
-        "AS recorded_hours FROM jobs j LEFT JOIN labor_log l "
-        "ON l.job_no=j.doc_no AND l.work_date=? "
-        "WHERE j.exec_dept=? AND j.doc_type='JC' AND j.doc_date=? "
-        "GROUP BY j.doc_no ORDER BY j.doc_no",
-        (today_iso, dept, today_iso),
-    )
-    jc_rows = job_rows(jc_source)
-    cards_today = [{
-        "doc_no": job.get("doc_no"),
-        "equip": job.get("equip"),
-        "description": job.get("description"),
-        "category": job.get("category"),
-        "work_date": job.get("doc_date"),
-        "recorded_hours": round(float(job.get("recorded_hours") or 0), 1),
-        "priority": job.get("priority") or "—",
-    } for job in jc_rows]
-    cards_today.sort(key=lambda row: (
-        _PRIORITY_ORDER.get(str(row.get("priority") or "").strip(), 5),
-        str(row.get("doc_no") or ""),
-    ))
+    # Build Needs Attention as a shared action/dependency queue:
+    # actions owed by this department, and items currently waiting on others.
+    def _setting_number(key, default):
+        try:
+            return max(0.0, float(db.get_setting(key)))
+        except (TypeError, ValueError):
+            return float(default)
 
-    # 3. Completed Work Orders waiting for requester acceptance.
-    accepted_rows = job_rows(awaiting_jobs)
-    awaiting_acceptance = []
-    for job in accepted_rows:
-        completion_date = job.get("end_date") or (
-            str(job.get("completed_at") or "")[:10] or None
+    backlog_target_days = _setting_number("backlog_age_days", 14)
+    suspension_target_days = _setting_number("suspension_alert_days", 14)
+    acceptance_target_days = _setting_number("accept_target_days", 3)
+    planning_response_target_hours = _setting_number("response_target_h", 24)
+    now = datetime.now()
+
+    def _elapsed_hours(value):
+        if not value:
+            return None
+        try:
+            moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            if moment.tzinfo:
+                moment = moment.astimezone().replace(tzinfo=None)
+            return max(0.0, (now - moment).total_seconds() / 3600)
+        except (TypeError, ValueError):
+            return None
+
+    attention_by_document = {}
+
+    def _add_attention(item):
+        key = (item.get("doc_type") or "Document", item.get("doc_no"))
+        existing = attention_by_document.get(key)
+        if existing is None:
+            attention_by_document[key] = dict(item)
+            return
+        for field in ("reason", "waiting_on", "notes"):
+            new_value = str(item.get(field) or "").strip()
+            old_value = str(existing.get(field) or "").strip()
+            if new_value and new_value not in old_value:
+                existing[field] = " · ".join(value for value in (old_value, new_value) if value)
+        existing["duration_days"] = max(
+            int(existing.get("duration_days") or 0),
+            int(item.get("duration_days") or 0),
         )
-        awaiting_acceptance.append({
-            "doc_no": job.get("doc_no"),
-            "equip": job.get("equip"),
-            "description": job.get("description"),
-            "completion_date": completion_date or "—",
-            "progress": 100,
-            "waiting_days": _days_between(completion_date, today),
-            "notes": job.get("remarks") or job.get("notes") or "",
-            "priority": job.get("priority") or "—",
+
+    def _attention_item(
+        doc_no, doc_type, equip, reason, waiting_on, duration_days,
+        priority="—", notes="",
+    ):
+        _add_attention({
+            "doc_no": doc_no,
+            "doc_type": doc_type,
+            "equip": equip or "—",
+            "reason": reason,
+            "waiting_on": waiting_on or "Not specified",
+            "duration_days": max(0, int(duration_days or 0)),
+            "priority": priority or "—",
+            "notes": notes or "",
         })
-    awaiting_acceptance = _sort_operational_rows(awaiting_acceptance, "waiting_days")
 
-    # 4. Needs Attention — requester returns, or continuous suspension for 14+ days.
-    attention_rows = []
-    for job in open_job_rows:
-        history = events_by_doc.get(job["doc_no"], [])
+    department_name = db.dept_en(dept) or dept
+
+    # 1. Open Work Orders assigned to this department.
+    # Stock-check and ready-to-start items are raised only after the existing
+    # backlog target; active suspensions are visible immediately and escalated
+    # at the configured suspension threshold.
+    supporting_jobs = [
+        job for job in open_job_rows
+        if job.get("_home_group") == "waiting_sr"
+    ]
+    supporting_by_job = {}
+    if supporting_jobs:
+        support_numbers = [job["doc_no"] for job in supporting_jobs]
+        support_marks = ",".join("?" for _ in support_numbers)
+        for support in db.query(
+            "SELECT doc_no, job_no, executor, service_type, doc_date, remarks, notes "
+            "FROM service_requests WHERE status!='C' "
+            f"AND job_no IN ({support_marks}) ORDER BY doc_date, doc_no",
+            tuple(support_numbers),
+        ):
+            supporting_by_job.setdefault(support.get("job_no"), []).append(support)
+
+    for job in open_jobs:
+        doc_no = job.get("doc_no")
+        history = events_by_doc.get(doc_no, [])
         latest = history[-1] if history else None
-        reason = None
-        since = None
-        notes = job.get("notes") or ""
+        age_days = int(job.get("age") or 0)
+        notes = job.get("remarks") or job.get("notes") or ""
 
-        if latest and latest.get("event") == "JOB_RETURNED" and job.get("status") == "O":
-            reason = "Returned by Requester"
-            since = str(latest.get("ts") or "")[:10]
-            notes = latest.get("note") or job.get("remarks") or notes
-        elif _is_suspended(job):
+        if job.get("status") == "P" and not job.get("stock_checked"):
+            if age_days >= backlog_target_days:
+                _attention_item(
+                    doc_no, "Work Order", job.get("equip"),
+                    "Initial Stock Check Overdue",
+                    f"{department_name} (Executing Department)",
+                    age_days, job.get("priority"), notes,
+                )
+        elif (
+            job.get("status") == "P"
+            and job.get("stock_checked")
+            and not _is_suspended(job)
+        ):
+            stock_checks = [event for event in history if event.get("event") == "WO_INSPECTED"]
+            stock_checked_at = stock_checks[-1].get("ts") if stock_checks else None
+            days_since_check = _days_between(stock_checked_at, today) if stock_checked_at else None
+            if days_since_check is not None and days_since_check >= backlog_target_days:
+                _attention_item(
+                    doc_no, "Work Order", job.get("equip"),
+                    "Ready for Execution — Not Started",
+                    f"{department_name} (Executing Department)",
+                    days_since_check, job.get("priority"), notes,
+                )
+
+        if _is_suspended(job):
             pending_events = [
                 event for event in history
                 if event.get("event") == "JOB_PENDING"
                 or (event.get("event") == "JOB_STATUS" and event.get("new_value") == "P")
             ]
             pending_event = pending_events[-1] if pending_events else None
-            since = str(pending_event.get("ts") or "")[:10] if pending_event else None
-            duration = _days_between(since, today)
-            if duration >= 14:
-                reason = "Suspended for 14+ days"
-                notes = job.get("remarks") or job.get("notes") or ""
-        if reason:
-            duration = _days_between(since, today)
-            attention_rows.append({
-                "doc_no": job.get("doc_no"),
-                "equip": job.get("equip"),
-                "reason": reason,
-                "duration": duration,
-                "priority": job.get("priority") or "—",
-                "notes": notes,
-            })
-    attention_rows = _sort_operational_rows(attention_rows, "duration")
+            pending_since = pending_event.get("ts") if pending_event else None
+            suspended_days = _days_between(pending_since, today)
+            reason = (
+                "Long Suspended — Escalation"
+                if suspended_days >= suspension_target_days
+                else "Suspended — Follow-up Required"
+            )
+            _attention_item(
+                doc_no, "Work Order", job.get("equip"), reason,
+                "Not specified — see suspension notes",
+                suspended_days, job.get("priority"),
+                (pending_event.get("note") if pending_event else None) or notes,
+            )
 
-    # Render only non-empty tables; Home is a read-only operational view, not a transaction page.
+        if latest and latest.get("event") == "JOB_RETURNED" and job.get("status") == "O":
+            _attention_item(
+                doc_no, "Work Order", job.get("equip"),
+                "Returned by Requester — Action Required",
+                f"{department_name} (Executing Department)",
+                _days_between(latest.get("ts"), today), job.get("priority"),
+                latest.get("note") or notes,
+            )
+        elif latest and latest.get("event") == "JOB_REOPENED":
+            _attention_item(
+                doc_no, "Work Order", job.get("equip"),
+                "Reopened — Review Required",
+                f"{department_name} (Executing Department)",
+                _days_between(latest.get("ts"), today), job.get("priority"), notes,
+            )
+
+        # A linked open Service Request means the Work Order is dependent on
+        # another executor; name that executor rather than attributing the wait
+        # to the maintenance department.
+        linked_support = supporting_by_job.get(doc_no, [])
+        if job.get("_home_group") == "waiting_sr" and linked_support:
+            executors = sorted({
+                str(item.get("executor") or "Supporting Service Executor").strip()
+                for item in linked_support
+            })
+            support_notes = " | ".join(
+                f"{item.get('doc_no')}: {item.get('remarks') or item.get('notes') or item.get('service_type') or 'Open'}"
+                for item in linked_support
+            )
+            support_age = max(
+                (_days_between(item.get("doc_date"), today) for item in linked_support),
+                default=age_days,
+            )
+            _attention_item(
+                doc_no, "Work Order", job.get("equip"),
+                "Awaiting Supporting Service",
+                " / ".join(executors), support_age, job.get("priority"),
+                support_notes or notes,
+            )
+
+    # 2. Completed Work Orders that await requester acceptance. Include both
+    # jobs executed by this department and jobs requested by this department.
+    acceptance_candidates = db.query(
+        "SELECT j.*, w.requesting_entity FROM jobs j "
+        "LEFT JOIN work_requests w ON w.doc_no=j.wr_no "
+        "WHERE j.doc_type='WO' AND j.status='C' "
+        "AND j.accepted_date IS NULL AND j.auto_closed_at IS NULL "
+        "AND (j.close_reason IS NULL OR j.close_reason='') "
+        "AND (j.exec_dept=? OR j.requesting_dept=?) "
+        "ORDER BY j.completed_at, j.doc_date, j.doc_no",
+        (dept, dept),
+    )
+    for job in acceptance_candidates:
+        completion_date = job.get("completed_at") or job.get("end_date")
+        waiting_days = _days_between(completion_date, today)
+        requester_code = job.get("requesting_dept")
+        if requester_code == dept:
+            waiting_on = f"{department_name} (Requester)"
+        else:
+            waiting_on = db.dept_en(requester_code) or job.get("requesting_entity") or "Requesting Department"
+        reason = "Awaiting Requester Acceptance"
+        if waiting_days >= acceptance_target_days:
+            reason += " — Overdue"
+        equip = db.equipment_label(
+            job.get("tag_no"), job.get("equipment_name"), job.get("location")
+        ) or "—"
+        _attention_item(
+            job.get("doc_no"), "Work Order", equip, reason, waiting_on,
+            waiting_days, job.get("priority"),
+            job.get("remarks") or job.get("notes") or "",
+        )
+
+    # 3. Completed Work Orders with a close reason that requires Planning review.
+    planning_review_rows = db.query(
+        "SELECT * FROM jobs WHERE doc_type='WO' AND exec_dept=? AND status='C' "
+        "AND close_reason IS NOT NULL AND close_reason!='' "
+        "AND accepted_date IS NULL AND auto_closed_at IS NULL "
+        "ORDER BY doc_date, doc_no",
+        (dept,),
+    )
+    for job in planning_review_rows:
+        equip = db.equipment_label(
+            job.get("tag_no"), job.get("equipment_name"), job.get("location")
+        ) or "—"
+        _attention_item(
+            job.get("doc_no"), "Work Order", equip,
+            "Closed — Planning Review Required", "Maintenance Planning",
+            _days_between(job.get("completed_at") or job.get("end_date"), today),
+            job.get("priority"), job.get("close_reason") or job.get("remarks") or "",
+        )
+
+    # 4. A Work Request still in NEW status is escalated after the configured
+    # Planning response target. The normal follow-up table continues to show it.
+    new_wr_rows = db.query(
+        "SELECT doc_no, submitted_at FROM work_requests "
+        "WHERE requesting_dept=? AND status='NEW'",
+        (dept,),
+    )
+    follow_up_by_wr = {
+        row.get("doc_no"): row for row in work_request_rows
+    }
+    for request in new_wr_rows:
+        elapsed = _elapsed_hours(request.get("submitted_at"))
+        if elapsed is None or elapsed < planning_response_target_hours:
+            continue
+        wr = follow_up_by_wr.get(request.get("doc_no"), {})
+        waited_days = max(1, int(elapsed // 24))
+        _attention_item(
+            request.get("doc_no"), "Work Request",
+            wr.get("equip") or "—",
+            "Awaiting Planning Response — Overdue",
+            "Maintenance Planning", waited_days,
+            wr.get("priority") or "—", wr.get("notes") or "",
+        )
+
+    # 5. Inspection-based Work Requests that are complete and await explicit
+    # closure by their original requesting department.
+    for request in (wr_model.get("work_requests_follow_up") or []):
+        if request.get("requesting_dept") != dept:
+            continue
+        action = str(request.get("action_required") or "")
+        if request.get("status_key") == "awaiting_acceptance" and "close the Work Request" in action:
+            _attention_item(
+                request.get("reference"), "Work Request",
+                request.get("equipment") or "—",
+                "Inspection Report Awaiting Requester Closure",
+                f"{department_name} (Requester)",
+                request.get("age_days"), request.get("priority"),
+                request.get("notes") or action,
+            )
+
+    attention_rows = list(attention_by_document.values())
+    attention_rows.sort(key=lambda row: (
+        _PRIORITY_ORDER.get(str(row.get("priority") or "").strip(), 5),
+        -int(row.get("duration_days") or 0),
+        str(row.get("doc_no") or ""),
+    ))
+
+    # The agreed Home layout has three tables: Needs Attention at full width,
+    # then Open Work Orders and Work Requests Follow-up side by side.
     sections = [
-        ("Work Requests Follow-up", work_request_rows, {
-            "doc_no": "WR No.", "equip": "Equipment", "description": "Description",
-            "planning_status": "Planning Status", "priority": "Priority",
-            "age_days": "Age (Days)", "notes": "Notes",
+        ("Needs Attention", attention_rows, {
+            "doc_no": "Document No.", "equip": "Equipment",
+            "reason": "Attention Reason", "waiting_on": "Waiting On",
+            "duration_days": "Waiting Days", "priority": "Priority", "notes": "Notes",
         }),
         ("Open Work Orders", open_rows, {
             "doc_no": "WO No.", "equip": "Equipment", "description": "Description",
             "current_status": "Current Status", "progress": "Progress %",
             "age": "Age (Days)", "priority": "Priority", "notes": "Notes",
         }),
-        ("Job Cards — Today", cards_today, {
-            "doc_no": "JC No.", "equip": "Equipment", "description": "Description",
-            "category": "Work Category", "work_date": "Work Date",
-            "recorded_hours": "Recorded Hours", "priority": "Priority",
-        }),
-        ("Awaiting Requester Acceptance", awaiting_acceptance, {
-            "doc_no": "WO No.", "equip": "Equipment", "description": "Description",
-            "completion_date": "Completion Date", "progress": "Progress %",
-            "waiting_days": "Waiting Days", "priority": "Priority", "notes": "Notes",
-        }),
-        ("Needs Attention", attention_rows, {
-            "doc_no": "WO No.", "equip": "Equipment", "reason": "Reason",
-            "duration": "Duration (Days)", "priority": "Priority", "notes": "Notes",
+        ("Work Requests Follow-up", work_request_rows, {
+            "doc_no": "WR No.", "equip": "Equipment", "description": "Description",
+            "planning_status": "Planning Status", "priority": "Priority",
+            "age_days": "Age (Days)", "notes": "Notes",
         }),
     ]
 
@@ -260,17 +434,18 @@ def render_maintenance_home(
                 _draw()
         return True
 
-    # Two side-by-side tables per row; keep Needs Attention full-width at the bottom.
-    rendered = 0
-    top_columns = st.columns(2, gap="large")
-    for section, container in zip(sections[:2], top_columns):
-        rendered += int(_render_home_table(section, container))
+    # Needs Attention occupies the full first row.
+    _render_home_table(sections[0])
 
-    second_columns = st.columns(2, gap="large")
-    for section, container in zip(sections[2:4], second_columns):
-        rendered += int(_render_home_table(section, container))
+    # The two regular queues share the lower row. A lone non-empty table uses
+    # the full page width instead of leaving an empty half-page.
+    lower_sections = [section for section in sections[1:] if section[1]]
+    if len(lower_sections) == 2:
+        lower_columns = st.columns(2, gap="large")
+        for section, container in zip(lower_sections, lower_columns):
+            _render_home_table(section, container)
+    elif len(lower_sections) == 1:
+        _render_home_table(lower_sections[0])
 
-    rendered += int(_render_home_table(sections[4]))
-
-    if not rendered:
-        st.info("No current work requests, work orders, job cards, or follow-up items for this department.")
+    if not attention_rows and not open_rows and not work_request_rows:
+        st.info("No current work orders or follow-up items for this department.")
