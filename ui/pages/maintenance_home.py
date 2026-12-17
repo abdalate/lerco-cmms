@@ -134,7 +134,10 @@ def render_maintenance_home(
         "recorded_hours": round(float(job.get("recorded_hours") or 0), 1),
         "priority": job.get("priority") or "—",
     } for job in jc_rows]
-    cards_today = _sort_operational_rows(cards_today, "recorded_hours")
+    cards_today.sort(key=lambda row: (
+        _PRIORITY_ORDER.get(str(row.get("priority") or "").strip(), 5),
+        str(row.get("doc_no") or ""),
+    ))
 
     # 3. Completed Work Orders waiting for requester acceptance.
     accepted_rows = job_rows(awaiting_jobs)
@@ -158,38 +161,38 @@ def render_maintenance_home(
     # 4. Needs Attention — requester returns, or continuous suspension for 14+ days.
     attention_rows = []
     for job in open_rows:
-            history = events_by_doc.get(job["doc_no"], [])
-            latest = history[-1] if history else None
-            reason = None
-            since = None
-            notes = job.get("notes") or ""
+        history = events_by_doc.get(job["doc_no"], [])
+        latest = history[-1] if history else None
+        reason = None
+        since = None
+        notes = job.get("notes") or ""
 
-            if latest and latest.get("event") == "JOB_RETURNED" and job.get("status") == "O":
-                reason = "Returned by Requester"
-                since = str(latest.get("ts") or "")[:10]
-                notes = latest.get("note") or job.get("remarks") or notes
-            elif _is_suspended(job):
-                pending_events = [
-                    event for event in history
-                    if event.get("event") == "JOB_PENDING"
-                    or (event.get("event") == "JOB_STATUS" and event.get("new_value") == "P")
-                ]
-                pending_event = pending_events[-1] if pending_events else None
-                since = str(pending_event.get("ts") or "")[:10] if pending_event else None
-                duration = _days_between(since, today)
-                if duration >= 14:
-                    reason = "Suspended for 14+ days"
-                    notes = job.get("remarks") or job.get("notes") or ""
-            if reason:
-                duration = _days_between(since, today)
-                attention_rows.append({
-                    "doc_no": job.get("doc_no"),
-                    "equip": job.get("equip"),
-                    "reason": reason,
-                    "duration": duration,
-                    "priority": job.get("priority") or "—",
-                    "notes": notes,
-                })
+        if latest and latest.get("event") == "JOB_RETURNED" and job.get("status") == "O":
+            reason = "Returned by Requester"
+            since = str(latest.get("ts") or "")[:10]
+            notes = latest.get("note") or job.get("remarks") or notes
+        elif _is_suspended(job):
+            pending_events = [
+                event for event in history
+                if event.get("event") == "JOB_PENDING"
+                or (event.get("event") == "JOB_STATUS" and event.get("new_value") == "P")
+            ]
+            pending_event = pending_events[-1] if pending_events else None
+            since = str(pending_event.get("ts") or "")[:10] if pending_event else None
+            duration = _days_between(since, today)
+            if duration >= 14:
+                reason = "Suspended for 14+ days"
+                notes = job.get("remarks") or job.get("notes") or ""
+        if reason:
+            duration = _days_between(since, today)
+            attention_rows.append({
+                "doc_no": job.get("doc_no"),
+                "equip": job.get("equip"),
+                "reason": reason,
+                "duration": duration,
+                "priority": job.get("priority") or "—",
+                "notes": notes,
+            })
     attention_rows = _sort_operational_rows(attention_rows, "duration")
 
     # Render only non-empty tables; Home is a read-only operational view, not a transaction page.
