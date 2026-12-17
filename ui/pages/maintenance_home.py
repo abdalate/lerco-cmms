@@ -336,12 +336,12 @@ def render_maintenance_home(
             waiting_on = "Maintenance Planning"
         elif status == "Under Review":
             start_time = source.get("reviewed_at") or source.get("submitted_at") or source.get("doc_date")
-            elapsed_days = _working_days_between(start_time)
-            limit = float(limits["processing_days"])
-            if elapsed_days <= limit:
+            elapsed = _working_hours_between(start_time)
+            limit = float(limits["processing_hours"])
+            if elapsed is None or elapsed <= limit:
                 continue
             reason = "Planning Processing Overdue"
-            duration_days = elapsed_days
+            duration_days = int(elapsed // 24)
             waiting_on = "Maintenance Planning"
         else:
             continue
