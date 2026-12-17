@@ -324,6 +324,8 @@ def render_maintenance_home(
         requester_code = job.get("requesting_dept")
         if requester_code == dept:
             waiting_on = f"{department_name} (Requester)"
+        elif requester_code == "OTH":
+            waiting_on = "Maintenance Planning (External Request)"
         else:
             waiting_on = db.dept_en(requester_code) or job.get("requesting_entity") or "Requesting Department"
         reason = "Awaiting Requester Acceptance"
@@ -436,7 +438,7 @@ def render_maintenance_home(
                 service.get("pending_note") or service.get("remarks") or service.get("notes") or "",
             )
 
-    # 5. Inspection stages that are currently waiting on Planning.
+    # 6. Inspection stages that are currently waiting on Planning.
     # Resolve the original WR so only its requesting department sees the dependency.
     wrs_by_reference = {
         request.get("reference"): request
@@ -470,7 +472,7 @@ def render_maintenance_home(
             inspection.get("notes") or inspection.get("description") or "",
         )
 
-    # 5. Inspection-based Work Requests that are complete and await explicit
+    # 7. Inspection-based Work Requests that are complete and await explicit
     # closure by their original requesting department.
     for request in (wr_model.get("work_requests_follow_up") or []):
         if request.get("requesting_dept") != dept:
