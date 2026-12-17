@@ -62,6 +62,35 @@ def render_maintenance_home(
         and not job.get("close_reason")
     ]
 
+    # Read the latest relevant workflow events once; they distinguish a genuinely
+    # suspended order from a ready order (both use the database's Pending status).
+    events_by_doc = {}
+    if open_jobs:
+        doc_nos = [job["doc_no"] for job in open_jobs]
+        marks = ",".join("?" for _ in doc_nos)
+        events = db.query(
+            "SELECT doc_no, ts, event, note, new_value FROM events "
+            f"WHERE doc_no IN ({marks}) AND event IN "
+            "('JOB_RETURNED','JOB_PENDING','JOB_STATUS','JOB_STARTED','JOB_REOPENED') "
+            "ORDER BY ts, id",
+            tuple(doc_nos),
+        )
+        for event in events:
+            events_by_doc.setdefault(event["doc_no"], []).append(event)
+
+    def _is_suspended(job):
+        history = events_by_doc.get(job.get("doc_no"), [])
+        latest = history[-1] if history else None
+        return bool(
+            job.get("status") == "P"
+            and job.get("stock_checked")
+            and latest
+            and (
+                latest.get("event") == "JOB_PENDING"
+                or (latest.get("event") == "JOB_STATUS" and latest.get("new_value") == "P")
+            )
+        )
+
     # 1. Open Work Orders — includes stock-check, ready, in-progress and suspended orders.
     open_rows = job_rows(open_jobs)
     open_table = []
@@ -70,8 +99,10 @@ def render_maintenance_home(
             current_status = "In Progress"
         elif not job.get("stock_checked"):
             current_status = "Awaiting Stock Check"
-        else:
+        elif _is_suspended(job):
             current_status = "Suspended"
+        else:
+            current_status = "Ready for Execution"
         open_table.append({
             "doc_no": job.get("doc_no"),
             "equip": job.get("equip"),
@@ -126,22 +157,7 @@ def render_maintenance_home(
 
     # 4. Needs Attention — requester returns, or continuous suspension for 14+ days.
     attention_rows = []
-    attention_source = open_jobs
-    if attention_source:
-        doc_nos = [job["doc_no"] for job in attention_source]
-        marks = ",".join("?" for _ in doc_nos)
-        events = db.query(
-            "SELECT doc_no, ts, event, note, new_value FROM events "
-            f"WHERE doc_no IN ({marks}) AND event IN "
-            "('JOB_RETURNED','JOB_PENDING','JOB_STATUS','JOB_STARTED','JOB_REOPENED') "
-            "ORDER BY ts, id",
-            tuple(doc_nos),
-        )
-        events_by_doc = {}
-        for event in events:
-            events_by_doc.setdefault(event["doc_no"], []).append(event)
-
-        for job in open_rows:
+    for job in open_rows:
             history = events_by_doc.get(job["doc_no"], [])
             latest = history[-1] if history else None
             reason = None
@@ -152,17 +168,14 @@ def render_maintenance_home(
                 reason = "Returned by Requester"
                 since = str(latest.get("ts") or "")[:10]
                 notes = latest.get("note") or job.get("remarks") or notes
-            elif job.get("status") == "P" and job.get("stock_checked"):
+            elif _is_suspended(job):
                 pending_events = [
                     event for event in history
                     if event.get("event") == "JOB_PENDING"
                     or (event.get("event") == "JOB_STATUS" and event.get("new_value") == "P")
                 ]
                 pending_event = pending_events[-1] if pending_events else None
-                since = (
-                    str(pending_event.get("ts") or "")[:10] if pending_event
-                    else str(job.get("updated_at") or job.get("doc_date") or "")[:10]
-                )
+                since = str(pending_event.get("ts") or "")[:10] if pending_event else None
                 duration = _days_between(since, today)
                 if duration >= 14:
                     reason = "Suspended for 14+ days"
