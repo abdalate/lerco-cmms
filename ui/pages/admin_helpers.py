@@ -180,8 +180,9 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
             )
             weekday_values = {}
             weekday_columns = st.columns(4)
+            weekend_columns = st.columns(3)
             for weekday in range(7):
-                column = weekday_columns[weekday] if weekday < 4 else st.columns(3)[weekday - 4]
+                column = weekday_columns[weekday] if weekday < 4 else weekend_columns[weekday - 4]
                 weekday_values[weekday] = column.checkbox(
                     f"{weekday_labels[weekday]} is a working day",
                     value=latest_version.get(weekday, False),
