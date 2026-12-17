@@ -2379,6 +2379,131 @@ def list_department_working_dates(dept, start_date, end_date):
     return working_dates
 
 
+def list_department_work_calendar(dept):
+    """Return saved weekly calendar versions for one department."""
+    return query(
+        "SELECT dept,weekday,is_workday,effective_from,updated_by,updated_at "
+        "FROM department_work_calendar WHERE dept=? "
+        "ORDER BY effective_from DESC, weekday",
+        (dept,),
+    )
+
+
+def admin_set_department_work_calendar(admin_token, dept, weekday_values, effective_from):
+    """Save a complete seven-day department calendar version; Admin only."""
+    if dept not in DAILY_WORKDAY_DEPARTMENTS:
+        raise ValueError("Select a valid maintenance department")
+    effective_day = _iso(_as_date(effective_from))
+    if not isinstance(weekday_values, dict) or set(weekday_values) != set(range(7)):
+        raise ValueError("A working-day value is required for all seven weekdays")
+    normalized = {}
+    for weekday, value in weekday_values.items():
+        if value not in (True, False, 0, 1):
+            raise ValueError("Each weekday must be marked as working or non-working")
+        normalized[int(weekday)] = int(bool(value))
+
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        old_rows = conn.execute(
+            "SELECT weekday,is_workday FROM department_work_calendar "
+            "WHERE dept=? AND effective_from=? ORDER BY weekday",
+            (dept, effective_day),
+        ).fetchall()
+        old_value = {str(row["weekday"]): int(row["is_workday"]) for row in old_rows}
+        for weekday, is_workday in normalized.items():
+            conn.execute(
+                "INSERT INTO department_work_calendar"
+                "(dept,weekday,is_workday,effective_from,updated_by) "
+                "VALUES(?,?,?,?,?) ON CONFLICT(dept,weekday,effective_from) "
+                "DO UPDATE SET is_workday=excluded.is_workday,"
+                "updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",
+                (dept, weekday, is_workday, effective_day, admin["username"]),
+            )
+        new_value = {str(key): value for key, value in normalized.items()}
+        if old_value != new_value:
+            conn.execute(
+                "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) "
+                "VALUES(?,?,?,?,?)",
+                (admin["username"], "DEPARTMENT_WORK_CALENDAR_UPDATED", dept,
+                 json.dumps(old_value, sort_keys=True), json.dumps(new_value, sort_keys=True)),
+            )
+    return list_department_work_calendar(dept)
+
+
+def list_department_calendar_exceptions(dept):
+    """Return explicitly excluded working dates for one department."""
+    return query(
+        "SELECT dept,exception_date,reason,updated_by,updated_at "
+        "FROM department_calendar_exceptions WHERE dept=? ORDER BY exception_date DESC",
+        (dept,),
+    )
+
+
+def admin_set_department_calendar_exception(admin_token, dept, exception_date, reason):
+    """Add or update a department-specific non-working date; Admin only."""
+    if dept not in DAILY_WORKDAY_DEPARTMENTS:
+        raise ValueError("Select a valid maintenance department")
+    day = _iso(_as_date(exception_date))
+    note = " ".join((reason or "").split())
+    if not note:
+        raise ValueError("Enter a reason for the department calendar exception")
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        existing = conn.execute(
+            "SELECT reason FROM department_calendar_exceptions "
+            "WHERE dept=? AND exception_date=?",
+            (dept, day),
+        ).fetchone()
+        old_value = existing["reason"] if existing else None
+        conn.execute(
+            "INSERT INTO department_calendar_exceptions"
+            "(dept,exception_date,reason,updated_by) VALUES(?,?,?,?) "
+            "ON CONFLICT(dept,exception_date) DO UPDATE SET reason=excluded.reason,"
+            "updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",
+            (dept, day, note, admin["username"]),
+        )
+        if old_value != note:
+            conn.execute(
+                "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) "
+                "VALUES(?,?,?,?,?)",
+                (admin["username"], "DEPARTMENT_CALENDAR_EXCEPTION_SET", dept,
+                 old_value, f"{day}: {note}"),
+            )
+    return list_department_calendar_exceptions(dept)
+
+
+def admin_delete_department_calendar_exception(admin_token, dept, exception_date):
+    """Remove a department-specific non-working date; Admin only."""
+    if dept not in DAILY_WORKDAY_DEPARTMENTS:
+        raise ValueError("Select a valid maintenance department")
+    day = _iso(_as_date(exception_date))
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        existing = conn.execute(
+            "SELECT reason FROM department_calendar_exceptions "
+            "WHERE dept=? AND exception_date=?",
+            (dept, day),
+        ).fetchone()
+        if existing:
+            conn.execute(
+                "DELETE FROM department_calendar_exceptions WHERE dept=? AND exception_date=?",
+                (dept, day),
+            )
+            conn.execute(
+                "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) "
+                "VALUES(?,?,?,?,?)",
+                (admin["username"], "DEPARTMENT_CALENDAR_EXCEPTION_REMOVED", dept,
+                 f"{day}: {existing['reason']}", None),
+            )
+    return list_department_calendar_exceptions(dept)
+
+
 def get_daily_workday_type(work_date):
     """Return the single shared workday classification for all four departments."""
     day = _iso(work_date)
