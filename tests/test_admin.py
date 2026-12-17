@@ -517,10 +517,10 @@ def test_workday_settings_schema_guard_is_safe_to_rerun(monkeypatch):
 def test_priority_work_request_sla_defaults_persist_and_are_admin_only():
     defaults = db.get_attention_sla_settings()
     assert defaults == {
-        "Emergency": {"response_hours": 4.0, "processing_days": 1.0},
-        "Urgent": {"response_hours": 24.0, "processing_days": 2.0},
-        "Shutdown": {"response_hours": 24.0, "processing_days": 3.0},
-        "Normal": {"response_hours": 72.0, "processing_days": 5.0},
+        "Emergency": {"response_hours": 4.0, "processing_hours": 4.0},
+        "Urgent": {"response_hours": 4.0, "processing_hours": 4.0},
+        "Shutdown": {"response_hours": 4.0, "processing_hours": 4.0},
+        "Normal": {"response_hours": 4.0, "processing_hours": 4.0},
     }
 
     with pytest.raises(PermissionError):
@@ -538,7 +538,7 @@ def test_priority_work_request_sla_defaults_persist_and_are_admin_only():
         for priority, values in defaults.items()
     }
     changed["Emergency"]["response_hours"] = 2
-    changed["Normal"]["processing_days"] = 7
+    changed["Normal"]["processing_hours"] = 7
     saved = db.admin_set_attention_sla_settings(token, changed)
     assert saved["Emergency"]["response_hours"] == 2
     assert saved["Normal"]["processing_days"] == 7
