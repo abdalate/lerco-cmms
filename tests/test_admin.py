@@ -541,7 +541,7 @@ def test_priority_work_request_sla_defaults_persist_and_are_admin_only():
     changed["Normal"]["processing_hours"] = 7
     saved = db.admin_set_attention_sla_settings(token, changed)
     assert saved["Emergency"]["response_hours"] == 2
-    assert saved["Normal"]["processing_days"] == 7
+    assert saved["Normal"]["processing_hours"] == 7
     # Values are stored in the shared settings table and survive a fresh read.
     assert db.get_attention_sla_settings() == saved
 
