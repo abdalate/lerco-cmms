@@ -381,6 +381,47 @@ def render_maintenance_home(
             wr.get("priority") or "—", wr.get("notes") or "",
         )
 
+    # 5. Service Requests raised for this department: returned requests
+    # wait on Planning, while completed requests wait on requester acceptance.
+    service_follow_up = db.query(
+        "SELECT sr.*, "
+        "(SELECT e.ts FROM events e WHERE e.doc_no=sr.doc_no "
+        "AND e.event='SR_COMPLETED' ORDER BY e.id DESC LIMIT 1) AS completed_at, "
+        "(SELECT e.ts FROM events e WHERE e.doc_no=sr.doc_no "
+        "AND e.event='SR_RETURNED' ORDER BY e.id DESC LIMIT 1) AS returned_at, "
+        "(SELECT e.note FROM events e WHERE e.doc_no=sr.doc_no "
+        "AND e.event='SR_RETURNED' ORDER BY e.id DESC LIMIT 1) AS return_note "
+        "FROM service_requests sr WHERE sr.requesting_dept=? "
+        "AND (sr.status='O' OR (sr.status='C' AND sr.accepted_date IS NULL)) "
+        "ORDER BY sr.doc_date, sr.doc_no",
+        (dept,),
+    )
+    for service in service_follow_up:
+        equip = db.equipment_label(
+            service.get("tag_no"), service.get("equipment_name"), service.get("location")
+        ) or "—"
+        if service.get("status") == "C" and not service.get("accepted_date"):
+            waiting_days = _days_between(
+                service.get("completed_at") or service.get("doc_date"), today
+            )
+            reason = "Service Completed — Awaiting Requester Acceptance"
+            if waiting_days >= acceptance_target_days:
+                reason += " — Overdue"
+            _attention_item(
+                service.get("doc_no"), "Service Request", equip,
+                reason, f"{department_name} (Requester)", waiting_days,
+                service.get("priority"), service.get("remarks") or service.get("notes") or "",
+            )
+        elif service.get("status") == "O" and service.get("returned_at"):
+            _attention_item(
+                service.get("doc_no"), "Service Request", equip,
+                "Service Request Returned — Planning Action Required",
+                "Maintenance Planning",
+                _days_between(service.get("returned_at"), today),
+                service.get("priority"),
+                service.get("return_note") or service.get("remarks") or service.get("notes") or "",
+            )
+
     # 5. Inspection stages that are currently waiting on Planning.
     # Resolve the original WR so only its requesting department sees the dependency.
     wrs_by_reference = {
