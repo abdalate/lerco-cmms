@@ -225,7 +225,9 @@ def render_maintenance_home(
         if not rows:
             continue
         st.subheader(title)
-        show_df(rows, columns, height=table_height(len(rows), 360))
+        # Home tables show at most 10 rows; larger queues scroll internally.
+        visible_rows = min(len(rows), 10)
+        show_df(rows, columns, height=table_height(visible_rows, 400))
         rendered += 1
 
     if not rendered:
