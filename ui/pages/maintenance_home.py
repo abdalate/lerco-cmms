@@ -234,7 +234,11 @@ def render_maintenance_home(
             st.info(empty_messages.get(title, "No records to display."))
             return
         visible_rows = min(len(rows), 10)
-        show_df(rows, columns, height=table_height(visible_rows, 400), filter_rows=False, auto_fit=True)
+        show_df(
+            rows, columns, height=table_height(visible_rows, 400),
+            filter_rows=False,
+            auto_fit=("Document No.", "Date", "Priority", "Age (Days)", "Status", "Attention Status"),
+        )
 
     # Needs Attention is a subset of Department Follow-up and remains at the top.
     _render_home_table(sections[0])
