@@ -17,7 +17,7 @@ python tools/uat_data/generate_uat_data.py
 يستخدم التقويم الافتراضي أسبوع عمل من الأحد إلى الخميس، والجمعة والسبت عطلة. أرقام أيام الأسبوع تتبع Python: الاثنين=0 والأحد=6. لتغييرها:
 
 ```bat
-python tools/uat_data/generate_uat_data.py --workdays 6,0,1,2,3
+python tools/uat_data/generate_uat_data.py --workdays 0,1,2,3,4
 ```
 
 إذا أردت إعادة إنشاء قاعدة UAT التي أنشأها هذا المولد فقط، أغلق التطبيق أولاً ثم نفّذ:
