@@ -115,13 +115,21 @@ def create_table_helpers(*, st, pd, _show_blank, fmt_prio, _h, rerun_current_pag
         df = _show_blank(df)
         column_config = {}
         if auto_fit:
-            # Estimate each visible column width from its header and displayed values.
-            # Clamp widths to keep long notes/descriptions from dominating the table.
+            # Auto-fit only explicitly selected compact columns. Long narrative
+            # fields keep a predictable width and never expand the whole table.
+            fit_columns = (
+                set(auto_fit) if isinstance(auto_fit, (list, tuple, set))
+                else set(df.columns)
+            )
             for column in df.columns:
-                values = [str(value) for value in df[column].dropna().tolist()]
-                longest = max([len(str(column))] + [len(value) for value in values[:10]])
-                width = max(90, min(360, longest * 8 + 28))
-                column_config[column] = st.column_config.Column(width=width)
+                if column in fit_columns:
+                    values = [str(value) for value in df[column].dropna().tolist()]
+                    longest = max([len(str(column))] + [len(value) for value in values])
+                    width = max(90, min(240, longest * 7 + 28))
+                    column_config[column] = st.column_config.Column(width=width)
+                elif column in ("Description", "Notes"):
+                    column_config[column] = st.column_config.Column(width="large")
+
         st.dataframe(
             style_priority_df(df), hide_index=True, width="stretch",
             height=height or _h(len(df)), column_config=column_config,
