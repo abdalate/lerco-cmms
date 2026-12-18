@@ -179,6 +179,65 @@ def test_wr_to_wo_to_acceptance(today):
         db.set_job_status(wo, "O", 10, actor="M")
 
 
+def test_material_availability_decision_sets_pending_or_starts_execution(today):
+    wr = db.create_wr(today, "REF", "M", "Material availability decision",
+                      tag_no="MATERIAL-DECISION-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Material availability decision",
+                       wr_no=wr, actor="PLN", requesting_dept="REF",
+                       tag_no="MATERIAL-DECISION-01")
+
+    with pytest.raises(ValueError, match="reason"):
+        db.confirm_work_order_materials(wo, False, actor="M")
+
+    reason = "Required seal kit is not available in stores"
+    db.confirm_work_order_materials(wo, False, reason=reason, actor="M")
+    pending = db.get_job(wo)
+    assert pending["status"] == "P"
+    assert pending["stock_checked"] == 0
+    assert pending["remarks"] == reason
+    events = db.timeline(wo)
+    assert any(
+        event["event"] == "WO_MATERIALS_UNAVAILABLE"
+        and event["note"] == reason
+        for event in events
+    )
+    assert any(
+        event["event"] == "JOB_PENDING"
+        and event["field"] == "Material availability"
+        for event in events
+    )
+
+    db.confirm_work_order_materials(wo, True, actor="M")
+    started = db.get_job(wo)
+    assert started["status"] == "O"
+    assert started["stock_checked"] == 1
+    events = db.timeline(wo)
+    assert any(event["event"] == "WO_MATERIALS_AVAILABLE" for event in events)
+    assert any(event["event"] == "JOB_STARTED" for event in events)
+
+
+def test_unaccepted_work_order_is_not_automatically_closed(today):
+    wr = db.create_wr(today, "REF", "M", "No administrative closure",
+                      tag_no="NO-AUTO-CLOSE-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "No administrative closure",
+                       wr_no=wr, actor="PLN", requesting_dept="REF",
+                       tag_no="NO-AUTO-CLOSE-01")
+    db.set_stock_checked(wo, True, actor="M")
+    db.set_job_status(wo, "O", 50, actor="M")
+    db.set_job_status(wo, "C", 100, remarks="Work completed", actor="M")
+    with db.tx() as conn:
+        conn.execute(
+            "UPDATE jobs SET completed_at=? WHERE doc_no=?",
+            ((datetime.now() - timedelta(days=30)).isoformat(timespec="seconds"), wo),
+        )
+
+    assert db.auto_close_unaccepted_jobs(now=datetime.now() + timedelta(days=30)) == 0
+    job = db.get_job(wo)
+    assert job["status"] == "C"
+    assert job["accepted_date"] is None
+    assert job["auto_closed_at"] is None
+
+
 def test_job_return_reason_is_visible_and_return_history_is_preserved(today):
     wr = db.create_wr(today, "REF", "M", "Requester return reason",
                       tag_no="RETURN-REASON-01", actor="REF")
