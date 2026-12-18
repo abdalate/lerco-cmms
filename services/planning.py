@@ -8,6 +8,11 @@ from datetime import datetime
 from services.work_order_state import work_order_state
 
 
+def _work_order_followup_state(row, pending_since=None):
+    """Compatibility wrapper for the shared Work Order follow-up state rules."""
+    return work_order_state(row, pending_since)
+
+
 def _parse_event_time(value):
     try:
         return datetime.strptime(str(value), "%Y-%m-%d %H:%M")
