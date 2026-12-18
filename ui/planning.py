@@ -4,7 +4,6 @@ Analytical indicators remain on Dashboard. This page only lists records
 that currently require Planning follow-up.
 """
 from datetime import date
-import unicodedata
 
 import pandas as pd
 
@@ -75,24 +74,9 @@ def _render_home_table(st, rows, columns, *, key, empty_message, auto_fit=()):
     config = {}
     for column in frame.columns:
         if column in fit_columns:
-            values = [str(value) for value in frame[column].dropna().tolist()]
-
-            def visual_chars(value):
-                # Count wide glyphs (including Arabic presentation widths)
-                # more accurately than a simple character count.
-                return sum(
-                    2 if unicodedata.east_asian_width(char) in ("W", "F")
-                    else 1
-                    for char in value
-                )
-
-            longest = max(
-                [visual_chars(str(column))] +
-                [visual_chars(value) for value in values]
-            )
-            # Fit the selected column to its longest displayed value/header.
-            # Do not cap the width: clipping defeats the requested Auto Fit.
-            width = max(96, longest * 8 + 40)
+            # Streamlit content width sizes this individual column to its
+            # displayed contents; it does not change the dataframe viewport.
+            width = "content"
         else:
             width = width_map.get(column, 115)
         config[column] = st.column_config.Column(width=width)
