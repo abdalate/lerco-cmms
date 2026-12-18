@@ -198,7 +198,7 @@ def main():
             if day < calendar_start:
                 continue
             for dept, values in {
-                "M": dict(supervisors=3, technicians=16, leave_n=1, absent=2, sick=1, contract=2),
+                "M": dict(supervisors=3, technicians=14, leave_n=1, absent=1, sick=1, contract=2),
                 "E": dict(supervisors=2, technicians=9, leave_n=1, absent=1, sick=1, contract=1),
                 "I": dict(supervisors=2, technicians=8, leave_n=1, absent=1, sick=0, contract=1),
             }.items():
