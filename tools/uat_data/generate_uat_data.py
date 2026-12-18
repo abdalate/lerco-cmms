@@ -192,8 +192,9 @@ def main():
 
         # Seed recent attendance so maintenance labour entries can be validated against capacity.
         manpower_days = set()
+        attendance_end = most_recent_workday(today, workdays)
         for offset in range(24, -1, -1):
-            day = add_workdays(today, -offset, workdays)
+            day = add_workdays(attendance_end, -offset, workdays)
             if day < calendar_start:
                 continue
             for dept, values in {
@@ -280,7 +281,7 @@ def main():
             expected_reason="Planning response overdue",
         )
 
-        recent_day = today if today.weekday() in workdays else most_recent_workday(today, workdays)
+        recent_day = most_recent_workday(today, workdays)
         recent_hour = max(0, datetime.now().hour - 2) if recent_day == today else 21
         review_hour = min(23, recent_hour + 1)
 
@@ -573,7 +574,25 @@ def main():
             "One-day Job Card example",
         ))
 
+        # Anchor the two "within SLA" examples close to the real execution time,
+        # so they remain within the four-hour threshold even if the generator is
+        # run at a different hour on another day.
+        if recent_day == today:
+            now_for_sla = datetime.now().replace(microsecond=0)
+            recent_submit_at = (now_for_sla - timedelta(hours=1)).isoformat(sep=" ")
+            recent_review_at = (now_for_sla - timedelta(minutes=30)).isoformat(sep=" ")
+        else:
+            recent_submit_at = datetime.combine(recent_day, time(21, 0)).isoformat(sep=" ")
+            recent_review_at = datetime.combine(recent_day, time(22, 0)).isoformat(sep=" ")
         with db.tx() as conn:
+            conn.execute(
+                "UPDATE work_requests SET submitted_at=? WHERE doc_no=?",
+                (recent_submit_at, wr_m_new_recent),
+            )
+            conn.execute(
+                "UPDATE work_requests SET submitted_at=?, reviewed_at=? WHERE doc_no=?",
+                (recent_submit_at, recent_review_at, wr_m_study_recent),
+            )
             conn.executemany(
                 "INSERT INTO uat_scenarios(scenario_key,document_no,expected_queue,expected_reason,scenario_note) "
                 "VALUES(?,?,?,?,?)",
