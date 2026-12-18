@@ -216,6 +216,29 @@ def test_material_availability_decision_sets_pending_or_starts_execution(today):
     assert any(event["event"] == "JOB_STARTED" for event in events)
 
 
+def test_planning_needs_attention_shows_material_pending_reason(today):
+    wr = db.create_wr(today, "REF", "M", "Planning material follow-up",
+                      tag_no="PLANNING-MATERIAL-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Planning material follow-up",
+                       wr_no=wr, actor="PLN", requesting_dept="REF",
+                       tag_no="PLANNING-MATERIAL-01")
+    reason = "Special bearing is not available"
+    db.confirm_work_order_materials(wo, False, reason=reason, actor="M")
+
+    model = build_planning_view_model(
+        cdb=lambda name: db.planning_overview(),
+        db=db,
+        job_rows=[],
+        fmt_prio=lambda value: value or "—",
+        fmt_status=lambda value: value or "—",
+    )
+    alert = next(item for item in model["needs_attention"]
+                 if item.get("reference") == wo)
+    assert "materials unavailable" in alert["reason"].lower()
+    assert alert["notes"] == reason
+    assert alert["duration_days"] is not None
+
+
 def test_unaccepted_work_order_is_not_automatically_closed(today):
     wr = db.create_wr(today, "REF", "M", "No administrative closure",
                       tag_no="NO-AUTO-CLOSE-01", actor="REF")
