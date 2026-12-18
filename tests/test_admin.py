@@ -305,7 +305,31 @@ def test_non_working_day_requires_balanced_manpower_but_not_normal_capacity():
 
     capacity = db.get_daily_labor_capacity(day, "M")
     assert capacity["is_non_working_day"] is True
-    assert capacity["attendance_required"] is False
+    assert capacity["attendance_required"] is True
+    assert capacity["has_manpower"] is True
+
+    # Admin reclassifies the already-recorded day as a normal workday.
+    # The original manpower distribution must remain intact and become
+    # available for ordinary daily-capacity calculations.
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+    db.admin_set_daily_workday_type(
+        day, "NORMAL", token, "Verified that the date was a normal workday"
+    )
+    db.admin_logout(token)
+
+    corrected = db.get_daily_labor_capacity(day, "M")
+    saved_manpower = db.get_manpower(day, "M")
+    assert corrected["is_non_working_day"] is False
+    assert corrected["attendance_required"] is True
+    assert corrected["has_manpower"] is True
+    assert corrected["technicians"] == 2
+    assert corrected["capacity"] == 10
+    assert saved_manpower["approved"] == 5
+    assert saved_manpower["technicians"] == 2
+    assert saved_manpower["supervisors"] == 1
+    assert saved_manpower["shift_rest"] == 2
+    assert saved_manpower["contract"] == 2
 
 def test_auto_classifies_only_inactive_past_days_as_non_working(monkeypatch):
     from datetime import date, datetime, timedelta
