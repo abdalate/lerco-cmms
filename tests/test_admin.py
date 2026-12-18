@@ -331,6 +331,20 @@ def test_non_working_day_requires_balanced_manpower_but_not_normal_capacity():
     assert saved_manpower["shift_rest"] == 2
     assert saved_manpower["contract"] == 2
 
+    # Reclassifying the same date back to a non-working day also preserves
+    # the manpower record and only changes the capacity treatment.
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+    db.admin_set_daily_workday_type(
+        day, "NON_WORKING", token, "Verified that the date was a non-working day"
+    )
+    db.admin_logout(token)
+    restored = db.get_daily_labor_capacity(day, "M")
+    assert restored["is_non_working_day"] is True
+    assert restored["attendance_required"] is True
+    assert restored["has_manpower"] is True
+    assert db.get_manpower(day, "M") == saved_manpower
+
 def test_auto_classifies_only_inactive_past_days_as_non_working(monkeypatch):
     from datetime import date, datetime, timedelta
 
