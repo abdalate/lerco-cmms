@@ -14,8 +14,16 @@ def _work_order_followup_state(row, pending_since=None):
 
 
 def _parse_event_time(value):
+    if not value:
+        return None
+    raw = str(value).strip()
+    for pattern in ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(raw, pattern)
+        except (TypeError, ValueError):
+            pass
     try:
-        return datetime.strptime(str(value), "%Y-%m-%d %H:%M")
+        return datetime.fromisoformat(raw)
     except (TypeError, ValueError):
         return None
 
@@ -51,16 +59,16 @@ def _continuous_pending_starts(db, jobs):
     events = db.query(
         f"SELECT doc_no, ts, event, field FROM events "
         f"WHERE doc_no IN ({placeholders}) "
-        "AND event IN ('JOB_PENDING','JOB_STARTED','JOB_REOPENED') "
+        "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED') "
         "ORDER BY ts, id",
         tuple(candidates),
     )
     active = {}
     for event in events:
         doc_no = event["doc_no"]
-        if event["event"] == "JOB_PENDING":
-            # A first pending reason starts the suspension clock. Later reason
-            # edits do not reset it.
+        if event["event"] in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE"):
+            # Material-unavailable events are also a reliable fallback for older
+            # records where the generic JOB_PENDING event is absent.
             if doc_no not in active:
                 active[doc_no] = event.get("ts")
         elif event["event"] in ("JOB_STARTED", "JOB_REOPENED"):
@@ -128,13 +136,13 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         pending_events = db.query(
             f"SELECT doc_no,ts,event,field,note,actor FROM events "
             f"WHERE doc_no IN ({placeholders}) "
-            "AND event IN ('JOB_PENDING','JOB_STARTED','JOB_REOPENED') ORDER BY ts,id",
+            "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED') ORDER BY ts,id",
             tuple(suspended_now),
         )
         active_pending = {}
         for event in pending_events:
             doc_no = event.get("doc_no")
-            if event.get("event") == "JOB_PENDING":
+            if event.get("event") in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE"):
                 active_pending[doc_no] = event
             elif event.get("event") in ("JOB_STARTED", "JOB_REOPENED"):
                 active_pending.pop(doc_no, None)
