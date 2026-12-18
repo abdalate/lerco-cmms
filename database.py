@@ -1217,26 +1217,69 @@ def get_job(doc_no):
     return r[0] if r else None
 
 
-def set_stock_checked(doc_no, flag, actor=None):
-    _require_daily_workday_type(_today(), actor, "performing the preliminary stock check")
+def confirm_work_order_materials(doc_no, available, reason=None, actor=None):
+    """Record a material-availability decision and move the WO into its matching state."""
+    _require_daily_workday_type(_today(), actor, "confirming Work Order material availability")
+    reason = (reason or "").strip()
+    if not available and not reason:
+        raise ValueError("Enter the reason why the required materials are unavailable")
     with tx() as conn:
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
         if not job:
-            raise ValueError("Document does not exist")
+            raise ValueError("Work Order does not exist")
+        if job["doc_type"] != "WO":
+            raise ValueError("Material availability confirmation applies to Work Orders only")
         if not actor or actor != job["exec_dept"]:
-            raise ValueError("Only the assigned maintenance department can update the stock check")
-        if job["accepted_date"] or job["auto_closed_at"]:
-            raise ValueError("Work Order is finally closed; it cannot be modified")
-        new_flag = 1 if flag else 0
-        old_flag = int(job["stock_checked"] or 0)
-        if new_flag == old_flag:
-            return
-        conn.execute("UPDATE jobs SET stock_checked=?, updated_at=datetime('now') "
-                     "WHERE doc_no=?", (new_flag, doc_no))
-        log_event(conn, doc_no, "WO_INSPECTED" if new_flag else "WO_STOCK_CHECK_REVOKED",
-                  actor or job["exec_dept"],
-                  "Theoretical stock check confirmed" if new_flag else "Theoretical stock check confirmation revoked",
-                  field="Theoretical stock check", old_value=old_flag, new_value=new_flag)
+            raise ValueError("Only the assigned maintenance department can confirm material availability")
+        if job["accepted_date"] or job["auto_closed_at"] or job["status"] == "C":
+            raise ValueError("Completed or finally accepted Work Orders cannot be modified")
+        old_status = job["status"]
+        old_stock_checked = int(job["stock_checked"] or 0)
+        who = actor
+        if available:
+            if old_stock_checked and old_status == "O":
+                return
+            on_date = _today().isoformat()
+            conn.execute(
+                "UPDATE jobs SET stock_checked=1,status='O',start_date=COALESCE(start_date,?),"
+                " updated_at=datetime('now') WHERE doc_no=?",
+                (on_date, doc_no),
+            )
+            log_event(
+                conn, doc_no, "WO_MATERIALS_AVAILABLE", who,
+                "Required materials confirmed available",
+                field="Material availability", old_value="Unavailable" if not old_stock_checked else "Pending",
+                new_value="Available",
+            )
+            if old_status != "O":
+                log_event(conn, doc_no, "JOB_STATUS", who, "Materials available — execution started",
+                          field="Status", old_value=old_status, new_value="O")
+                log_event(conn, doc_no, "JOB_STARTED", who, "Materials available — execution started",
+                          field="Status", old_value=old_status, new_value="O")
+        else:
+            conn.execute(
+                "UPDATE jobs SET stock_checked=0,status='P',progress=0,remarks=?,"
+                " updated_at=datetime('now') WHERE doc_no=?",
+                (reason, doc_no),
+            )
+            log_event(
+                conn, doc_no, "WO_MATERIALS_UNAVAILABLE", who, reason,
+                field="Material availability", old_value="Available" if old_stock_checked else "Not confirmed",
+                new_value="Unavailable",
+            )
+            if old_status != "P" or old_stock_checked:
+                log_event(conn, doc_no, "JOB_STATUS", who, reason,
+                          field="Status", old_value=old_status, new_value="P")
+            log_event(conn, doc_no, "JOB_PENDING", who, reason,
+                      field="Material availability", old_value="Available" if old_stock_checked else old_status,
+                      new_value="Pending — materials unavailable")
+
+
+def set_stock_checked(doc_no, flag, actor=None):
+    """Legacy compatibility: only a positive confirmation is supported."""
+    if not flag:
+        raise ValueError("Stock-check confirmation cannot be revoked separately; record material availability instead")
+    return confirm_work_order_materials(doc_no, True, actor=actor)
 
 
 def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None,
