@@ -305,14 +305,10 @@ def main():
             "M_WR_STUDY_WITHIN_SLA", recent_day, "M", "I",
             "Inspect the control valve position feedback.",
             "valve", "Shutdown", recent_hour,
+            expected_reason="Under Review within processing SLA; stays in Follow-up, not Needs Attention",
         )
         set_clock(recent_day, review_hour, 0)
         db.wr_review(wr_m_study_recent, "STUDY", actor="PLN")
-        scenario_rows.append((
-            "M_WR_STUDY_WITHIN_SLA", wr_m_study_recent, "Needs Attention",
-            "Within processing SLA; should not appear in Needs Attention",
-            "Recent under-review request",
-        ))
 
         wr_m_rejected = make_wr(
             "M_WR_REJECTED", add_workdays(today, -7, workdays), "M", "E",
@@ -329,17 +325,13 @@ def main():
             "M_WR_CONVERTED_TO_WO", add_workdays(today, -6, workdays), "M", "I",
             "Carry out preventive checks on the fire alarm control panel.",
             "fire", "Normal", 9,
+            expected_reason="Converted to a Work Order; original request remains traceable",
         )
         wo_m_request = issue_wo(
             wr_m_converted, add_workdays(today, -6, workdays), "I",
             "Preventive checks on the fire alarm control panel",
         )
         start_wo(wo_m_request, add_workdays(today, -5, workdays), "I", tech_hours=5)
-        scenario_rows.append((
-            "M_WR_CONVERTED_TO_WO", wr_m_converted, "Work Requests Follow-up",
-            "Converted request retained for document traceability",
-            "M request executed by I",
-        ))
 
         # A maintenance-originated request that Planning converts to a thermal-insulation service.
         wr_m_service = make_wr(
@@ -584,6 +576,11 @@ def main():
         else:
             recent_submit_at = datetime.combine(recent_day, time(21, 0)).isoformat(sep=" ")
             recent_review_at = datetime.combine(recent_day, time(22, 0)).isoformat(sep=" ")
+        scenario_keys = [row[0] for row in scenario_rows]
+        duplicate_keys = sorted({key for key in scenario_keys if scenario_keys.count(key) > 1})
+        if duplicate_keys:
+            raise RuntimeError(f"Duplicate UAT scenario keys: {duplicate_keys}")
+
         with db.tx() as conn:
             conn.execute(
                 "UPDATE work_requests SET submitted_at=? WHERE doc_no=?",
