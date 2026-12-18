@@ -103,49 +103,43 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None, render
     execution_documents = view_model.get("open_execution_documents") or []
     attention = view_model.get("needs_attention") or []
 
-    # The two compact follow-up queues share the top row.
-    if work_requests or attention:
-        left, right = st.columns(2, gap="large")
-        with left:
-            if work_requests:
-                st.subheader(f"Work Requests Follow-up ({len(work_requests)})")
-                _render_home_table(
-                    st,
-                    work_requests,
-                    {
-                        "reference": "Work Request",
-                        "equipment_description": "Equipment / Description",
-                        "executing_department": "Executor",
-                        "status": "Current Status",
-                        "action_required": "Required Action",
-                        "priority": "Priority",
-                        "age_days": "Age (Days)",
-                        "notes": "Notes",
-                    },
-                    key="planning_home_work_requests",
-                    empty_message="No work requests require follow-up.",
-                )
-        with right:
-            if attention:
-                st.subheader(f"Needs Attention ({len(attention)})")
-                _render_home_table(
-                    st,
-                    attention,
-                    {
-                        "reference": "Document No.",
-                        "reason": "Reason",
-                        "duration_days": "Duration (Days)",
-                        "priority": "Priority",
-                        "notes": "Notes",
-                    },
-                    key="planning_home_needs_attention",
-                    empty_message="No exceptional items require attention.",
-                )
+    # Keep each operational queue full-width and prioritize exceptional items.
+    if attention:
+        st.subheader(f"Needs Attention ({len(attention)})")
+        _render_home_table(
+            st,
+            attention,
+            {
+                "reference": "Document No.",
+                "reason": "Reason",
+                "duration_days": "Duration (Days)",
+                "priority": "Priority",
+                "notes": "Notes",
+            },
+            key="planning_home_needs_attention",
+            empty_message="No exceptional items require attention.",
+        )
 
-    # Execution documents remain full-width because they carry more columns.
+    if work_requests:
+        st.subheader(f"Work Requests Follow-up ({len(work_requests)})")
+        _render_home_table(
+            st,
+            work_requests,
+            {
+                "reference": "Work Request",
+                "equipment_description": "Equipment / Description",
+                "executing_department": "Executor",
+                "status": "Current Status",
+                "action_required": "Required Action",
+                "priority": "Priority",
+                "age_days": "Age (Days)",
+                "notes": "Notes",
+            },
+            key="planning_home_work_requests",
+            empty_message="No work requests require follow-up.",
+        )
+
     if execution_documents:
-        if work_requests or attention:
-            st.divider()
         st.subheader(f"Open Execution Documents ({len(execution_documents)})")
         _render_home_table(
             st,
