@@ -76,10 +76,10 @@ def _render_home_table(st, rows, columns, *, key, empty_message, auto_fit=()):
         if column in fit_columns:
             values = [str(value) for value in frame[column].dropna().tolist()]
             longest = max([len(str(column))] + [len(value) for value in values])
-            # Planning queues contain compact identifiers/statuses, but some
-            # action labels are longer. Give selected columns enough room for
-            # their actual values instead of clipping them at 240px.
-            width = max(100, min(360, longest * 8 + 36))
+            # Estimate a readable pixel width from the longest displayed
+            # value. Allow wider action/status labels without forcing narrative
+            # columns to expand.
+            width = max(110, min(480, longest * 9 + 44))
         else:
             width = width_map.get(column, 115)
         config[column] = st.column_config.Column(width=width)
@@ -130,7 +130,7 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None, render
             auto_fit=("Document No.", "Duration (Days)", "Priority"),
         )
 
-    if work_requests:
+    def render_work_requests():
         st.subheader(f"Work Requests Follow-up ({len(work_requests)})")
         _render_home_table(
             st,
@@ -149,7 +149,7 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None, render
             auto_fit=("Work Request", "Current Status", "Required Action", "Priority", "Age (Days)"),
         )
 
-    if execution_documents:
+    def render_execution_documents():
         st.subheader(f"Open Execution Documents ({len(execution_documents)})")
         _render_home_table(
             st,
@@ -165,3 +165,16 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None, render
             empty_message="No open execution documents.",
             auto_fit=("Document No.", "Current Status", "Priority", "Age (Days)"),
         )
+
+    # Place the two routine queues side by side on desktop. If only one queue
+    # has records, let it use the full available width.
+    if work_requests and execution_documents:
+        left, right = st.columns(2, gap="medium")
+        with left:
+            render_work_requests()
+        with right:
+            render_execution_documents()
+    elif work_requests:
+        render_work_requests()
+    elif execution_documents:
+        render_execution_documents()
