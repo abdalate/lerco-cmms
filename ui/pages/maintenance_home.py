@@ -214,6 +214,7 @@ def render_maintenance_home(
             "doc_no": "Document No.", "date": "Date",
             "description": "Description", "priority": "Priority",
             "attention_status": "Attention Status", "age_days": "Age (Days)",
+            "notes": "Notes",
         }),
         ("Department Follow-up", follow_up_rows, {
             "doc_no": "Document No.", "date": "Date",
