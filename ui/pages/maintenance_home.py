@@ -142,7 +142,7 @@ def render_maintenance_home(
                 "awaiting_acceptance": "Awaiting Requester Acceptance",
                 "in_progress": "In Progress",
                 "suspended": "Pending",
-                "awaiting_material_confirmation": "Awaiting Material Confirmation",
+                "new": "New",
                 "needs_planning_review": "Closed — Needs Planning Review",
             }.get(state_key, "Ready for Execution")
         elif job.get("status") == "C":
@@ -183,8 +183,8 @@ def render_maintenance_home(
             attention_status = "Returned by Requester"
             state_start = latest.get("ts")
             attention_notes = latest.get("note") or notes
-        elif _work_order_state(job)[1] == "awaiting_material_confirmation":
-            attention_status = "Awaiting Material Confirmation"
+        elif _work_order_state(job)[1] == "new":
+            attention_status = "New — Awaiting Material Confirmation"
             state_start = _event_date(history, "WO_ISSUED") or job.get("doc_date")
         elif (
             _work_order_state(job)[1] == "suspended"
