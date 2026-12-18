@@ -128,7 +128,6 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None, render
             {
                 "reference": "Work Request",
                 "equipment_description": "Equipment / Description",
-                "executing_department": "Executor",
                 "status": "Current Status",
                 "action_required": "Required Action",
                 "priority": "Priority",
@@ -146,8 +145,6 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None, render
             execution_documents,
             {
                 "reference": "Document No.",
-                "work_request": "Work Request",
-                "executing_party": "Executor",
                 "work_equipment": "Equipment / Description",
                 "status": "Current Status",
                 "priority": "Priority",
