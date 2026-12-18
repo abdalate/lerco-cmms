@@ -117,6 +117,14 @@ def test_open_work_order_statuses_follow_material_availability_and_pending_state
     }) == ("In Progress", "in_progress")
 
 
+def test_parse_event_time_accepts_sqlite_second_precision_timestamps():
+    from services.planning import _parse_event_time
+
+    parsed = _parse_event_time("2026-12-18 09:30:45")
+    assert parsed is not None
+    assert parsed.strftime("%Y-%m-%d %H:%M:%S") == "2026-12-18 09:30:45"
+
+
 def test_age_days_uses_calendar_dates_and_never_returns_negative_values():
     from datetime import date
     from services.planning import _age_days
