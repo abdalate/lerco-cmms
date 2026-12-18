@@ -5,6 +5,8 @@ This module does not import Streamlit and does not change database records.
 """
 from datetime import datetime
 
+from services.work_order_state import work_order_state
+
 
 def _parse_event_time(value):
     try:
@@ -24,21 +26,6 @@ def _age_days(value, today):
     return max(0, (today - item_day).days)
 
 
-def _work_order_followup_state(row, pending_since=None):
-    """Return the current follow-up label for a WO, or None if finally closed."""
-    if row.get("status") == "C":
-        if row.get("close_reason"):
-            return "Closed — Needs Planning Review", "needs_planning_review"
-        if not row.get("accepted_date") and not row.get("auto_closed_at"):
-            return "Completed — Awaiting Requester Acceptance", "awaiting_acceptance"
-        return None, None
-    if row.get("status") == "O":
-        return "In Progress", "in_progress"
-    if pending_since:
-        return "Suspended", "suspended"
-    if not row.get("stock_checked"):
-        return "Awaiting Initial Stock Check", "awaiting_stock_check"
-    return "Needs Status Review", "needs_status_review"
 
 
 def _continuous_pending_starts(db, jobs):
@@ -409,7 +396,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
     open_work_orders = []
     for row in all_jobs:
         pending_since = pending_starts.get(row["doc_no"])
-        current_status, status_key = _work_order_followup_state(row, pending_since)
+        current_status, status_key = work_order_state(row, pending_since)
         if current_status is None:
             continue
         pending_dt = _parse_event_time(pending_since)
