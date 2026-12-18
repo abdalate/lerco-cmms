@@ -1601,7 +1601,8 @@ def get_daily_labor_capacity(report_date, dept):
     return {
         "day_type": day_type["day_type"] if day_type else None,
         "is_non_working_day": non_working,
-        "attendance_required": not non_working,
+        # Manpower is required and reconciled every day, regardless of calendar type.
+        "attendance_required": True,
         "has_manpower": bool(manpower), "shift_hours": shift,
         "technicians": technicians, "capacity": tech_capacity,
         "used": tech_used, "remaining": tech_capacity - tech_used,
