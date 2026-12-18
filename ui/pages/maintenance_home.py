@@ -2,6 +2,8 @@
 
 from datetime import date, datetime
 
+from services.work_order_state import active_pending_since, work_order_state
+
 
 _PRIORITY_ORDER = {"Emergency": 0, "Urgent": 1, "Shutdown": 2, "Normal": 3, "—": 4, "": 5}
 
@@ -109,22 +111,9 @@ def render_maintenance_home(
         row["priority"] = row["priority"] or source.get("priority") or "—"
         row["notes"] = row["notes"] or source.get("notes") or ""
 
-    def _is_suspended(job):
+    def _work_order_state(job):
         history = events_by_doc.get(job.get("doc_no"), [])
-        status_history = [
-            event for event in history
-            if event.get("event") not in ("WO_INSPECTED", "WO_STOCK_CHECK_REVOKED")
-        ]
-        latest = status_history[-1] if status_history else None
-        return bool(
-            job.get("status") == "P"
-            and job.get("stock_checked")
-            and latest
-            and (
-                latest.get("event") == "JOB_PENDING"
-                or (latest.get("event") == "JOB_STATUS" and latest.get("new_value") == "P")
-            )
-        )
+        return work_order_state(job, active_pending_since(history))
 
     # Department Follow-up: every open WO/JC assigned to this department,
     # plus the department's own Work Requests.
@@ -141,16 +130,22 @@ def render_maintenance_home(
         doc_type = job.get("doc_type")
         if job.get("_home_group") == "waiting_sr":
             current_status = "Awaiting Supporting Service"
+        elif doc_type == "WO":
+            _, state_key = _work_order_state(job)
+            current_status = {
+                "awaiting_acceptance": "Awaiting Requester Acceptance",
+                "in_progress": "In Progress",
+                "suspended": "Pending",
+                "awaiting_stock_check": "Awaiting Stock Check",
+                "needs_status_review": "Ready for Execution",
+                "needs_planning_review": "Closed — Needs Planning Review",
+            }.get(state_key, "Ready for Execution")
         elif job.get("status") == "C":
             current_status = "Awaiting Requester Acceptance"
         elif job.get("status") == "O":
             current_status = "In Progress"
-        elif doc_type == "WO" and not job.get("stock_checked"):
-            current_status = "Awaiting Stock Check"
-        elif doc_type == "WO" and _is_suspended(job):
-            current_status = "Pending"
         else:
-            current_status = "Ready for Execution" if doc_type == "WO" else "Issued — Awaiting Execution"
+            current_status = "Issued — Awaiting Execution"
 
         equip = job.get("equip") or db.equipment_label(
             job.get("tag_no"), job.get("equipment_name"), job.get("location")
@@ -176,17 +171,17 @@ def render_maintenance_home(
         state_start = None
         attention_notes = notes
 
-        if job.get("status") == "C" and not job.get("accepted_date") and not job.get("auto_closed_at"):
+        if _work_order_state(job)[1] == "awaiting_acceptance":
             attention_status = "Awaiting Requester Acceptance"
             state_start = _event_date(history, "JOB_COMPLETED") or job.get("completed_at") or job.get("end_date")
         elif latest and latest.get("event") == "JOB_RETURNED":
             attention_status = "Returned by Requester"
             state_start = latest.get("ts")
             attention_notes = latest.get("note") or notes
-        elif job.get("status") == "P" and not job.get("stock_checked"):
+        elif _work_order_state(job)[1] == "awaiting_stock_check":
             attention_status = "Awaiting Stock Check"
             state_start = _event_date(history, "WO_ISSUED") or job.get("doc_date")
-        elif job.get("status") == "P" and job.get("stock_checked") and not _is_suspended(job):
+        elif _work_order_state(job)[1] == "needs_status_review":
             attention_status = "Ready — Not Started"
             state_start = _event_date(history, "WO_INSPECTED") or job.get("doc_date")
 
