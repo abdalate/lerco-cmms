@@ -100,18 +100,18 @@ def test_accepted_or_administratively_closed_work_order_leaves_follow_up():
     }) == (None, None)
 
 
-def test_open_work_order_statuses_are_separated_by_stock_check_and_suspension():
+def test_open_work_order_statuses_follow_material_availability_and_pending_state():
     from services.planning import _work_order_followup_state
 
     assert _work_order_followup_state({
         "status": "P", "stock_checked": False,
-    }) == ("Awaiting Initial Stock Check", "awaiting_stock_check")
+    }) == ("Awaiting Material Confirmation", "awaiting_material_confirmation")
     assert _work_order_followup_state({
         "status": "P", "stock_checked": True,
-    }) == ("Needs Status Review", "needs_status_review")
+    }) == ("Pending", "suspended")
     assert _work_order_followup_state({
         "status": "P", "stock_checked": True,
-    }, pending_since="2026-12-01 08:00") == ("Suspended", "suspended")
+    }, pending_since="2026-12-01 08:00") == ("Pending", "suspended")
     assert _work_order_followup_state({
         "status": "O",
     }) == ("In Progress", "in_progress")
