@@ -30,7 +30,7 @@ def _filter_status_rows(rows, active_filter, predicates):
     return [row for row in rows if predicate and predicate(row)]
 
 
-def _render_home_table(st, rows, columns, *, key, empty_message):
+def _render_home_table(st, rows, columns, *, key, empty_message, auto_fit=()):
     """Render a compact table and omit it when there is no data."""
     if not rows:
         return
@@ -70,10 +70,16 @@ def _render_home_table(st, rows, columns, *, key, empty_message):
         "Notes": 220,
         "Executor": 120,
     }
-    config = {
-        column: st.column_config.TextColumn(width=width_map.get(column, 115))
-        for column in frame.columns
-    }
+    fit_columns = set(auto_fit)
+    config = {}
+    for column in frame.columns:
+        if column in fit_columns:
+            values = [str(value) for value in frame[column].dropna().tolist()]
+            longest = max([len(str(column))] + [len(value) for value in values])
+            width = max(90, min(240, longest * 7 + 28))
+        else:
+            width = width_map.get(column, 115)
+        config[column] = st.column_config.TextColumn(width=width)
     st.caption(f"{len(rows)} records require follow-up.")
     st.dataframe(
         styled,
@@ -118,6 +124,7 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None, render
             },
             key="planning_home_needs_attention",
             empty_message="No exceptional items require attention.",
+            auto_fit=("Document No.", "Duration (Days)", "Priority"),
         )
 
     if work_requests:
@@ -136,6 +143,7 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None, render
             },
             key="planning_home_work_requests",
             empty_message="No work requests require follow-up.",
+            auto_fit=("Work Request", "Current Status", "Required Action", "Priority", "Age (Days)"),
         )
 
     if execution_documents:
@@ -152,4 +160,5 @@ def render_planning_home(*, st, pd=None, view_model, render_details=None, render
             },
             key="planning_home_execution_documents",
             empty_message="No open execution documents.",
+            auto_fit=("Document No.", "Current Status", "Priority", "Age (Days)"),
         )
