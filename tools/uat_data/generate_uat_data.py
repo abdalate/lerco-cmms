@@ -278,6 +278,7 @@ def main():
             "M_WR_NEW_OVERDUE", old_new_day, "M", "E",
             "Inspect abnormal vibration and verify coupling alignment on the transfer pump.",
             "pump", "Emergency", 8,
+            expected_queue="Work Requests Follow-up + Needs Attention",
             expected_reason="Planning response overdue",
         )
 
@@ -297,6 +298,8 @@ def main():
             "M_WR_STUDY_OVERDUE", study_request_day, "M", "I",
             "Investigate recurring motor trip indication and verify the control signal.",
             "motor", "Urgent", 8,
+            expected_queue="Work Requests Follow-up + Needs Attention",
+            expected_reason="Planning processing overdue after review",
         )
         set_clock(add_workdays(today, -8, workdays), 10, 0)
         db.wr_review(wr_m_study_overdue, "STUDY", actor="PLN")
@@ -314,6 +317,7 @@ def main():
             "M_WR_REJECTED", add_workdays(today, -7, workdays), "M", "E",
             "Review the lighting circuit in the workshop.",
             "motor", "Normal", 8,
+            expected_queue="No active follow-up queue",
             expected_reason="Rejected request; should not remain in the active follow-up queue",
         )
         set_clock(add_workdays(today, -7, workdays), 10, 0)
