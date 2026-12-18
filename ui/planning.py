@@ -4,6 +4,7 @@ Analytical indicators remain on Dashboard. This page only lists records
 that currently require Planning follow-up.
 """
 from datetime import date
+import unicodedata
 
 import pandas as pd
 
@@ -75,11 +76,23 @@ def _render_home_table(st, rows, columns, *, key, empty_message, auto_fit=()):
     for column in frame.columns:
         if column in fit_columns:
             values = [str(value) for value in frame[column].dropna().tolist()]
-            longest = max([len(str(column))] + [len(value) for value in values])
-            # Estimate a readable pixel width from the longest displayed
-            # value. Allow wider action/status labels without forcing narrative
-            # columns to expand.
-            width = max(110, min(480, longest * 9 + 44))
+
+            def visual_chars(value):
+                # Count wide glyphs (including Arabic presentation widths)
+                # more accurately than a simple character count.
+                return sum(
+                    2 if unicodedata.east_asian_width(char) in ("W", "F")
+                    else 1
+                    for char in value
+                )
+
+            longest = max(
+                [visual_chars(str(column))] +
+                [visual_chars(value) for value in values]
+            )
+            # Fit the selected column to its longest displayed value/header.
+            # Do not cap the width: clipping defeats the requested Auto Fit.
+            width = max(96, longest * 8 + 40)
         else:
             width = width_map.get(column, 115)
         config[column] = st.column_config.Column(width=width)
