@@ -202,6 +202,18 @@ def main():
                 "E": dict(supervisors=2, technicians=7, leave_n=1, absent=1, sick=1, contract=1),
                 "I": dict(supervisors=2, technicians=6, leave_n=1, absent=1, sick=0, contract=1),
             }.items():
+                accounted = sum(
+                    values.get(field, 0)
+                    for field in (
+                        "supervisors", "technicians", "leave_n", "absent",
+                        "sick", "in_train", "ex_train", "shift_rest", "other",
+                    )
+                )
+                if accounted != approved_headcount[dept]:
+                    raise RuntimeError(
+                        f"UAT manpower profile for {dept} accounts for {accounted}, "
+                        f"but approved headcount is {approved_headcount[dept]}."
+                    )
                 db.NOW_FN = lambda d=day: datetime.combine(d, time(9, 0))
                 db.save_manpower(day, dept, actor_dept=dept, **values)
                 manpower_days.add((day.isoformat(), dept))
