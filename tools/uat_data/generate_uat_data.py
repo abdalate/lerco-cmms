@@ -412,7 +412,7 @@ def main():
         )
         start_wo(wo_returned, add_workdays(today, -12, workdays), "M", tech_hours=6)
         complete_wo(wo_returned, add_workdays(today, -8, workdays), "M", tech_hours=5)
-        set_clock(today, 10, 0)
+        set_clock(recent_day, 10, 0)
         db.accept_job(
             wo_returned, actor="REF", accept=False,
             note="Vibration remains above the expected operating condition - UAT",
@@ -490,7 +490,7 @@ def main():
         )
         start_wo(wo_accepted, add_workdays(today, -15, workdays), "M", tech_hours=5)
         complete_wo(wo_accepted, add_workdays(today, -13, workdays), "M", tech_hours=5)
-        set_clock(today, 10, 0)
+        set_clock(recent_day, 10, 0)
         db.accept_job(wo_accepted, actor="OM", accept=True,
                       note="Work accepted by requester - UAT")
         scenario_rows.append((
@@ -536,7 +536,7 @@ def main():
             recommendations="Continue periodic thickness monitoring.",
             actor="INSP",
         )
-        set_clock(today, 10, 0)
+        set_clock(recent_day, 10, 0)
         db.tir_send(tir_sent, actor="PLN",
                     note="Inspection report issued to requesting department - UAT",
                     has_recs=True)
