@@ -118,10 +118,28 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             related_exec_depts_by_wr.setdefault(wr_no, set()).add(exec_dept)
     pending_starts = _continuous_pending_starts(db, all_jobs)
     suspended_now = set(pending_starts)
+    pending_event_details = {}
+    if suspended_now:
+        placeholders = ",".join("?" for _ in suspended_now)
+        pending_events = db.query(
+            f"SELECT doc_no,ts,event,field,note,actor FROM events "
+            f"WHERE doc_no IN ({placeholders}) "
+            "AND event IN ('JOB_PENDING','JOB_STARTED','JOB_REOPENED') ORDER BY ts,id",
+            tuple(suspended_now),
+        )
+        active_pending = {}
+        for event in pending_events:
+            doc_no = event.get("doc_no")
+            if event.get("event") == "JOB_PENDING":
+                active_pending[doc_no] = event
+            elif event.get("event") in ("JOB_STARTED", "JOB_REOPENED"):
+                active_pending.pop(doc_no, None)
+        pending_event_details = active_pending
+
     department_work_orders = {}
     for dept in maintenance_departments:
         dept_jobs = [row for row in all_jobs if row.get("exec_dept") == dept]
-        awaiting_stock = sum(
+        awaiting_material_confirmation = sum(
             1 for row in dept_jobs
             if row.get("status") == "P" and not row.get("stock_checked")
             and row.get("doc_no") not in suspended_now
@@ -131,19 +149,13 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             1 for row in dept_jobs
             if row.get("status") == "P" and row.get("doc_no") in suspended_now
         )
-        needs_status_review = sum(
-            1 for row in dept_jobs
-            if row.get("status") == "P" and row.get("stock_checked")
-            and row.get("doc_no") not in suspended_now
-        )
         completed = sum(1 for row in dept_jobs if row.get("status") == "C")
         department_work_orders[dept] = {
-            "awaiting_stock_check": awaiting_stock,
+            "awaiting_material_confirmation": awaiting_material_confirmation,
             "in_progress": in_progress,
             "suspended": suspended,
-            "needs_status_review": needs_status_review,
             "completed": completed,
-            "open_total": awaiting_stock + in_progress + suspended + needs_status_review,
+            "open_total": awaiting_material_confirmation + in_progress + suspended,
         }
 
     threshold = db.get_setting("suspension_alert_days")
@@ -407,6 +419,16 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         equipment = db.equipment_label(
             row.get("tag_no"), row.get("equipment_name"), row.get("location")
         ) or "—"
+        pending_detail = pending_event_details.get(row.get("doc_no"), {})
+        pending_reason_type = (
+            "materials_unavailable"
+            if pending_detail.get("field") == "Material availability"
+            else "other"
+        ) if pending_detail else None
+        pending_reason = (
+            pending_detail.get("note") if pending_reason_type == "materials_unavailable"
+            else row.get("remarks") or row.get("notes") or "—"
+        )
         open_work_orders.append({
             "type": "Work Order",
             "reference": row.get("doc_no", ""),
@@ -425,7 +447,8 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "pending_days": pending_days,
             "pending_days_label": pending_days if pending_days is not None else "—",
             "pending_since": pending_since,
-            "pending_reason": row.get("remarks") or row.get("notes") or "—",
+            "pending_reason": pending_reason or "—",
+            "pending_reason_type": pending_reason_type,
             "completed_date": row.get("end_date") or row.get("completed_at"),
         })
 
@@ -535,13 +558,13 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
 
     needs_attention = list(returned_attention) + list(long_suspended_attention)
     for row in open_work_orders:
-        if row.get("status_key") == "needs_status_review":
+        if row.get("pending_reason_type") == "materials_unavailable":
             needs_attention.append({
                 "reference": row.get("reference", ""),
                 "type": "Work Order",
                 "responsible_party": row.get("executing_department") or "—",
-                "reason": "Stock check confirmed; execution status has not been updated",
-                "duration_days": row.get("age_days"),
+                "reason": "Required materials unavailable — Work Order is Pending",
+                "duration_days": row.get("pending_days"),
                 "priority": row.get("priority") or "—",
                 "notes": row.get("pending_reason") or "—",
                 "date": row.get("date") or "",
@@ -634,8 +657,8 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
     return {
         "new_work_requests": new_work_requests,
         "under_study": under_study,
-        "awaiting_stock_check": sum(
-            counts["awaiting_stock_check"] for counts in department_work_orders.values()
+        "awaiting_material_confirmation": sum(
+            counts["awaiting_material_confirmation"] for counts in department_work_orders.values()
         ),
         "in_progress": sum(
             counts["in_progress"] for counts in department_work_orders.values()
@@ -658,10 +681,9 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             ),
         },
         "work_order_counts": {
-            "awaiting_stock_check": sum(x["awaiting_stock_check"] for x in department_work_orders.values()),
+            "awaiting_material_confirmation": sum(x["awaiting_material_confirmation"] for x in department_work_orders.values()),
             "in_progress": sum(x["in_progress"] for x in department_work_orders.values()),
             "suspended": sum(x["suspended"] for x in department_work_orders.values()),
-            "needs_status_review": sum(x["needs_status_review"] for x in department_work_orders.values()),
             "suspended_14_days": long_suspended,
             "open_total": len(open_work_orders),
         },
