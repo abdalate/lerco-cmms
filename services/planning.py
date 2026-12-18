@@ -31,9 +31,9 @@ def _age_days(value, today):
 def _continuous_pending_starts(db, jobs):
     """Return the start timestamp of each currently pending WO suspension.
 
-    A JOB_PENDING event starts the clock, including a reason recorded while
-    the newly issued WO is still awaiting its initial stock check. Editing an
-    existing reason does not reset it; JOB_STARTED/JOB_REOPENED ends the period.
+    A JOB_PENDING event starts the clock, including a material-unavailable decision
+    made before execution starts. Editing an existing reason does not reset it;
+    JOB_STARTED/JOB_REOPENED ends the period.
     """
     candidates = [
         row["doc_no"] for row in jobs
@@ -54,9 +54,8 @@ def _continuous_pending_starts(db, jobs):
     for event in events:
         doc_no = event["doc_no"]
         if event["event"] == "JOB_PENDING":
-            # A first reason recorded while the newly issued WO is still in
-            # status P also marks the start of a suspension (including during
-            # the initial stock check). Later reason edits do not reset it.
+            # A first pending reason starts the suspension clock. Later reason
+            # edits do not reset it.
             if doc_no not in active:
                 active[doc_no] = event.get("ts")
         elif event["event"] in ("JOB_STARTED", "JOB_REOPENED"):
