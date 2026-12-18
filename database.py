@@ -1258,7 +1258,7 @@ def confirm_work_order_materials(doc_no, available, reason=None, actor=None):
                           field="Status", old_value=old_status, new_value="O")
         else:
             conn.execute(
-                "UPDATE jobs SET stock_checked=0,status='P',progress=0,remarks=?,"
+                "UPDATE jobs SET stock_checked=0,status='P',remarks=?,"
                 " updated_at=datetime('now') WHERE doc_no=?",
                 (reason, doc_no),
             )
