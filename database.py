@@ -3621,8 +3621,13 @@ def new_wo_count(dept):
     """عدد أوامر العمل الجديدة بانتظار تأكيد توفر المواد (للشارة العلوية)."""
     return query(
         "SELECT COUNT(*) n FROM jobs j WHERE j.exec_dept=? AND j.status='P'"
-        " AND j.doc_type='WO' AND j.stock_checked=0 AND NOT EXISTS"
-        " (SELECT 1 FROM service_requests s WHERE s.job_no=j.doc_no AND s.status!='C')",
+        " AND j.doc_type='WO' AND j.stock_checked=0"
+        " AND NOT EXISTS (SELECT 1 FROM service_requests s"
+        " WHERE s.job_no=j.doc_no AND s.status!='C')"
+        " AND NOT EXISTS (SELECT 1 FROM events e WHERE e.doc_no=j.doc_no"
+        " AND e.event='JOB_PENDING' AND e.field='Material availability'"
+        " AND NOT EXISTS (SELECT 1 FROM events resumed WHERE resumed.doc_no=e.doc_no"
+        " AND resumed.event IN ('JOB_STARTED','JOB_REOPENED') AND resumed.id>e.id))",
         (dept,))[0]["n"]
 
 
