@@ -1424,44 +1424,9 @@ def accept_job(doc_no, actor=None, accept=True, note=None):
 
 
 def auto_close_unaccepted_jobs(now=None):
-    """إغلاق إداري بعد انقضاء المهلة بالساعات الفعلية منذ إكمال الصيانة.
+    """Deprecated no-op: completed Work Orders remain open until requester acceptance."""
+    return 0
 
-    يقبل now وقتاً افتراضياً للاختبار دون تغيير ساعة الجهاز. للأوامر القديمة
-    التي لا تملك completed_at، يُفترض اكتمالها في نهاية يوم end_date حتى لا
-    تُغلق قبل مرور المهلة كاملة بسبب غياب وقت الإكمال التاريخي.
-    """
-    now = now or NOW_FN()
-    target_days = float(get_setting("accept_target_days"))
-    rows = query(
-        "SELECT doc_no, end_date, completed_at FROM jobs WHERE status='C' "
-        "AND accepted_date IS NULL AND auto_closed_at IS NULL "
-        "AND close_reason IS NULL AND end_date IS NOT NULL")
-    due = []
-    for r in rows:
-        if r.get("completed_at"):
-            completed_at = datetime.fromisoformat(r["completed_at"])
-        else:
-            completed_at = datetime.combine(
-                date.fromisoformat(r["end_date"]), datetime.max.time())
-        if now >= completed_at + timedelta(days=target_days):
-            due.append(r)
-    if not due:
-        return 0
-    closed_at = now.isoformat(timespec="seconds")
-    count = 0
-    with tx() as conn:
-        for r in due:
-            note = (f"Administratively closed by SYSTEM after {target_days:g} days "
-                    "without requester acceptance. This is not an actual acceptance.")
-            changed = conn.execute(
-                "UPDATE jobs SET auto_closed_at=?, updated_at=datetime('now') "
-                "WHERE doc_no=? AND status='C' AND accepted_date IS NULL "
-                "AND auto_closed_at IS NULL AND close_reason IS NULL",
-                (closed_at, r["doc_no"])).rowcount
-            if changed:
-                log_event(conn, r["doc_no"], "JOB_AUTO_CLOSED", "SYSTEM", note)
-                count += 1
-    return count
 
 def wr_review(doc_no, action, actor=None, reason=None):
     """مراجعة التخطيط لطلب العمل: STUDY (قيد الدراسة) أو REJECT (رفض بسبب)."""
@@ -3543,7 +3508,6 @@ def _open_sr_map():
 def my_items(dept, only=None):
     """ما أصدره القسم: طلبات العمل وبطاقات العمل السريع، مع مرحلة كل منها. للطلب أكثر من مستند → المرحلة هي الأقل تقدماً.
     only=رقم طلب عمل: يُرجع ذلك الطلب وحده (بدون بطاقات JC). كل البيانات تُجلب بعدد ثابت من الاستعلامات."""
-    auto_close_unaccepted_jobs()
     par = [dept]
     cond = wcond = ""
     if only:
@@ -3641,7 +3605,6 @@ def my_items(dept, only=None):
 
 def awaiting_count(dept):
     """عدد الأعمال المكتملة بانتظار استلام قسم الإنتاج/الصيانة الطالب (للشارة العلوية) باستعلام واحد."""
-    auto_close_unaccepted_jobs()
     return query(
         "SELECT (SELECT COUNT(DISTINCT j.wr_no) FROM jobs j JOIN work_requests w"
         "  ON w.doc_no=j.wr_no WHERE w.requesting_dept=? AND w.status IN ('CONVERTED','SERVICE')"
