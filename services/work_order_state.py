@@ -12,10 +12,10 @@ def work_order_state(row, pending_since=None):
     if row.get("status") == "O":
         return "In Progress", "in_progress"
     if pending_since:
-        return "Suspended", "suspended"
+        return "Pending", "suspended"
     if not row.get("stock_checked"):
-        return "Awaiting Initial Stock Check", "awaiting_stock_check"
-    return "Needs Status Review", "needs_status_review"
+        return "Awaiting Material Confirmation", "awaiting_material_confirmation"
+    return "Pending", "suspended"
 
 
 def active_pending_since(events):
