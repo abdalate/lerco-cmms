@@ -1326,7 +1326,7 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
             if not float(hours_row["total"] or 0) and not reason:
                 raise ValueError("Enter a reason when completing a Work Order without recorded work hours on the completion date")
         if new_status == "O" and job["doc_type"] == "WO" and not job["stock_checked"]:
-            raise ValueError("Execution cannot start before confirming the theoretical stock check")
+            raise ValueError("Execution cannot start before confirming material availability")
         start = job["start_date"] or (on_date if new_status in ("O", "C") else None)
         end = on_date if new_status == "C" else None
         if new_status == "C":
@@ -3447,7 +3447,7 @@ def job_stage(j, open_sr=0):
     if open_sr:
         return 3, "Awaiting supporting service (SR)"
     if j["doc_type"] == "WO":
-        return 3, ("Ready for execution (inspection completed)" if j.get("stock_checked")
+        return 3, ("Ready for execution (materials confirmed)" if j.get("stock_checked")
                    else "Work Order issued — awaiting supervisor inspection")
     return 3, "Job Card issued — awaiting execution"
 
@@ -3618,7 +3618,7 @@ def awaiting_count(dept):
 
 
 def new_wo_count(dept):
-    """عدد الأوامر الجديدة بانتظار الفحص لقسم صيانة (للشارة العلوية) باستعلام واحد."""
+    """عدد أوامر العمل الجديدة بانتظار تأكيد توفر المواد (للشارة العلوية)."""
     return query(
         "SELECT COUNT(*) n FROM jobs j WHERE j.exec_dept=? AND j.status='P'"
         " AND j.doc_type='WO' AND j.stock_checked=0 AND NOT EXISTS"
