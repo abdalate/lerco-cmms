@@ -1276,10 +1276,25 @@ def confirm_work_order_materials(doc_no, available, reason=None, actor=None):
 
 
 def set_stock_checked(doc_no, flag, actor=None):
-    """Legacy compatibility: only a positive confirmation is supported."""
-    if not flag:
-        raise ValueError("Stock-check confirmation cannot be revoked separately; record material availability instead")
-    return confirm_work_order_materials(doc_no, True, actor=actor)
+    """Legacy compatibility for existing integrations; the UI uses the combined decision."""
+    _require_daily_workday_type(_today(), actor, "performing the preliminary stock check")
+    with tx() as conn:
+        job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
+        if not job:
+            raise ValueError("Document does not exist")
+        if not actor or actor != job["exec_dept"]:
+            raise ValueError("Only the assigned maintenance department can update the stock check")
+        if job["accepted_date"] or job["auto_closed_at"]:
+            raise ValueError("Work Order is finally closed; it cannot be modified")
+        new_flag = 1 if flag else 0
+        old_flag = int(job["stock_checked"] or 0)
+        if new_flag == old_flag:
+            return
+        conn.execute("UPDATE jobs SET stock_checked=?, updated_at=datetime('now') "
+                     "WHERE doc_no=?", (new_flag, doc_no))
+        log_event(conn, doc_no, "WO_INSPECTED" if new_flag else "WO_STOCK_CHECK_REVOKED",
+                  actor, "Legacy stock-check flag updated",
+                  field="Theoretical stock check", old_value=old_flag, new_value=new_flag)
 
 
 def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None,
