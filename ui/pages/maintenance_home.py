@@ -127,6 +127,12 @@ def render_maintenance_home(
             if event.get("event") not in ("WO_INSPECTED", "WO_STOCK_CHECK_REVOKED")
         ]
         latest = workflow_history[-1] if workflow_history else None
+        active_pending_event = None
+        for event in workflow_history:
+            if event.get("event") == "JOB_PENDING":
+                active_pending_event = event
+            elif event.get("event") in ("JOB_STARTED", "JOB_REOPENED"):
+                active_pending_event = None
         doc_type = job.get("doc_type")
         if job.get("_home_group") == "waiting_sr":
             current_status = "Awaiting Supporting Service"
@@ -136,8 +142,7 @@ def render_maintenance_home(
                 "awaiting_acceptance": "Awaiting Requester Acceptance",
                 "in_progress": "In Progress",
                 "suspended": "Pending",
-                "awaiting_stock_check": "Awaiting Stock Check",
-                "needs_status_review": "Ready for Execution",
+                "awaiting_material_confirmation": "Awaiting Material Confirmation",
                 "needs_planning_review": "Closed — Needs Planning Review",
             }.get(state_key, "Ready for Execution")
         elif job.get("status") == "C":
@@ -178,12 +183,17 @@ def render_maintenance_home(
             attention_status = "Returned by Requester"
             state_start = latest.get("ts")
             attention_notes = latest.get("note") or notes
-        elif _work_order_state(job)[1] == "awaiting_stock_check":
-            attention_status = "Awaiting Stock Check"
+        elif _work_order_state(job)[1] == "awaiting_material_confirmation":
+            attention_status = "Awaiting Material Confirmation"
             state_start = _event_date(history, "WO_ISSUED") or job.get("doc_date")
-        elif _work_order_state(job)[1] == "needs_status_review":
-            attention_status = "Ready — Not Started"
-            state_start = _event_date(history, "WO_INSPECTED") or job.get("doc_date")
+        elif (
+            _work_order_state(job)[1] == "suspended"
+            and active_pending_event
+            and active_pending_event.get("field") == "Material availability"
+        ):
+            attention_status = "Materials Unavailable — Pending"
+            state_start = active_pending_event.get("ts")
+            attention_notes = active_pending_event.get("note") or notes
 
         if attention_status:
             attention_rows.append({
