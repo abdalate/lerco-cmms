@@ -87,7 +87,7 @@ def render_maintenance_home(
     if tracked_docs:
         marks = ",".join("?" for _ in tracked_docs)
         events = db.query(
-            "SELECT doc_no, ts, event, note, new_value FROM events "
+            "SELECT doc_no, ts, event, field, note, new_value FROM events "
             f"WHERE doc_no IN ({marks}) ORDER BY ts, id",
             tuple(tracked_docs),
         )
