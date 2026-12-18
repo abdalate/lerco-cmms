@@ -76,10 +76,13 @@ def _render_home_table(st, rows, columns, *, key, empty_message, auto_fit=()):
         if column in fit_columns:
             values = [str(value) for value in frame[column].dropna().tolist()]
             longest = max([len(str(column))] + [len(value) for value in values])
-            width = max(90, min(240, longest * 7 + 28))
+            # Planning queues contain compact identifiers/statuses, but some
+            # action labels are longer. Give selected columns enough room for
+            # their actual values instead of clipping them at 240px.
+            width = max(100, min(360, longest * 8 + 36))
         else:
             width = width_map.get(column, 115)
-        config[column] = st.column_config.TextColumn(width=width)
+        config[column] = st.column_config.Column(width=width)
     st.caption(f"{len(rows)} records require follow-up.")
     st.dataframe(
         styled,
