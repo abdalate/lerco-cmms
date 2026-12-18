@@ -101,7 +101,7 @@ def create_table_helpers(*, st, pd, _show_blank, fmt_prio, _h, rerun_current_pag
         return _cap(out, base)
     
     
-    def show_df(rows, rename=None, height=None, filter_rows=True):
+    def show_df(rows, rename=None, height=None, filter_rows=True, auto_fit=False):
         if not rows:
             st.info("No data available.")
             return
@@ -113,7 +113,19 @@ def create_table_helpers(*, st, pd, _show_blank, fmt_prio, _h, rerun_current_pag
         if rename:
             df = df[[c for c in rename if c in df.columns]].rename(columns=rename)
         df = _show_blank(df)
-        st.dataframe(style_priority_df(df), hide_index=True, width="stretch", height=height or _h(len(df)))
+        column_config = {}
+        if auto_fit:
+            # Estimate each visible column width from its header and displayed values.
+            # Clamp widths to keep long notes/descriptions from dominating the table.
+            for column in df.columns:
+                values = [str(value) for value in df[column].dropna().tolist()]
+                longest = max([len(str(column))] + [len(value) for value in values[:10]])
+                width = max(90, min(360, longest * 8 + 28))
+                column_config[column] = st.column_config.Column(width=width)
+        st.dataframe(
+            style_priority_df(df), hide_index=True, width="stretch",
+            height=height or _h(len(df)), column_config=column_config,
+        )
     
     
     def table_pick(rows, rename, key, height=None, progress=None):
