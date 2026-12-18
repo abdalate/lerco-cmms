@@ -105,7 +105,7 @@ def test_open_work_order_statuses_follow_material_availability_and_pending_state
 
     assert _work_order_followup_state({
         "status": "P", "stock_checked": False,
-    }) == ("Awaiting Material Confirmation", "awaiting_material_confirmation")
+    }) == ("New", "new")
     assert _work_order_followup_state({
         "status": "P", "stock_checked": True,
     }) == ("Pending", "suspended")
