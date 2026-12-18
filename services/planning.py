@@ -570,7 +570,18 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
 
     needs_attention = list(returned_attention) + list(long_suspended_attention)
     for row in open_work_orders:
-        if row.get("pending_reason_type") == "materials_unavailable":
+        if row.get("status_key") == "new":
+            needs_attention.append({
+                "reference": row.get("reference", ""),
+                "type": "Work Order",
+                "responsible_party": row.get("executing_department") or "—",
+                "reason": "New Work Order — awaiting material confirmation",
+                "duration_days": row.get("age_days"),
+                "priority": row.get("priority") or "—",
+                "notes": "Awaiting supervisor confirmation of material availability",
+                "date": row.get("date") or "",
+            })
+        elif row.get("pending_reason_type") == "materials_unavailable":
             needs_attention.append({
                 "reference": row.get("reference", ""),
                 "type": "Work Order",
