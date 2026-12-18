@@ -199,8 +199,8 @@ def main():
                 continue
             for dept, values in {
                 "M": dict(supervisors=3, technicians=14, leave_n=1, absent=1, sick=1, contract=2),
-                "E": dict(supervisors=2, technicians=9, leave_n=1, absent=1, sick=1, contract=1),
-                "I": dict(supervisors=2, technicians=8, leave_n=1, absent=1, sick=0, contract=1),
+                "E": dict(supervisors=2, technicians=7, leave_n=1, absent=1, sick=1, contract=1),
+                "I": dict(supervisors=2, technicians=6, leave_n=1, absent=1, sick=0, contract=1),
             }.items():
                 db.NOW_FN = lambda d=day: datetime.combine(d, time(9, 0))
                 db.save_manpower(day, dept, actor_dept=dept, **values)
