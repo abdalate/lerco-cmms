@@ -14,7 +14,7 @@ def work_order_state(row, pending_since=None):
     if pending_since:
         return "Pending", "suspended"
     if not row.get("stock_checked"):
-        return "Awaiting Material Confirmation", "awaiting_material_confirmation"
+        return "New", "new"
     return "Pending", "suspended"
 
 
