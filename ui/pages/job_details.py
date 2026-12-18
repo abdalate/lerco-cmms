@@ -506,25 +506,48 @@ def create_job_detail_helpers(
             t4, t5 = tab_items[2], tab_items[3]
         with t1:
             _job_tir(job)
-            if job["doc_type"] == "WO":
-                chk = st.checkbox("Theoretical stock check completed", value=bool(job["stock_checked"]),
-                                  key=f"chk_{no}")
-                if chk != bool(job["stock_checked"]):
-                    db.set_stock_checked(no, chk, ROLE)
-                    rerun_current_page()
             _jc_close_ui(job)
             if job["doc_type"] == "WO":
-                new = seg("New Status", list(db.STATUS), f"st_{no}", fmt_status, default=job["status"])
-                prog = st.slider("Completion Percentage", 0, 99,
-                                 min(99, int(job["progress"] or 0)), key=f"pg_{no}")
-                rem = st.text_input("Notes / Reason", value=job["remarks"] or "", key=f"rm_{no}")
-                if st.button("Update Status and Progress", type="primary", key=f"up_{no}"):
-                    try:
-                        db.set_job_status(no, new, prog, rem or None, actor=ROLE)
-                        st.session_state["_flash"] = "Updated"
-                        rerun_current_page()
-                    except ValueError as e:
-                        st.error(str(e))
+                if not job.get("stock_checked"):
+                    st.info("Confirm material availability before starting this Work Order.")
+                    material_reason = st.text_area(
+                        "Reason materials are unavailable (required for Pending)",
+                        value=job.get("remarks") or "",
+                        key=f"material_reason_{no}",
+                    )
+                    available_col, unavailable_col = st.columns(2)
+                    with available_col:
+                        if st.button("Materials Available — Start Work", type="primary",
+                                     key=f"materials_available_{no}"):
+                            try:
+                                db.confirm_work_order_materials(no, True, actor=ROLE)
+                                st.session_state["_flash"] = "Materials confirmed — Work Order started"
+                                rerun_current_page()
+                            except ValueError as e:
+                                st.error(str(e))
+                    with unavailable_col:
+                        if st.button("Materials Unavailable — Set Pending",
+                                     key=f"materials_unavailable_{no}"):
+                            try:
+                                db.confirm_work_order_materials(
+                                    no, False, reason=material_reason, actor=ROLE
+                                )
+                                st.session_state["_flash"] = "Work Order set to Pending"
+                                rerun_current_page()
+                            except ValueError as e:
+                                st.error(str(e))
+                else:
+                    new = seg("New Status", list(db.STATUS), f"st_{no}", fmt_status, default=job["status"])
+                    prog = st.slider("Completion Percentage", 0, 99,
+                                     min(99, int(job["progress"] or 0)), key=f"pg_{no}")
+                    rem = st.text_input("Notes / Reason", value=job["remarks"] or "", key=f"rm_{no}")
+                    if st.button("Update Status and Progress", type="primary", key=f"up_{no}"):
+                        try:
+                            db.set_job_status(no, new, prog, rem or None, actor=ROLE)
+                            st.session_state["_flash"] = "Updated"
+                            rerun_current_page()
+                        except ValueError as e:
+                            st.error(str(e))
         with t2:
             if st.button("➕ Record Hours", key=f"labbtn_{no}"):
                 dlg_labor(no)
