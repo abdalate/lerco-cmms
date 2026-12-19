@@ -13,6 +13,24 @@ def _work_order_followup_state(row, pending_since=None):
     return work_order_state(row, pending_since)
 
 
+def _latest_unresolved_return(events, return_event, execution_events):
+    """Return the latest requester return only while no later execution activity exists."""
+    last_return = max(
+        (event for event in events if event.get("event") == return_event),
+        key=lambda event: (event.get("ts") or "", event.get("id") or 0),
+        default=None,
+    )
+    if not last_return:
+        return None
+    return_key = (last_return.get("ts") or "", last_return.get("id") or 0)
+    resumed = any(
+        event.get("event") in execution_events
+        and (event.get("ts") or "", event.get("id") or 0) > return_key
+        for event in events
+    )
+    return None if resumed else last_return
+
+
 def _parse_event_time(value):
     if not value:
         return None
@@ -232,7 +250,9 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         for event in db.query(
             f"SELECT doc_no, event, ts, id, note FROM events "
             f"WHERE doc_no IN ({marks}) "
-            "AND event IN ('JOB_RETURNED','JOB_COMPLETED','SR_RETURNED','SR_COMPLETED') "
+            "AND event IN ('JOB_RETURNED','JOB_COMPLETED','JOB_STATUS','JOB_PROGRESS',"
+            "'JOB_STARTED','JOB_REOPENED','LABOR_RECORDED','LABOR_UPDATED',"
+            "'SR_RETURNED','SR_COMPLETED','SR_STATUS','SR_PROGRESS') "
             "ORDER BY ts, id",
             tuple(chunk),
         ):
@@ -265,21 +285,16 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
                 events = document_events.get(document["doc_no"], [])
                 return_event = "JOB_RETURNED" if document in jobs else "SR_RETURNED"
                 completion_event = "JOB_COMPLETED" if document in jobs else "SR_COMPLETED"
-                last_return = max(
-                    (e for e in events if e["event"] == return_event),
-                    key=lambda e: (e.get("ts") or "", e.get("id") or 0),
-                    default=None,
+                execution_events = (
+                    {"JOB_COMPLETED", "JOB_STATUS", "JOB_PROGRESS", "JOB_STARTED",
+                     "JOB_REOPENED", "LABOR_RECORDED", "LABOR_UPDATED"}
+                    if document in jobs else
+                    {"SR_COMPLETED", "SR_STATUS", "SR_PROGRESS"}
                 )
-                last_completion = max(
-                    (e for e in events if e["event"] == completion_event),
-                    key=lambda e: (e.get("ts") or "", e.get("id") or 0),
-                    default=None,
+                last_return = _latest_unresolved_return(
+                    events, return_event, execution_events
                 )
-                if last_return and (
-                    not last_completion
-                    or (last_return.get("ts") or "", last_return.get("id") or 0)
-                    > (last_completion.get("ts") or "", last_completion.get("id") or 0)
-                ):
+                if last_return:
                     returned_documents.append((document, last_return))
             if returned_documents:
                 state_key, state_label = "returned", "Returned"
