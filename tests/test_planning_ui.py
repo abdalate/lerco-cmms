@@ -141,3 +141,31 @@ def test_work_order_closed_with_planning_reason_is_not_waiting_for_acceptance():
         "status": "C",
         "close_reason": "PLANNING",
     }) == ("Closed — Needs Planning Review", "needs_planning_review")
+
+def test_requester_return_follow_up_clears_after_labor_is_recorded():
+    from services.planning import _latest_unresolved_return
+
+    events = [
+        {"event": "JOB_RETURNED", "ts": "2026-12-18 08:00", "id": 10},
+        {"event": "LABOR_RECORDED", "ts": "2026-12-19 09:00", "id": 11},
+    ]
+    assert _latest_unresolved_return(
+        events,
+        "JOB_RETURNED",
+        {"JOB_COMPLETED", "JOB_STATUS", "JOB_PROGRESS", "JOB_STARTED",
+         "JOB_REOPENED", "LABOR_RECORDED", "LABOR_UPDATED"},
+    ) is None
+
+
+def test_requester_return_follow_up_remains_until_execution_resumes():
+    from services.planning import _latest_unresolved_return
+
+    returned = {"event": "JOB_RETURNED", "ts": "2026-12-18 08:00", "id": 10}
+    events = [returned]
+    assert _latest_unresolved_return(
+        events,
+        "JOB_RETURNED",
+        {"JOB_COMPLETED", "JOB_STATUS", "JOB_PROGRESS", "JOB_STARTED",
+         "JOB_REOPENED", "LABOR_RECORDED", "LABOR_UPDATED"},
+    ) == returned
+
