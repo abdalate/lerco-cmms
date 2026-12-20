@@ -4,7 +4,7 @@ def create_operational_page_renderers(
     *,
     st, db, date, role, maintenance_departments,
     render_production_home, render_inspection_home, render_work_order_tracking,
-    render_kpi_cards, render_my_requests, render_inspection_page,
+    render_kpi_cards, render_my_requests, render_inspection_page, show_df,
     fmt_status, fmt_category, with_equipment, apply_table_controls,
     record_browser, table_height, job_readonly, job_editable,
 ):
