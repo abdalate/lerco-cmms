@@ -11,8 +11,7 @@ def _age(start, today):
 
 
 def render_production_home(
-    *, st, db, date, dept, render_kpi_cards, render_my_requests,
-    show_df, table_height,
+    *, st, db, date, dept, show_df, table_height,
 ):
     """Render read-only operational queues for the signed-in Production department."""
     today = date.today()
@@ -36,21 +35,6 @@ def render_production_home(
 
     st.header(f"{db.dept_en(dept)} — Home")
     st.caption(f"Current operational status · {today.strftime('%d %b %Y')}")
-    open_wo = sum(1 for x in jobs if x.get("doc_type") == "WO" and (x.get("status") != "C" or not x.get("accepted_date")))
-    open_sr = sum(1 for x in services if x.get("status") != "C" or not x.get("accepted_date"))
-    today_jc = [x for x in jobs if x.get("doc_type") == "JC" and x.get("doc_date") == today_iso]
-    render_kpi_cards(st, [
-        ("Total Work Requests", sum(counts.values()), "All requests submitted by this department", "", "request"),
-        ("New Requests", counts.get("NEW", 0), "Requests awaiting Planning review", "", "clock"),
-        ("Under Review", counts.get("STUDY", 0), "Requests currently under assessment", "gold", "clock"),
-        ("Open Work Orders", open_wo, "Work orders linked to this department's requests", "", "work"),
-        ("Open Service Requests", open_sr, "Service requests linked to this department's requests", "", "request"),
-    ])
-    render_kpi_cards(st, [
-        ("Job Cards Issued Today", len(today_jc), "Job cards issued today", "", "request"),
-        ("Job Cards Completed Today", sum(1 for x in today_jc if x.get("status") == "C"), "Job cards completed today", "", "check"),
-    ])
-
     docs = [("WO" if x.get("doc_type") == "WO" else "JC", x) for x in jobs]
     docs += [("SR", x) for x in services] + [("TIR", x) for x in inspections]
     docnos = [x.get("doc_no") for _, x in docs if x.get("doc_no")]
@@ -149,5 +133,3 @@ def render_production_home(
             "stage": "Stage", "age_days": "Age (Days)", "priority": "Priority", "notes": "Notes",
         }, "No open Work Requests require follow-up.")
 
-    st.divider()
-    render_my_requests(read_only=True)
