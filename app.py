@@ -298,7 +298,7 @@ MAINTENANCE_PAGE_RENDERERS = create_maintenance_page_renderers(
     render_planning_settings=render_planning_settings,
     render_kpi_cards=render_kpi_cards, job_rows=job_rows,
     apply_table_controls=apply_table_controls, record_browser=record_browser,
-    table_height=_h, job_readonly=_job_readonly, select_department=seg,
+    show_df=show_df, table_height=_h, job_readonly=_job_readonly, select_department=seg,
     number_value=_num, status_label=fmt_status, rerun_page=rerun_current_page,
     actor_name=_dept_user["display_name"], fmt_prio=fmt_prio, fmt_status=fmt_status,
     planning_home_view_model=lambda: _cached_planning_home_view_model(
