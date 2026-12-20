@@ -2010,3 +2010,33 @@ def test_admin_changes_rest_day_to_normal_and_rechecks_auto_pending(monkeypatch)
     assert db.get_job(wo)["status"] == "P"
     assert "no work hours were recorded" in db.get_job(wo)["remarks"].lower()
     db.admin_logout(token)
+
+
+def test_simultaneous_conflicting_daily_workday_selection_keeps_first_saved_type(monkeypatch):
+    """A later conflicting department selection must never overwrite the shared day."""
+    from datetime import date, datetime
+
+    day = date(2098, 7, 1)
+    monkeypatch.setattr(
+        db, "NOW_FN", lambda: datetime.combine(day, datetime.min.time())
+    )
+
+    db.set_daily_workday_type(day, "NORMAL", "Mechanical User", "M")
+
+    with pytest.raises(ValueError, match="conflicting selection was not saved"):
+        db.set_daily_workday_type(day, "NON_WORKING", "Electrical User", "E")
+
+    current = db.get_daily_workday_type(day)
+    assert current["day_type"] == "NORMAL"
+    assert current["created_by"] == "Mechanical User"
+    assert current["created_dept"] == "M"
+
+    history = db.query(
+        "SELECT old_type,new_type,action,actor_dept "
+        "FROM daily_workday_type_history WHERE work_date=? ORDER BY id",
+        (day.isoformat(),),
+    )
+    assert len(history) == 1
+    assert history[0]["action"] == "INITIAL_SET"
+    assert history[0]["new_type"] == "NORMAL"
+    assert history[0]["actor_dept"] == "M"
