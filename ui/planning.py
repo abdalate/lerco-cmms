@@ -1,8 +1,4 @@
-"""Planning Home: current operational follow-up tables.
-
-Analytical indicators remain on Dashboard. This page only lists records
-that currently require Planning follow-up.
-"""
+"""Planning Home: current operational follow-up tables."""
 from datetime import date
 
 import pandas as pd
@@ -18,160 +14,271 @@ _PRIORITY_CELL = {
 
 
 def _next_metric_filter(current, clicked_filter, default_filter):
-    """Retained for compatibility with existing focused tests."""
     return default_filter if current == clicked_filter else clicked_filter
 
 
 def _filter_status_rows(rows, active_filter, predicates):
-    """Retained for compatibility with existing focused tests."""
     if active_filter == "all":
         return rows
     predicate = predicates.get(active_filter)
     return [row for row in rows if predicate and predicate(row)]
 
 
-def _render_home_table(st, rows, columns, *, key, empty_message, auto_fit=()):
-    """Render a compact table and omit it when there is no data."""
+def _priority_style(value):
+    bg, fg, border = _PRIORITY_CELL.get(
+        str(value or "").strip(), ("#FFFFFF", "#354A39", "#C8D8B8")
+    )
+    return f"background-color:{bg};color:{fg};font-weight:700;border-left:4px solid {border};"
+
+
+def _render_selectable_table(st, rows, columns, *, key, height=250, priority_field=None):
     if not rows:
-        return
-    display_rows = [
-        {
-            label: (
-                row.get(field)
-                if row.get(field) not in (None, "")
-                else "—"
-            )
-            for field, label in columns.items()
-        }
-        for row in rows
-    ]
+        st.caption("No records.")
+        return None, None
+    display_rows = []
+    for row in rows:
+        item = {label: row.get(field) if row.get(field) not in (None, "") else "—"
+                for field, label in columns.items()}
+        if priority_field:
+            item["_priority"] = row.get(priority_field)
+        display_rows.append(item)
     frame = pd.DataFrame(display_rows)
-
-    def priority_style(value):
-        bg, fg, border = _PRIORITY_CELL.get(
-            str(value or "").strip(),
-            ("#FFFFFF", "#354A39", "#C8D8B8"),
+    styled = frame.style
+    if priority_field and columns:
+        first_column = next(iter(columns.values()))
+        styled = styled.map(
+            lambda value, priorities=[r.get(priority_field) for r in rows]:
+                _priority_style(priorities[frame.index[frame[first_column] == value][0]])
+            if value != "—" else "", subset=[first_column]
         )
-        return (
-            f"background-color:{bg};color:{fg};font-weight:800;"
-            f"text-align:center;border-left:4px solid {border};"
-        )
-
-    styled = (
-        frame.style.map(priority_style, subset=["Priority"])
-        if "Priority" in frame.columns
-        else frame.style
+    event = st.dataframe(
+        styled, hide_index=True, width="stretch",
+        height=min(height, max(90, 38 * min(len(rows), 8) + 42)),
+        on_select="rerun", selection_mode="single-row", key=key,
+        column_config={"_priority": None} if "_priority" in frame.columns else None,
     )
-    width_map = {
-        "Description": 260,
-        "Equipment / Location": 180,
-        "Required Action": 190,
-        "Reason": 220,
-        "Notes": 220,
-        "Executor": 120,
+    selected = list(event.selection.rows)
+    return (rows[selected[0]], selected[0]) if selected and selected[0] < len(rows) else (None, None)
+
+
+def _render_selected_details(st, db, selected):
+    st.divider()
+    st.subheader("Selected Document Details")
+    if not selected:
+        st.info("Select a row from any table to view its document information, current status, timeline, and linked documents.")
+        return
+    kind = selected.get("kind")
+    doc_no = selected.get("reference") or selected.get("doc_no") or selected.get("wr_no")
+    if not doc_no:
+        st.info("Document number is unavailable.")
+        return
+    queries = {
+        "WR": "SELECT * FROM work_requests WHERE doc_no=?",
+        "WO": "SELECT * FROM jobs WHERE doc_no=? AND doc_type='WO'",
+        "SR": "SELECT * FROM service_requests WHERE doc_no=?",
+        "TIR": "SELECT * FROM inspection_reports WHERE doc_no=?",
     }
-    fit_columns = set(auto_fit)
-    config = {}
-    for column in frame.columns:
-        if column in fit_columns:
-            # Streamlit content width sizes this individual column to its
-            # displayed contents; it does not change the dataframe viewport.
-            width = "content"
+    if kind not in queries:
+        kind = "WR" if selected.get("source") == "requests" else None
+    candidates = [kind] if kind in queries else ["WR", "WO", "SR", "TIR"]
+    record_rows = []
+    for candidate in candidates:
+        record_rows = db.query(queries[candidate], (doc_no,))
+        if record_rows:
+            kind = candidate
+            break
+    if not record_rows:
+        st.warning("The selected document could not be loaded.")
+        return
+    record = dict(record_rows[0])
+    left, right = st.columns(2, gap="large")
+
+    def field(label, value):
+        st.caption(label)
+        st.write(value if value not in (None, "") else "—")
+
+    with left:
+        st.markdown("**Document Information**")
+        field("Document No.", record.get("doc_no"))
+        field("Document Type", {"WR": "Work Request", "WO": "Work Order",
+                                "SR": "Service Request", "TIR": "Technical Inspection"}.get(kind))
+        field("Issue Date", record.get("doc_date"))
+        field("Equipment", db.equipment_label(
+            record.get("tag_no"), record.get("equipment_name"), record.get("location")
+        ) if hasattr(db, "equipment_label") else record.get("equip"))
+        field("Requesting Entity", record.get("requesting_entity"))
+        field("Requesting Department", db.dept_en(record.get("requesting_dept"))
+              if record.get("requesting_dept") else None)
+        field("Executing Department", db.dept_en(record.get("exec_dept"))
+              if record.get("exec_dept") else None)
+        field("Description", record.get("description") or record.get("notes") or record.get("need"))
+
+    with right:
+        st.markdown("**Current Status**")
+        field("Status", selected.get("status") or record.get("status"))
+        field("Priority", selected.get("priority") or record.get("priority"))
+        field("Last Update", record.get("updated_at") or record.get("completed_at") or record.get("doc_date"))
+        st.markdown("**Timeline**")
+        history = db.timeline(doc_no) if kind in ("WO", "SR", "TIR") else db.query(
+            "SELECT ts,event,note,actor FROM events WHERE doc_no=? ORDER BY ts,id", (doc_no,)
+        )
+        if history:
+            for event in history[-12:]:
+                label = str(event.get("event") or "Update").replace("_", " ").title()
+                note = (event.get("note") or "").strip()
+                st.markdown(f"- **{event.get('ts') or '—'}** — {label}" + (f": {note}" if note else ""))
         else:
-            width = width_map.get(column, 115)
-        config[column] = st.column_config.Column(width=width)
-    st.caption(f"{len(rows)} records require follow-up.")
-    st.dataframe(
-        styled,
-        hide_index=True,
-        width="stretch",
-        # Fit short queues to their content; cap the viewport at 10 rows.
-        height=min(422, max(80, 38 * min(len(rows), 10) + 42)),
-        column_config=config,
-        key=key,
-    )
+            st.caption("No timeline entries recorded.")
+        st.markdown("**Linked Documents**")
+        wr_no = record.get("wr_no") if kind != "WR" else record.get("doc_no")
+        links = []
+        if kind != "WR" and wr_no:
+            links.append(("Work Request", wr_no))
+        if kind == "WR":
+            for sql in (
+                "SELECT doc_no FROM jobs WHERE wr_no=? AND doc_type='WO' ORDER BY doc_no",
+                "SELECT doc_no FROM service_requests WHERE wr_no=? ORDER BY doc_no",
+                "SELECT doc_no FROM inspection_reports WHERE wr_no=? ORDER BY doc_no",
+            ):
+                links.extend(("Execution Document", item.get("doc_no")) for item in db.query(sql, (doc_no,)))
+        elif kind == "WO":
+            links.extend(("Service Request", item.get("doc_no")) for item in db.query(
+                "SELECT doc_no FROM service_requests WHERE job_no=? OR (? IS NOT NULL AND wr_no=?) ORDER BY doc_no",
+                (doc_no, wr_no, wr_no),
+            ))
+            if hasattr(db, "tir_for_job"):
+                links.extend(("Inspection Report", item.get("doc_no")) for item in db.tir_for_job(record))
+        elif kind == "SR" and record.get("job_no"):
+            links.append(("Work Order", record.get("job_no")))
+        if links:
+            for label, value in links:
+                if value:
+                    st.write(f"**{label}:** {value}")
+        else:
+            st.caption("No linked documents recorded.")
 
 
-def render_planning_home(*, st, pd=None, view_model, render_details=None, render_home_daily_workday_settings=None):
-    """Render the agreed three-table Planning operational home."""
+def render_planning_home(*, st, pd=None, db=None, view_model, render_details=None,
+                         render_home_daily_workday_settings=None):
+    """Render Planning's compact operational follow-up home."""
     apply_planning_theme(st)
-
-    st.markdown(
-        '<div class="planning-section-label">MAINTENANCE PLANNING — HOME</div>',
-        unsafe_allow_html=True,
-    )
+    st.markdown('<div class="planning-section-label">MAINTENANCE PLANNING — HOME</div>',
+                unsafe_allow_html=True)
     st.caption(f"Current operational status · {date.today().strftime('%d %b %Y')}")
-
     if render_home_daily_workday_settings:
         render_home_daily_workday_settings()
 
-    work_requests = view_model.get("work_requests_follow_up") or []
-    execution_documents = view_model.get("open_execution_documents") or []
-    attention = view_model.get("needs_attention") or []
+    requests = list(view_model.get("work_requests_follow_up") or [])
+    documents = list(view_model.get("open_execution_documents") or [])
+    attention = list(view_model.get("needs_attention") or [])
 
-    # Keep each operational queue full-width and prioritize exceptional items.
-    if attention:
-        st.subheader(f"Needs Attention ({len(attention)})")
-        _render_home_table(
-            st,
-            attention,
-            {
-                "reference": "Document No.",
-                "reason": "Reason",
-                "duration_days": "Duration (Days)",
-                "priority": "Priority",
-                "notes": "Notes",
-            },
-            key="planning_home_needs_attention",
-            empty_message="No exceptional items require attention.",
-            auto_fit=("Document No.", "Duration (Days)", "Priority"),
-        )
+    # Convert the request lifecycle to the agreed short Planning vocabulary.
+    request_status = {
+        "new": "New", "under_review": "Under Review", "in_progress": "Issued for Execution",
+        "awaiting_acceptance": "Awaiting Acceptance", "returned": "Returned",
+    }
+    for row in requests:
+        row["status_display"] = request_status.get(row.get("status_key"), row.get("status") or "Under Review")
+        row["kind"] = "WR"
+    for row in documents:
+        row["kind"] = {"Work Order": "WO", "Service Request": "SR", "Inspection": "TIR"}.get(row.get("type"), "WO")
+        status = str(row.get("status") or "")
+        if "Awaiting" in status:
+            row["status_display"] = "Awaiting Acceptance"
+        elif "Pending" in status or "Suspended" in status:
+            row["status_display"] = "Suspended"
+        elif status in ("New", "Not Started"):
+            row["status_display"] = "Not Started"
+        elif "Progress" in status:
+            row["status_display"] = "In Progress"
+        else:
+            row["status_display"] = status or "Open"
 
-    def render_work_requests():
-        st.subheader(f"Work Requests Follow-up ({len(work_requests)})")
-        _render_home_table(
-            st,
-            work_requests,
-            {
-                "reference": "Work Request",
-                "equipment_description": "Equipment / Description",
-                "status": "Current Status",
-                "action_required": "Required Action",
-                "priority": "Priority",
-                "age_days": "Age (Days)",
-                "notes": "Notes",
-            },
-            key="planning_home_work_requests",
-            empty_message="No work requests require follow-up.",
-            auto_fit=("Work Request", "Current Status", "Required Action", "Priority", "Age (Days)"),
-        )
+    # Add the two WR states that require immediate Planning review to the attention queue.
+    existing = {(r.get("type"), r.get("reference")) for r in attention}
+    for row in requests:
+        if row.get("status_key") in ("new", "under_review", "awaiting_acceptance", "returned"):
+            reason = {
+                "new": "New Work Request",
+                "under_review": "Under Review",
+                "awaiting_acceptance": "Awaiting Acceptance",
+                "returned": "Returned",
+            }[row["status_key"]]
+            key = ("Work Request", row.get("reference"))
+            if key not in existing:
+                attention.append({
+                    "reference": row.get("reference"), "type": "Work Request",
+                    "reason": reason, "duration_days": row.get("age_days") or 0,
+                    "priority": row.get("priority"), "kind": "WR",
+                })
+                existing.add(key)
+    for row in attention:
+        row["kind"] = {"Work Request": "WR", "Work Order": "WO",
+                       "Service Request": "SR", "Inspection": "TIR"}.get(row.get("type"), row.get("kind"))
+        row["status_display"] = row.get("reason") or row.get("status") or "Follow-up"
+    attention.sort(key=lambda r: (
+        {"Returned": 0, "Awaiting Acceptance": 1, "New Work Request": 2,
+         "Under Review": 3}.get(r.get("status_display"), 4),
+        -(r.get("duration_days") or 0), r.get("reference") or ""
+    ))
 
-    def render_execution_documents():
-        st.subheader(f"Open Execution Documents ({len(execution_documents)})")
-        _render_home_table(
-            st,
-            execution_documents,
-            {
-                "reference": "Document No.",
-                "work_equipment": "Equipment / Description",
-                "status": "Current Status",
-                "priority": "Priority",
-                "age_days": "Age (Days)",
-            },
-            key="planning_home_execution_documents",
-            empty_message="No open execution documents.",
-            auto_fit=("Document No.", "Current Status", "Priority", "Age (Days)"),
-        )
+    counts = view_model.get("work_request_counts") or {}
+    exec_count = len(documents)
+    suspended_count = sum(1 for r in documents if r.get("status_display") == "Suspended")
+    metric_values = [
+        ("New Work Requests", counts.get("new", 0)),
+        ("Under Review", counts.get("under_review", 0)),
+        ("Open Execution Documents", exec_count),
+        ("Suspended", suspended_count),
+        ("Awaiting Acceptance", counts.get("awaiting_acceptance", 0)),
+        ("Returned", counts.get("returned", 0)),
+    ]
+    metric_cols = st.columns(6, gap="small")
+    for col, (label, value) in zip(metric_cols, metric_values):
+        with col:
+            st.metric(label, value)
 
-    # Place the two routine queues side by side on desktop. If only one queue
-    # has records, let it use the full available width.
-    if work_requests and execution_documents:
-        left, right = st.columns(2, gap="medium")
-        with left:
-            render_work_requests()
-        with right:
-            render_execution_documents()
-    elif work_requests:
-        render_work_requests()
-    elif execution_documents:
-        render_execution_documents()
+    st.subheader(f"Needs Attention ({len(attention)})")
+    selected_by_table = {}
+    table_specs = [
+        ("attention", attention, {"reference": "Document No.", "status_display": "Status",
+                                  "duration_days": "Age (Days)"}, "planning_home_attention"),
+        ("requests", requests, {"reference": "WR No.", "status_display": "Status"},
+         "planning_home_requests"),
+        ("documents", documents, {"reference": "Document No.", "status_display": "Status"},
+         "planning_home_documents"),
+    ]
+    selected = None
+    for index, (source, rows, columns, key) in enumerate(table_specs):
+        if index == 1:
+            st.subheader(f"Work Requests ({len(requests)})")
+        elif index == 2:
+            st.subheader(f"Execution Documents ({len(documents)})")
+        if source == "attention":
+            row, selected_index = _render_selectable_table(
+                st, rows, columns, key=key, height=260, priority_field="priority"
+            )
+        else:
+            row, selected_index = _render_selectable_table(
+                st, rows, columns, key=key, height=230,
+                priority_field="priority"
+            )
+        current = selected_index if selected_index is not None else None
+        previous_key = f"{key}_last_selection"
+        previous = st.session_state.get(previous_key)
+        if current != previous:
+            if current is not None:
+                selected = dict(row)
+                selected["source"] = source
+            st.session_state[previous_key] = current
+        if selected is None and current is not None and previous == current:
+            # Preserve the last selected record across unrelated fragment reruns.
+            selected = dict(row)
+            selected["source"] = source
+
+    # Keep the two lower queues adjacent while Needs Attention spans the page.
+    # Streamlit table widgets above remain independent; details are shared below.
+    selection_key = "planning_home_selected_document"
+    if selected:
+        st.session_state[selection_key] = selected
+    _render_selected_details(st, db, st.session_state.get(selection_key) if db else None)
