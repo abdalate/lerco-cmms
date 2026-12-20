@@ -2016,7 +2016,11 @@ def test_simultaneous_conflicting_daily_workday_selection_keeps_first_saved_type
     """A later conflicting department selection must never overwrite the shared day."""
     from datetime import date, datetime
 
-    day = date(2098, 7, 1)
+    day = date(2099, 12, 31)
+    # Keep this test independent from persistent/system-classified test databases.
+    with db.tx() as conn:
+        conn.execute("DELETE FROM daily_workday_type_history WHERE work_date=?", (day.isoformat(),))
+        conn.execute("DELETE FROM daily_workday_types WHERE work_date=?", (day.isoformat(),))
     monkeypatch.setattr(
         db, "NOW_FN", lambda: datetime.combine(day, datetime.min.time())
     )
