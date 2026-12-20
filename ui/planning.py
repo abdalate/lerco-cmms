@@ -240,36 +240,26 @@ def render_planning_home(*, st, pd=None, db=None, view_model, render_details=Non
         with col:
             st.metric(label, value)
 
-    st.subheader(f"Needs Attention ({len(attention)})")
-    selected_by_table = {}
+    # Keep all three compact follow-up queues in one horizontal row.
+    # Needs Attention receives the extra width because it includes the age column.
+    table_columns = st.columns([4, 3, 3], gap="medium")
     table_specs = [
         ("attention", attention, {"reference": "Document No.", "status_display": "Status",
-                                  "duration_days": "Age (Days)"}, "planning_home_attention"),
+                                  "duration_days": "Age (Days)"}, "planning_home_attention",
+         f"Needs Attention ({len(attention)})", 260),
         ("requests", requests, {"reference": "WR No.", "status_display": "Status"},
-         "planning_home_requests"),
+         "planning_home_requests", f"Work Requests ({len(requests)})", 230),
         ("documents", documents, {"reference": "Document No.", "status_display": "Status"},
-         "planning_home_documents"),
+         "planning_home_documents", f"Execution Documents ({len(documents)})", 230),
     ]
     results = []
-    lower_cols = st.columns(2, gap="medium")
-    for index, (source, rows, columns, key) in enumerate(table_specs):
-        if source == "requests":
-            with lower_cols[0]:
-                st.subheader(f"Work Requests ({len(requests)})")
-                row, selected_index = _render_selectable_table(
-                    st, rows, columns, key=key, height=230, priority_field="priority"
-                )
-        elif source == "documents":
-            with lower_cols[1]:
-                st.subheader(f"Execution Documents ({len(documents)})")
-                row, selected_index = _render_selectable_table(
-                    st, rows, columns, key=key, height=230, priority_field="priority"
-                )
-        else:
+    for container, (source, rows, columns, key, heading, height) in zip(table_columns, table_specs):
+        with container:
+            st.subheader(heading)
             row, selected_index = _render_selectable_table(
-                st, rows, columns, key=key, height=260, priority_field="priority"
+                st, rows, columns, key=key, height=height, priority_field="priority"
             )
-        results.append((source, row, selected_index, key))
+            results.append((source, row, selected_index, key))
 
     changed = []
     for source, row, selected_index, key in results:
