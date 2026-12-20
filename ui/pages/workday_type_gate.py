@@ -27,6 +27,9 @@ def render_daily_workday_gate(*, st, db, role, actor_name, work_date):
             else db.dept_en(creator_dept) if creator_dept in ("M", "E", "I", "PLN")
             else (creator_dept or "—")
         )
+        conflict_message = st.session_state.pop(f"_daily_workday_conflict_{day}", None)
+        if conflict_message:
+            st.error(conflict_message)
         st.warning("Today's shared workday type has already been selected. Review it before continuing.")
         st.subheader("Daily Workday Type — Confirmation Required")
         st.markdown(f"### {labels[current['day_type']]}")
@@ -78,12 +81,13 @@ def render_daily_workday_gate(*, st, db, role, actor_name, work_date):
                         db.dept_en(latest_dept) if latest_dept in ("M", "E", "I", "PLN")
                         else latest_dept or "—"
                     )
-                    st.error(
+                    st.session_state[f"_daily_workday_conflict_{day}"] = (
                         "A conflicting selection was saved first. Your selection was not applied. "
                         f"The active shared type is **{labels[latest['day_type']]}**, "
                         f"selected by **{latest.get('created_by') or '—'}** ({latest_label}). "
                         "Review and confirm the active type to continue."
                     )
+                    st.rerun()
                 else:
                     st.error(str(exc))
     st.stop()
