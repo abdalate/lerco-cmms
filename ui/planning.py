@@ -46,10 +46,14 @@ def _render_selectable_table(st, rows, columns, *, key, height=250, priority_fie
     styled = frame.style
     if priority_field and columns:
         first_column = next(iter(columns.values()))
-        styled = styled.map(
-            lambda value, priorities=[r.get(priority_field) for r in rows]:
-                _priority_style(priorities[frame.index[frame[first_column] == value][0]])
-            if value != "—" else "", subset=[first_column]
+        priorities = [row.get(priority_field) for row in rows]
+        styled = styled.apply(
+            lambda series: [
+                _priority_style(priorities[series.name]) if value != "—" else ""
+                for value in series
+            ],
+            axis=1,
+            subset=[first_column],
         )
     event = st.dataframe(
         styled, hide_index=True, width="stretch",
@@ -248,31 +252,39 @@ def render_planning_home(*, st, pd=None, db=None, view_model, render_details=Non
         ("documents", documents, {"reference": "Document No.", "status_display": "Status"},
          "planning_home_documents"),
     ]
-    selected = None
+    results = []
+    lower_cols = st.columns(2, gap="medium")
     for index, (source, rows, columns, key) in enumerate(table_specs):
-        if index == 1:
-            st.subheader(f"Work Requests ({len(requests)})")
-        elif index == 2:
-            st.subheader(f"Execution Documents ({len(documents)})")
-        if source == "attention":
+        if source == "requests":
+            with lower_cols[0]:
+                st.subheader(f"Work Requests ({len(requests)})")
+                row, selected_index = _render_selectable_table(
+                    st, rows, columns, key=key, height=230, priority_field="priority"
+                )
+        elif source == "documents":
+            with lower_cols[1]:
+                st.subheader(f"Execution Documents ({len(documents)})")
+                row, selected_index = _render_selectable_table(
+                    st, rows, columns, key=key, height=230, priority_field="priority"
+                )
+        else:
             row, selected_index = _render_selectable_table(
                 st, rows, columns, key=key, height=260, priority_field="priority"
             )
-        else:
-            row, selected_index = _render_selectable_table(
-                st, rows, columns, key=key, height=230,
-                priority_field="priority"
-            )
-        current = selected_index if selected_index is not None else None
+        results.append((source, row, selected_index, key))
+
+    changed = []
+    for source, row, selected_index, key in results:
         previous_key = f"{key}_last_selection"
         previous = st.session_state.get(previous_key)
+        current = selected_index
         if current != previous:
-            if current is not None:
-                selected = dict(row)
-                selected["source"] = source
+            changed.append((source, row, current))
             st.session_state[previous_key] = current
-        if selected is None and current is not None and previous == current:
-            # Preserve the last selected record across unrelated fragment reruns.
+    selected = None
+    if changed:
+        source, row, selected_index = changed[-1]
+        if row is not None:
             selected = dict(row)
             selected["source"] = source
 
