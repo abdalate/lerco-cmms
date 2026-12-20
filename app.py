@@ -305,7 +305,7 @@ MAINTENANCE_PAGE_RENDERERS = create_maintenance_page_renderers(
         db.data_version(), date.today().isoformat()
     ),
     with_equip=with_equip, priority_badge=priority_badge, ltr=ltr, seg=seg,
-    show_df=show_df, show_timeline=show_timeline,
+    show_timeline=show_timeline,
     report_builder=report.build_daily_xlsx, done=done,
 )
 page_maint_home = MAINTENANCE_PAGE_RENDERERS["page_maint_home"]
@@ -395,7 +395,7 @@ OPERATIONAL_PAGE_RENDERERS = create_operational_page_renderers(
     render_inspection_page=lambda read_only=False: page_tir(read_only=read_only),
     fmt_status=fmt_status, fmt_category=fmt_cat, with_equipment=with_equip,
     apply_table_controls=apply_table_controls, record_browser=record_browser,
-    table_height=_h, job_readonly=_job_readonly, job_editable=_job_editable,
+    show_df=show_df, table_height=_h, job_readonly=_job_readonly, job_editable=_job_editable,
 )
 page_production_home = OPERATIONAL_PAGE_RENDERERS["page_production_home"]
 page_inspection_home = OPERATIONAL_PAGE_RENDERERS["page_inspection_home"]
