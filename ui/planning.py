@@ -39,8 +39,6 @@ def _render_selectable_table(st, rows, columns, *, key, height=250, priority_fie
     for row in rows:
         item = {label: row.get(field) if row.get(field) not in (None, "") else "—"
                 for field, label in columns.items()}
-        if priority_field:
-            item["_priority"] = row.get(priority_field)
         display_rows.append(item)
     frame = pd.DataFrame(display_rows)
     styled = frame.style
