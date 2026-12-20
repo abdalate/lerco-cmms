@@ -2545,10 +2545,16 @@ def set_daily_workday_type(work_date, day_type, actor, actor_dept):
         raise ValueError("Only Planning, Mechanical, Electrical or Instrumentation can set the day type")
     with tx() as conn:
         existing = conn.execute(
-            "SELECT day_type FROM daily_workday_types WHERE work_date=?", (day,)
+            "SELECT day_type,created_by,created_dept FROM daily_workday_types WHERE work_date=?", (day,)
         ).fetchone()
         if existing:
-            raise ValueError("The day type has already been set for all four departments. Submit a correction request to Admin.")
+            existing_dept = existing["created_dept"] or "—"
+            raise ValueError(
+                "A shared day type was already saved by "
+                f"{existing['created_by']} ({existing_dept}): "
+                f"{DAILY_WORKDAY_TYPE_LABELS[existing['day_type']]}. "
+                "Your conflicting selection was not saved. Review the active type or submit a correction request to Admin."
+            )
         conn.execute(
             "INSERT INTO daily_workday_types(work_date,day_type,created_by,created_dept) "
             "VALUES(?,?,?,?)",
