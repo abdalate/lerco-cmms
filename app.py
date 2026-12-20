@@ -35,6 +35,7 @@ from ui.pages.inspection_daily import render_inspection_daily
 from ui.pages.maintenance_home import render_maintenance_home
 from ui.pages.daily_work_hours import render_daily_work_hours
 from ui.pages.workday_type_controls import render_daily_workday_type_control
+from ui.pages.workday_type_gate import render_daily_workday_gate
 from ui.pages.maintenance_daily_report import render_maintenance_daily_report
 from ui.pages.planning_settings import render_planning_settings
 from ui.pages.monthly_report import render_monthly_report
@@ -119,6 +120,13 @@ if _signout_clicked:
     st.session_state.pop("department_token", None)
     st.session_state.pop("_role", None)
     st.rerun()
+
+# Mandatory shared-day gate: no department can continue without selecting today's
+# type or explicitly acknowledging the type selected by another department.
+render_daily_workday_gate(
+    st=st, db=db, role=ROLE, actor_name=_dept_user["display_name"],
+    work_date=date.today(),
+)
 
 def render_home_daily_workday_settings():
     """Render the shared workday classification control on department Home pages only."""
