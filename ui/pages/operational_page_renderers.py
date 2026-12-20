@@ -15,6 +15,7 @@ def create_operational_page_renderers(
             st=st, db=db, date=date, dept=role,
             render_kpi_cards=render_kpi_cards,
             render_my_requests=render_my_requests,
+            show_df=show_df, table_height=table_height,
         )
 
     def page_inspection_home():
