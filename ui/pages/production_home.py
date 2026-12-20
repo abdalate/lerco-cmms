@@ -21,10 +21,6 @@ def render_production_home(
         (dept,),
     )
     numbers = [row["doc_no"] for row in wrs]
-    counts = {row["status"]: int(row["n"] or 0) for row in db.query(
-        "SELECT status,COUNT(*) n FROM work_requests WHERE requesting_dept=? GROUP BY status",
-        (dept,),
-    )}
     jobs, services, inspections = [], [], []
     if numbers:
         marks = ",".join("?" for _ in numbers)
