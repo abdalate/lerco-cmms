@@ -9,7 +9,7 @@ def create_planning_home_page_renderer(*, st, pd, db, date, cached_view_model, r
         current_day = date.today().isoformat()
         view_model = cached_view_model(current_version, current_day)
         render_planning_home(
-            st=st, pd=pd, view_model=view_model,
+            st=st, pd=pd, db=db, view_model=view_model,
             render_home_daily_workday_settings=render_home_daily_workday_settings,
         )
 
