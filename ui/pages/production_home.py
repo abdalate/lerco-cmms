@@ -213,6 +213,27 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
     for kind, item in activity_items:
         doc_no = item.get("doc_no")
         history = events_by_doc.get(doc_no, [])
+
+        # Acceptance remains an outstanding requester action after the one-day
+        # completion entry has disappeared from Maintenance Activities.
+        if kind in ("WO", "SR") and item.get("status") == "C" and not item.get("accepted_date"):
+            if kind == "WO" and item.get("auto_closed_at"):
+                pass
+            else:
+                completion_event = (
+                    next((event.get("ts") for event in reversed(history)
+                          if event.get("event") in ("JOB_COMPLETED", "SR_COMPLETED")), None)
+                )
+                completion_date = (
+                    item.get("completed_at") or item.get("end_date")
+                    or completion_event or item.get("doc_date")
+                )
+                attention_by_doc[(kind, doc_no)] = {
+                    "doc_no": doc_no or "—",
+                    "status": "Awaiting Acceptance",
+                    "age_days": _age(completion_date, today),
+                }
+
         status, status_date = _display_doc_status(kind, item, history, today)
         if not status:
             continue
@@ -241,13 +262,6 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
                     "doc_no": doc_no or "—", "status": "Suspended — Long Duration",
                     "age_days": pending_days,
                 }
-        elif status == "Completed Today" and kind in ("WO", "SR"):
-            if item.get("status") == "C" and not item.get("accepted_date") and not item.get("auto_closed_at"):
-                attention_by_doc[(kind, doc_no)] = {
-                    "doc_no": doc_no or "—", "status": "Awaiting Acceptance",
-                    "age_days": _age(status_date, today),
-                }
-
     for wr in wrs:
         if wr.get("status") == "REJECTED":
             attention_by_doc[("WR", wr.get("doc_no"))] = {
