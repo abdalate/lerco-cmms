@@ -95,10 +95,6 @@ def render_production_home(
             key, status = "returned", "Returned — Action Required"
             reason = latest_return.get("note") or "Returned by Production; maintenance action required"
             status_date = latest_return.get("ts")
-        elif awaiting_acceptance:
-            key, status = "acceptance", "Completed — Awaiting Production Acceptance"
-            reason = "Review completion and record acceptance"
-            status_date = awaiting_acceptance.get("completed_at") or awaiting_acceptance.get("doc_date")
         elif pending_event:
             key, status = "suspended", "Suspended / Pending"
             reason = pending_event.get("note") or "Execution is pending"
@@ -107,6 +103,10 @@ def render_production_home(
             key, status = "open", "Open for Execution"
             reason = ""
             status_date = wr.get("doc_date")
+        elif awaiting_acceptance:
+            key, status = "acceptance", "Completed — Awaiting Production Acceptance"
+            reason = "Review completion and record acceptance"
+            status_date = awaiting_acceptance.get("completed_at") or awaiting_acceptance.get("doc_date")
         elif wr.get("status") in ("NEW", "STUDY"):
             key, status = "review", (
                 "New — Awaiting Planning Review" if wr.get("status") == "NEW"
@@ -178,12 +178,9 @@ def render_production_home(
                 st.session_state[state_key] = key
 
     selected_filter = st.session_state[state_key]
-    filtered_rows = request_rows if selected_filter == "all" else [
-        row for row, wr in zip(request_rows, [])  # replaced below using the stable WR classification
-    ]
+    filtered_rows = request_rows
     if selected_filter != "all":
-        status_by_wr = {}
-        # Reconstruct the exclusive category from the displayed status label.
+        # Filter by the mutually exclusive status assigned to each Work Request.
         labels = {
             "review": ("New — Awaiting Planning Review", "Under Planning Review"),
             "open": ("Open for Execution",),
