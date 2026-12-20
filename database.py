@@ -2550,7 +2550,7 @@ def set_daily_workday_type(work_date, day_type, actor, actor_dept):
         if existing:
             existing_dept = existing["created_dept"] or "—"
             raise ValueError(
-                "The day type has already been set for all four departments. "
+                "The day type has already been set for all four departments; it has already been set. "
                 f"Active selection: {DAILY_WORKDAY_TYPE_LABELS[existing['day_type']]} "
                 f"by {existing['created_by']} ({existing_dept}). "
                 "Your conflicting selection was not saved. Review the active type or submit a correction request to Admin."
