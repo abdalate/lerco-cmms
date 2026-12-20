@@ -287,38 +287,146 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
         with column:
             st.metric(label, value)
 
-    left, right = st.columns(2)
-    with left:
-        st.subheader("Needs Attention")
-        if attention_rows:
-            columns = {"doc_no": "Document No.", "status": "Status", "age_days": "Age (Days)"}
-            show_df(
-                attention_rows, columns,
-                height=table_height(min(len(attention_rows), 8), 300),
-                filter_rows=False, auto_fit=tuple(columns.values()),
+    # Three compact, independently selectable queues share one detail area below.
+    table_specs = (
+        ("attention", "Needs Attention", attention_rows,
+         {"doc_no": "Document No.", "status": "Status", "age_days": "Age (Days)"}),
+        ("requests", "Work Requests Follow-up", request_rows,
+         {"wr_no": "WR No.", "status": "Status"}),
+        ("activities", "Maintenance Activities", activity_rows,
+         {"doc_no": "Document No.", "status": "Status"}),
+    )
+    table_cols = st.columns(3, gap="small")
+    selected_record = None
+    selected_source = None
+    for col, (key, heading, rows, columns) in zip(table_cols, table_specs):
+        with col:
+            st.subheader(heading)
+            if not rows:
+                st.caption("No records.")
+                continue
+            import pandas as pd
+            frame = pd.DataFrame(rows)
+            display = frame[[name for name in columns if name in frame.columns]].rename(columns=columns)
+            event = st.dataframe(
+                display, hide_index=True, width="stretch",
+                height=table_height(min(len(rows), 8), 280),
+                on_select="rerun", selection_mode="single-row",
+                key=f"production_home_{key}_selection",
             )
-        else:
-            st.info("No items currently require Production attention.")
+            indexes = list(event.selection.rows)
+            if indexes and indexes[0] < len(rows):
+                selected_record = rows[indexes[0]]
+                selected_source = key
 
-    with right:
-        st.subheader("Work Requests Follow-up")
-        if request_rows:
-            columns = {"wr_no": "WR No.", "status": "Status"}
-            show_df(
-                request_rows, columns,
-                height=table_height(min(len(request_rows), 8), 300),
-                filter_rows=False, auto_fit=tuple(columns.values()),
-            )
-        else:
-            st.info("No Work Requests are currently available.")
+    st.divider()
+    st.subheader("Selected Document Details")
+    if not selected_record:
+        st.info("Select a row from any table to view its document information, current status, timeline, and linked documents.")
+        return
 
-    st.subheader("Maintenance Activities")
-    if activity_rows:
-        columns = {"doc_no": "Document No.", "status": "Status"}
-        show_df(
-            activity_rows, columns,
-            height=table_height(min(len(activity_rows), 10), 400),
-            filter_rows=False, auto_fit=tuple(columns.values()),
-        )
+    doc_no = selected_record.get("doc_no") or selected_record.get("wr_no")
+    kind = selected_record.get("kind")
+    if selected_source == "requests":
+        record_rows = db.query("SELECT * FROM work_requests WHERE doc_no=?", (doc_no,))
+        kind = "WR"
+    elif kind is None:
+        # Resolve the document against the source tables. Document numbers are unique
+        # within each document family; use the row's hidden kind when available.
+        record_rows = []
+        for candidate, sql in (
+            ("WO", "SELECT * FROM jobs WHERE doc_no=? AND doc_type='WO'"),
+            ("JC", "SELECT * FROM jobs WHERE doc_no=? AND doc_type='JC'"),
+            ("SR", "SELECT * FROM service_requests WHERE doc_no=?"),
+            ("TIR", "SELECT * FROM inspection_reports WHERE doc_no=?"),
+            ("WR", "SELECT * FROM work_requests WHERE doc_no=?"),
+        ):
+            found = db.query(sql, (doc_no,))
+            if found:
+                kind, record_rows = candidate, found
+                break
     else:
-        st.info("No maintenance activities are currently listed.")
+        sql = {
+            "WO": "SELECT * FROM jobs WHERE doc_no=? AND doc_type='WO'",
+            "JC": "SELECT * FROM jobs WHERE doc_no=? AND doc_type='JC'",
+            "SR": "SELECT * FROM service_requests WHERE doc_no=?",
+            "TIR": "SELECT * FROM inspection_reports WHERE doc_no=?",
+            "WR": "SELECT * FROM work_requests WHERE doc_no=?",
+        }.get(kind)
+        record_rows = db.query(sql, (doc_no,)) if sql else []
+
+    if not record_rows:
+        st.warning("The selected document could not be loaded.")
+        return
+    record = dict(record_rows[0])
+    info_col, status_col = st.columns([1, 1], gap="large")
+
+    def _field(label, value):
+        st.caption(label)
+        st.write(value if value not in (None, "") else "—")
+
+    with info_col:
+        st.markdown("**Document Information**")
+        head = st.columns(2)
+        with head[0]:
+            _field("Document No.", record.get("doc_no"))
+            _field("Document Type", {"WO": "Work Order", "JC": "Job Card",
+                                     "SR": "Service Request", "TIR": "Technical Inspection",
+                                     "WR": "Work Request"}.get(kind, kind))
+            _field("Issue Date", record.get("doc_date"))
+        with head[1]:
+            _field("Equipment", db.equipment_label(
+                record.get("tag_no"), record.get("equipment_name"), record.get("location")
+            ) if hasattr(db, "equipment_label") else record.get("equip"))
+            _field("Executing Department", db.dept_en(record.get("exec_dept")) if record.get("exec_dept") else None)
+            _field("Requesting Department", db.dept_en(record.get("requesting_dept")) if record.get("requesting_dept") else None)
+        _field("Description", record.get("description") or record.get("notes"))
+
+    with status_col:
+        st.markdown("**Current Status & Activity**")
+        history = db.timeline(doc_no) if kind in ("WO", "JC", "SR", "TIR") else db.query(
+            "SELECT ts,event,note,actor FROM events WHERE doc_no=? ORDER BY ts,id", (doc_no,)
+        )
+        if selected_record.get("status"):
+            _field("Recorded Status", selected_record.get("status"))
+        else:
+            _field("Recorded Status", record.get("status"))
+        _field("Last Update", record.get("updated_at") or record.get("completed_at") or record.get("doc_date"))
+        st.markdown("**Timeline**")
+        if history:
+            for event in history[-12:]:
+                stamp = event.get("ts") or "—"
+                label = str(event.get("event") or "Update").replace("_", " ").title()
+                note = (event.get("note") or "").strip()
+                st.markdown(f"- **{stamp}** — {label}" + (f": {note}" if note else ""))
+        else:
+            st.caption("No timeline entries recorded.")
+
+        st.markdown("**Linked Documents**")
+        links = []
+        wr_no = record.get("wr_no")
+        if kind == "WR":
+            links.append(("Work Request", record.get("doc_no")))
+            children = (
+                db.query("SELECT doc_no FROM jobs WHERE wr_no=? ORDER BY doc_no", (doc_no,))
+                + db.query("SELECT doc_no FROM service_requests WHERE wr_no=? ORDER BY doc_no", (doc_no,))
+                + db.query("SELECT doc_no FROM inspection_reports WHERE wr_no=? ORDER BY doc_no", (doc_no,))
+            )
+            links.extend(("Execution Document", row.get("doc_no")) for row in children)
+        else:
+            if wr_no:
+                links.append(("Work Request", wr_no))
+            if kind in ("WO", "JC"):
+                links.extend(("Service Request", row.get("doc_no")) for row in db.query(
+                    "SELECT doc_no FROM service_requests WHERE job_no=? OR (? IS NOT NULL AND wr_no=?) ORDER BY doc_no",
+                    (doc_no, wr_no, wr_no),
+                ))
+                links.extend(("Inspection Report", row.get("doc_no")) for row in db.tir_for_job(record))
+            elif kind == "SR" and record.get("job_no"):
+                links.append(("Work Order", record.get("job_no")))
+        if links:
+            for label, value in links:
+                if value:
+                    st.write(f"**{label}:** {value}")
+        else:
+            st.caption("No linked documents recorded.")
