@@ -91,10 +91,14 @@ def render_production_home(
                 open_docs.append(item)
 
         # One mutually exclusive status per Work Request prevents double-counting.
-        if latest_return:
+        if latest_return or wr.get("status") == "REJECTED":
             key, status = "returned", "Returned — Action Required"
-            reason = latest_return.get("note") or "Returned by Production; maintenance action required"
-            status_date = latest_return.get("ts")
+            reason = (
+                (latest_return.get("note") if latest_return else None)
+                or wr.get("reject_reason")
+                or "Request returned for Production follow-up"
+            )
+            status_date = latest_return.get("ts") if latest_return else wr.get("reviewed_at") or wr.get("doc_date")
         elif pending_event:
             key, status = "suspended", "Suspended / Pending"
             reason = pending_event.get("note") or "Execution is pending"
