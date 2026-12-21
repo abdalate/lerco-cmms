@@ -4280,6 +4280,16 @@ def _apply_daily_work_request_history(work_requests, events):
                 reject_reason = event.get("note") or ""
                 if reviewed_at is None:
                     reviewed_at = event_day
+            elif name == "WR_RETURNED_FOR_CORRECTION":
+                status = "RETURNED"
+                reject_reason = event.get("note") or ""
+                reviewed_at = event_day
+            elif name == "WR_RESUBMITTED":
+                status = "NEW"
+                reject_reason = None
+            elif name == "WR_CANCELLED":
+                status = "CANCELLED"
+                reject_reason = event.get("note") or ""
             elif name == "WR_CONVERTED":
                 status = "CONVERTED"
                 if reviewed_at is None:
@@ -4327,7 +4337,7 @@ def planning_daily_report(report_date):
         wr_history = query(
             f"SELECT doc_no, ts, event, actor, note, old_value, new_value FROM events "
             f"WHERE doc_no IN ({wr_marks}) AND substr(ts,1,10)<=? "
-            "AND event IN ('WR_STATUS','WR_STUDY','WR_REJECTED','WR_CONVERTED','WR_TO_SR','WR_ACCEPTED') "
+            "AND event IN ('WR_STATUS','WR_STUDY','WR_REJECTED','WR_RETURNED_FOR_CORRECTION','WR_RESUBMITTED','WR_CANCELLED','WR_CONVERTED','WR_TO_SR','WR_ACCEPTED') "
             "ORDER BY ts, id",
             (*wr_nos, d),
         )
