@@ -371,11 +371,6 @@ def render_work_request_review(
                                 rerun_current_page()
                             except ValueError as e:
                                 st.error(str(e))
-                        if review_cols[1].button(
-                            "⛔ Reject Request", key=f"rej_{w['doc_no']}",
-                            use_container_width=True,
-                        ):
-                            dlg_reject(w["doc_no"])
 
             with documents_tab:
                 st.markdown("**Related Documents**")
