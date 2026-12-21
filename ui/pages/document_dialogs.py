@@ -279,14 +279,14 @@ def create_document_dialogs(
                     st.error(str(e))
 
 
-    @st.dialog("Reject Work Request")
+    @st.dialog("Return Work Request for Correction")
     def dlg_reject(wr_no):
         st.markdown(f"**{wr_no}**")
-        reason = st.text_input("Rejection Reason (visible to requester)")
-        if st.button("Confirm Rejection", type="primary"):
+        reason = st.text_area("Reason for return (required and visible to requester)")
+        if st.button("Return to Requester", type="primary"):
             try:
-                db.wr_review(wr_no, "REJECT", ROLE, reason)
-                done(f"Request rejected {wr_no}")
+                db.wr_review(wr_no, "RETURN", ROLE, reason)
+                done(f"Work Request returned for correction: {wr_no}")
             except ValueError as e:
                 st.error(str(e))
 
