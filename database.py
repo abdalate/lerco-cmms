@@ -1507,7 +1507,7 @@ def update_returned_wr(doc_no, data, actor):
         if not description:
             raise ValueError("Description is required")
         exec_dept = values.get("exec_dept", w["exec_dept"])
-        if exec_dept not in dept_codes("MAINTENANCE"):
+        if exec_dept and exec_dept not in dept_codes("MAINTENANCE"):
             raise ValueError("Executing department must be M, E, or I")
         tag, name, loc = validate_equipment(
             values.get("tag_no", w["tag_no"]),
