@@ -156,35 +156,37 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
             status = "Under Review"
         request_rows.append({"wr_no": wr.get("doc_no") or "—", "status": status})
 
-    # Plant activities are not restricted to requests submitted by Production.
-    # External-paper requests are excluded because they are not internal plant requests.
-    maintenance_depts = tuple(db.dept_codes("MAINTENANCE") or [])
+    # Show only activities arising from this department's own Work Requests.
+    # A direct Job Card is also visible when this department requested it explicitly.
+    # The executing department alone does not make an activity relevant to this requester.
     activity_items = []
-    if maintenance_depts:
-        marks = ",".join("?" for _ in maintenance_depts)
-        activity_items.extend(
-            ("WO" if row.get("doc_type") == "WO" else "JC", row)
-            for row in db.query(
-                f"SELECT * FROM jobs WHERE exec_dept IN ({marks}) "
-                "AND (requesting_dept IS NULL OR requesting_dept<>'OTH') "
-                "ORDER BY doc_date DESC,doc_no DESC",
-                maintenance_depts,
-            )
-        )
-    activity_items.extend(
-        ("SR", row) for row in db.query(
-            "SELECT * FROM service_requests "
-            "WHERE (requesting_dept IS NULL OR requesting_dept<>'OTH') "
-            "ORDER BY doc_date DESC,doc_no DESC"
-        )
+    if wr_numbers:
+        marks = ",".join("?" for _ in wr_numbers)
+        args = tuple(wr_numbers)
+        for kind, sql in (
+            ("WO", f"SELECT * FROM jobs WHERE doc_type='WO' AND wr_no IN ({marks}) "
+                   "ORDER BY doc_date DESC,doc_no DESC"),
+            ("JC", f"SELECT * FROM jobs WHERE doc_type='JC' AND wr_no IN ({marks}) "
+                   "ORDER BY doc_date DESC,doc_no DESC"),
+            ("SR", f"SELECT * FROM service_requests WHERE wr_no IN ({marks}) "
+                   "ORDER BY doc_date DESC,doc_no DESC"),
+            ("TIR", f"SELECT * FROM inspection_reports WHERE wr_no IN ({marks}) "
+                    "ORDER BY doc_date DESC,doc_no DESC"),
+        ):
+            activity_items.extend((kind, row) for row in db.query(sql, args))
+
+    # Job Cards can be initiated directly by the requesting department without a WR.
+    direct_job_cards = db.query(
+        "SELECT * FROM jobs WHERE doc_type='JC' AND requesting_dept=? "
+        "ORDER BY doc_date DESC,doc_no DESC",
+        (dept,),
     )
+    known_activity_keys = {
+        (kind, row.get("doc_no")) for kind, row in activity_items
+    }
     activity_items.extend(
-        ("TIR", row) for row in db.query(
-            "SELECT * FROM inspection_reports "
-            "WHERE (wr_no IS NULL OR wr_no NOT IN "
-            "(SELECT doc_no FROM work_requests WHERE requesting_dept='OTH')) "
-            "ORDER BY doc_date DESC,doc_no DESC"
-        )
+        ("JC", row) for row in direct_job_cards
+        if ("JC", row.get("doc_no")) not in known_activity_keys
     )
 
     activity_docnos = [item.get("doc_no") for _, item in activity_items if item.get("doc_no")]
