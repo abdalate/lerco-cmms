@@ -13,7 +13,7 @@ REVIEW_VIEWS = {
 
 def _request_review_bucket(status, workflow_step):
     """Filter a WR by its actual child-document workflow, not its original submission code."""
-    if status in ("REJECTED", "CLOSED") or workflow_step >= 6:
+    if status in ("REJECTED", "CANCELLED", "CLOSED", "RETURNED") or workflow_step >= 6:
         return "Closed"
     if workflow_step >= 3:
         return "Converted — Follow-up"
@@ -24,6 +24,10 @@ def _request_review_status(status, workflow_step, workflow_stage=""):
     """Display the lifecycle state independently from the stored request submission code."""
     if status == "REJECTED":
         return "Rejected"
+    if status == "RETURNED":
+        return "Returned for Correction"
+    if status == "CANCELLED":
+        return "Cancelled"
     if status == "CLOSED" or workflow_step >= 6:
         return "Closed"
     if workflow_step == 5:
@@ -334,10 +338,15 @@ def render_work_request_review(
                 # Planning Actions — retain the existing role, status and closure rules.
                 st.markdown("**Planning Actions**")
                 w_closed = db.is_wr_closed(w["doc_no"])
-                if w.get("doc_status") == "REJECTED":
-                    st.caption("This rejected Work Request is closed and cannot be modified.")
+                if w.get("doc_status") == "RETURNED":
+                    st.caption("This request is awaiting correction and resubmission by its original requester.")
+                elif w.get("doc_status") in ("REJECTED", "CANCELLED"):
+                    st.caption("This Work Request is closed and cannot be modified.")
                 elif w_closed:
                     st.caption("This Work Request is closed and cannot receive additional documents.")
+                elif w.get("doc_status") == "NEW" and not (jobs or srs or tirs):
+                    if st.button("Return to Requester for Correction", type="primary", key="wr_return_" + w["doc_no"]):
+                        dlg_reject(w["doc_no"])
                 else:
                     done_st = w.get("doc_status") in ("CONVERTED", "SERVICE") or bool(jobs or srs or tirs)
                     buttons = st.columns(3)
