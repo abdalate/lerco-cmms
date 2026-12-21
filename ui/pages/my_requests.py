@@ -274,12 +274,13 @@ def render_my_requests(
                         st.markdown("**Edit and Resubmit Work Request**")
                         with st.form("edit_returned_wr_" + sel["doc_no"], border=False):
                             c1, c2 = st.columns(2)
+                            exec_options = [""] + [dept for dept in MAINT if dept != ROLE]
                             exec_dept = c1.selectbox(
                                 "Executing Department",
-                                options=MAINT,
-                                index=MAINT.index(selected_record["exec_dept"])
-                                if selected_record.get("exec_dept") in MAINT else 0,
-                                format_func=lambda value: db.dept_label(value),
+                                options=exec_options,
+                                index=exec_options.index(selected_record.get("exec_dept") or "")
+                                if (selected_record.get("exec_dept") or "") in exec_options else 0,
+                                format_func=lambda value: "Not specified" if not value else db.dept_label(value),
                             )
                             priority_options = list(db.PRIORITY)
                             priority = c2.selectbox(
