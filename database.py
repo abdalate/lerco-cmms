@@ -1516,6 +1516,22 @@ def update_returned_wr(doc_no, data, actor):
         )
         values.update(tag_no=tag or None, equipment_name=name, location=loc)
         values["description"] = description
+        if w["requesting_dept"] == "OTH":
+            values["requesting_entity"] = _clean(values.get("requesting_entity", w["requesting_entity"])) or None
+            values["legacy_no"] = _clean(values.get("legacy_no", w["legacy_no"])) or None
+            if not values["requesting_entity"] or not values["legacy_no"]:
+                raise ValueError("External entity name and paper request number are required")
+            paper_date = values.get("paper_request_date", w["paper_request_date"])
+            if not paper_date:
+                raise ValueError("External paper request date is required")
+            try:
+                values["paper_request_date"] = _iso(_as_date(paper_date))
+            except (TypeError, ValueError):
+                raise ValueError("Paper request date must be a valid date") from None
+        else:
+            values.pop("requesting_entity", None)
+            values.pop("legacy_no", None)
+            values.pop("paper_request_date", None)
         assignments = ", ".join(f"{field}=?" for field in values)
         if assignments:
             conn.execute(
