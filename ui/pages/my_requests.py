@@ -267,6 +267,72 @@ def render_my_requests(
                         ):
                             dlg_wr(from_jc=selected_record)
 
+                if selected_is_wr and selected_record.get("status") == "RETURNED":
+                    st.warning("Planning returned this Work Request for correction: " +
+                               (selected_record.get("reject_reason") or "No reason recorded."))
+                    if not read_only and ROLE == selected_record.get("requesting_dept"):
+                        st.markdown("**Edit and Resubmit Work Request**")
+                        with st.form("edit_returned_wr_" + sel["doc_no"], border=False):
+                            c1, c2 = st.columns(2)
+                            exec_dept = c1.selectbox(
+                                "Executing Department",
+                                options=MAINT,
+                                index=MAINT.index(selected_record["exec_dept"])
+                                if selected_record.get("exec_dept") in MAINT else 0,
+                                format_func=lambda value: db.dept_label(value),
+                            )
+                            priority_options = list(db.PRIORITY)
+                            priority = c2.selectbox(
+                                "Priority", priority_options,
+                                index=priority_options.index(selected_record.get("priority"))
+                                if selected_record.get("priority") in priority_options else 0,
+                                format_func=lambda value: db.PRIORITY[value],
+                            )
+                            tag_no = st.text_input("Equipment Tag", value=selected_record.get("tag_no") or "")
+                            equipment_name = st.text_input("Equipment Name", value=selected_record.get("equipment_name") or "")
+                            location = st.text_input("Location", value=selected_record.get("location") or "")
+                            description = st.text_area("Work Description", value=selected_record.get("description") or "")
+                            need = st.selectbox(
+                                "Required Document",
+                                options=["", "WO", "SR", "BOTH"],
+                                index=["", "WO", "SR", "BOTH"].index(selected_record.get("need") or "")
+                                if (selected_record.get("need") or "") in ["", "WO", "SR", "BOTH"] else 0,
+                            )
+                            contact = st.text_input("Contact", value=selected_record.get("contact") or "")
+                            cost_center = st.text_input("Cost Center", value=selected_record.get("cost_center") or "")
+                            materials = st.text_area("Materials", value=selected_record.get("materials") or "")
+                            special_equip = st.text_area("Special Equipment", value=selected_record.get("special_equip") or "")
+                            notes = st.text_area("Notes", value=selected_record.get("notes") or "")
+                            requesting_entity = st.text_input("Requesting Entity", value=selected_record.get("requesting_entity") or "")
+                            legacy_no = st.text_input("Paper Request Number", value=selected_record.get("legacy_no") or "")
+                            paper_request_date = st.text_input("Paper Request Date (YYYY-MM-DD)", value=selected_record.get("paper_request_date") or "")
+                            if st.form_submit_button("Save Changes and Resubmit", type="primary"):
+                                try:
+                                    db.update_returned_wr(sel["doc_no"], {
+                                        "exec_dept": exec_dept, "priority": priority,
+                                        "tag_no": tag_no, "equipment_name": equipment_name,
+                                        "location": location, "description": description,
+                                        "need": need or None, "contact": contact,
+                                        "cost_center": cost_center, "materials": materials,
+                                        "special_equip": special_equip, "notes": notes,
+                                        "requesting_entity": requesting_entity,
+                                        "legacy_no": legacy_no, "paper_request_date": paper_request_date,
+                                    }, ROLE)
+                                    rerun_current_page()
+                                except ValueError as exc:
+                                    st.error(str(exc))
+                        st.markdown("**Cancel Request**")
+                        cancel_reason = st.text_input(
+                            "Cancellation reason (required)",
+                            key="cancel_returned_wr_reason_" + sel["doc_no"],
+                        )
+                        if st.button("Cancel Work Request", key="cancel_returned_wr_" + sel["doc_no"]):
+                            try:
+                                db.cancel_returned_wr(sel["doc_no"], ROLE, cancel_reason)
+                                rerun_current_page()
+                            except ValueError as exc:
+                                st.error(str(exc))
+
                 # Requester acceptance remains available in the Status tab.
                 if sel.get("awaiting_sr"):
                     for sr_no in sel["awaiting_sr"]:
