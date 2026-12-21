@@ -85,7 +85,8 @@ SERVICE_TYPES = {"CRANE": "Crane", "FORKLIFT": "Forklift",
                  "PAINT": "Painting", "WELD": "Welding",
                  "INSUL": "Thermal Insulation", "OTHER": "Other"}
 WR_STATUS = {"NEW": "New", "STUDY": "Under Review", "CONVERTED": "Converted to Work Order",
-             "SERVICE": "Converted to Service Request", "REJECTED": "Rejected",
+             "SERVICE": "Converted to Service Request", "RETURNED": "Returned for Correction",
+             "CANCELLED": "Cancelled", "REJECTED": "Rejected",
              "CLOSED": "Closed"}
 TIR_SCOPE = {"VISUAL": "Visual Inspection", "THICKNESS": "Thickness Measurement",
              "NDT": "Non-Destructive Testing (NDT)", "HYDRO": "Hydrostatic Pressure Test",
@@ -1142,8 +1143,8 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
                              " FROM work_requests WHERE doc_no=?", (vals["wr_no"],)).fetchone()
             if not r:
                 raise ValueError("Work Request does not exist")
-            if r["status"] == "REJECTED":
-                raise ValueError("Request is rejected; no Work Order can be issued")
+            if r["status"] in ("REJECTED", "RETURNED", "CANCELLED"):
+                raise ValueError("This Work Request is not eligible for additional documents")
             # Keep the original requester from the WR; Planning may change the executing department.
             vals["requesting_dept"] = r["requesting_dept"]
             vals["plan_code"] = r["plan_code"]
@@ -1428,8 +1429,21 @@ def auto_close_unaccepted_jobs(now=None):
     return 0
 
 
+def _wr_has_child_documents(conn, doc_no):
+    """Return True when any WO, SR or TIR exists in the WR document chain."""
+    return bool(
+        conn.execute("SELECT 1 FROM jobs WHERE wr_no=? LIMIT 1", (doc_no,)).fetchone()
+        or conn.execute("SELECT 1 FROM service_requests WHERE wr_no=? LIMIT 1", (doc_no,)).fetchone()
+        or conn.execute(
+            "SELECT 1 FROM inspection_reports WHERE wr_no=? OR job_no IN "
+            "(SELECT doc_no FROM jobs WHERE wr_no=?) LIMIT 1",
+            (doc_no, doc_no),
+        ).fetchone()
+    )
+
+
 def wr_review(doc_no, action, actor=None, reason=None):
-    """مراجعة التخطيط لطلب العمل: STUDY (قيد الدراسة) أو REJECT (رفض بسبب)."""
+    """Planning review: study or return a new, unconverted request for correction."""
     if actor == "PLN":
         _require_daily_workday_type(_today(), actor, "reviewing Work Requests")
     if is_wr_closed(doc_no):
@@ -1439,25 +1453,99 @@ def wr_review(doc_no, action, actor=None, reason=None):
         if not w:
             raise ValueError("Request does not exist")
         if actor != "PLN":
-            raise ValueError("Only Planning can review or reject a Work Request")
-        if w["status"] not in ("NEW", "STUDY"):
-            raise ValueError("This request has already been processed")
+            raise ValueError("Only Planning can review a Work Request")
         if action == "STUDY":
-            if w["status"] == "STUDY":
-                raise ValueError("Request is already under review")
-            conn.execute("UPDATE work_requests SET status='STUDY',"
-                         " reviewed_at=COALESCE(reviewed_at,?) WHERE doc_no=?",
+            if w["status"] != "NEW":
+                raise ValueError("Only a new request can be moved to study")
+            conn.execute("UPDATE work_requests SET status='STUDY', reviewed_at=COALESCE(reviewed_at,?) WHERE doc_no=?",
                          (_stamp(), doc_no))
-            log_event(conn, doc_no, "WR_STUDY", actor or "PLN")
-        elif action == "REJECT":
+            log_event(conn, doc_no, "WR_STUDY", actor)
+        elif action in ("RETURN", "RETURN_FOR_CORRECTION"):
             if not (reason or "").strip():
-                raise ValueError("Rejection reason is required")
-            conn.execute("UPDATE work_requests SET status='REJECTED', reject_reason=?,"
-                         " reviewed_at=COALESCE(reviewed_at,?) WHERE doc_no=?",
-                         (reason.strip(), _stamp(), doc_no))
-            log_event(conn, doc_no, "WR_REJECTED", actor or "PLN", reason.strip())
+                raise ValueError("Return reason is required")
+            if w["status"] != "NEW":
+                raise ValueError("Only a new Work Request can be returned for correction")
+            if _wr_has_child_documents(conn, doc_no):
+                raise ValueError("A Work Request with issued supporting documents cannot be returned")
+            conn.execute(
+                "UPDATE work_requests SET status='RETURNED', reject_reason=?, reviewed_at=? WHERE doc_no=?",
+                (reason.strip(), _stamp(), doc_no),
+            )
+            log_event(conn, doc_no, "WR_RETURNED_FOR_CORRECTION", actor, reason.strip())
+        elif action == "REJECT":
+            raise ValueError("Rejection is no longer available. Return the new request for correction instead.")
         else:
             raise ValueError("Unknown action")
+
+
+WR_EDITABLE_FIELDS = (
+    "exec_dept", "tag_no", "equipment_name", "location", "description",
+    "priority", "contact", "need", "cost_center", "materials",
+    "special_equip", "notes", "requesting_entity", "legacy_no", "paper_request_date",
+)
+
+
+def update_returned_wr(doc_no, data, actor):
+    """Requester edits a returned WR and resubmits it under the same document number."""
+    if not isinstance(data, dict):
+        raise ValueError("Request data is invalid")
+    with tx() as conn:
+        w = conn.execute("SELECT * FROM work_requests WHERE doc_no=?", (doc_no,)).fetchone()
+        if not w:
+            raise ValueError("Work Request does not exist")
+        if actor != w["requesting_dept"]:
+            raise ValueError("Only the original requesting department can edit this request")
+        if w["status"] != "RETURNED":
+            raise ValueError("Only a returned Work Request can be edited and resubmitted")
+        if _wr_has_child_documents(conn, doc_no):
+            raise ValueError("A request with issued supporting documents cannot be edited here")
+        values = {}
+        for field in WR_EDITABLE_FIELDS:
+            if field in data:
+                values[field] = data[field]
+        description = _clean(values.get("description", w["description"]))
+        if not description:
+            raise ValueError("Description is required")
+        exec_dept = values.get("exec_dept", w["exec_dept"])
+        if exec_dept not in dept_codes("MAINTENANCE"):
+            raise ValueError("Executing department must be M, E, or I")
+        tag, name, loc = validate_equipment(
+            values.get("tag_no", w["tag_no"]),
+            values.get("equipment_name", w["equipment_name"]),
+            values.get("location", w["location"]),
+        )
+        values.update(tag_no=tag or None, equipment_name=name, location=loc)
+        values["description"] = description
+        assignments = ", ".join(f"{field}=?" for field in values)
+        if assignments:
+            conn.execute(
+                f"UPDATE work_requests SET {assignments}, status='NEW', reviewed_at=NULL, reject_reason=NULL WHERE doc_no=?",
+                tuple(values.values()) + (doc_no,),
+            )
+        log_event(conn, doc_no, "WR_RESUBMITTED", actor,
+                  "Returned Work Request edited and resubmitted")
+    return doc_no
+
+
+def cancel_returned_wr(doc_no, actor, reason):
+    """Original requester may cancel only a returned, unconverted Work Request."""
+    if not (reason or "").strip():
+        raise ValueError("Cancellation reason is required")
+    with tx() as conn:
+        w = conn.execute("SELECT * FROM work_requests WHERE doc_no=?", (doc_no,)).fetchone()
+        if not w:
+            raise ValueError("Work Request does not exist")
+        if actor != w["requesting_dept"]:
+            raise ValueError("Only the original requesting department can cancel this request")
+        if w["status"] != "RETURNED":
+            raise ValueError("Only a returned Work Request can be cancelled")
+        if _wr_has_child_documents(conn, doc_no):
+            raise ValueError("A request with issued supporting documents cannot be cancelled")
+        conn.execute(
+            "UPDATE work_requests SET status='CANCELLED', reject_reason=? WHERE doc_no=?",
+            (reason.strip(), doc_no),
+        )
+        log_event(conn, doc_no, "WR_CANCELLED", actor, reason.strip())
 
 
 # القيمة الافتراضية محفوظة للتوافق؛ القيمة الفعلية تُقرأ دائماً من Report Settings.
@@ -1938,8 +2026,8 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
                              " WHERE doc_no=?", (wr_no,)).fetchone()
             if not w:
                 raise ValueError("Work Request does not exist")
-            if w["status"] == "REJECTED":
-                raise ValueError("Request is rejected; no Service Request can be issued")
+            if w["status"] in ("REJECTED", "RETURNED", "CANCELLED"):
+                raise ValueError("This Work Request is not eligible for a Service Request")
             # The original requester is authoritative; Planning selects the executing party separately.
             requesting_dept = w["requesting_dept"]
         code = w["plan_code"] if wr_no else None
@@ -3470,6 +3558,10 @@ def wr_stage(w, job=None, open_sr=0, sr=None):
         return 3, "Converted to Service Request" + (f" ({sr['doc_no']})" if sr else "")
     if s_ == "REJECTED":
         return 0, "Rejected — " + (w.get("reject_reason") or "")
+    if s_ == "RETURNED":
+        return 0, "Returned for correction — " + (w.get("reject_reason") or "")
+    if s_ == "CANCELLED":
+        return 0, "Cancelled — " + (w.get("reject_reason") or "")
     if s_ == "NEW":
         return 1, "Submitted — awaiting Planning review"
     if s_ == "STUDY":
@@ -3552,7 +3644,7 @@ def my_items(dept, only=None):
         jobs = jobs_by.get(w["doc_no"], [])
         srs = srs_by.get(w["doc_no"], [])
         tirs = tirs_by.get(w["doc_no"], [])
-        if w.get("accepted_date") or w["status"] == "REJECTED":
+        if w.get("accepted_date") or w["status"] in ("REJECTED", "CANCELLED"):
             step, label = wr_stage(w)
             progress = 100 if w.get("accepted_date") else 0
             awaiting, awaiting_sr = [], []
@@ -4324,8 +4416,8 @@ def create_tir(doc_date, wr_no, scope, tag_no=None, equipment_name=None,
                              (wr_no,)).fetchone()
             if not w:
                 raise ValueError("Work Request does not exist")
-            if w["status"] == "REJECTED":
-                raise ValueError("Request is rejected; no Inspection Request can be issued")
+            if w["status"] in ("REJECTED", "RETURNED", "CANCELLED"):
+                raise ValueError("This Work Request is not eligible for an Inspection Request")
             tag_no = tag_no or w["tag_no"]
             equipment_name = equipment_name or w["equipment_name"]
             location = location or w["location"]
