@@ -7,7 +7,7 @@ by the app wrapper to keep this module independent from app.py.
 REVIEW_VIEWS = {
     "pending": ("Pending Review", ("NEW", "STUDY")),
     "follow": ("Converted — Follow-up", ("CONVERTED", "SERVICE")),
-    "all": ("All", ("NEW", "STUDY", "CONVERTED", "SERVICE", "REJECTED", "CLOSED")),
+    "all": ("All", ("NEW", "STUDY", "CONVERTED", "SERVICE", "RETURNED", "CANCELLED", "REJECTED", "CLOSED")),
 }
 
 
