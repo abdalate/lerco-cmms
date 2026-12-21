@@ -5,7 +5,11 @@ def create_activity_timeline_helpers(*, st, db):
     """Create the shared stepper and timeline renderers using app dependencies."""
     EVENT_AR = {
         "WR_CREATED": "📨 Work Request submitted to Planning", "WR_STUDY": "🔎 Planning review started",
-        "WR_REJECTED": "⛔ Request rejected", "WR_CONVERTED": "📋 Work Order issued",
+        "WR_REJECTED": "⛔ Request rejected (legacy)",
+        "WR_RETURNED_FOR_CORRECTION": "↩️ Planning returned the Work Request for correction",
+        "WR_RESUBMITTED": "📨 Requester edited and resubmitted the Work Request",
+        "WR_CANCELLED": "✖️ Requester cancelled the Work Request",
+        "WR_CONVERTED": "📋 Work Order issued",
         "WR_TO_SR": "🚧 Converted to Service Request",
         "WO_ISSUED": "📋 Work Order issued", "JC_ISSUED": "⚡ Job Card issued",
         "JOB_CLASSIFIED": "🏷️ Planning set the maintenance category",
@@ -64,6 +68,7 @@ def create_activity_timeline_helpers(*, st, db):
 
     EVENT_CATEGORY = {
         "WR_CREATED": "Workflow", "WR_STUDY": "Workflow", "WR_REJECTED": "Workflow",
+        "WR_RETURNED_FOR_CORRECTION": "Workflow", "WR_RESUBMITTED": "Workflow", "WR_CANCELLED": "Workflow",
         "WR_CONVERTED": "Workflow", "WR_TO_SR": "Workflow", "WO_ISSUED": "Workflow",
         "JC_ISSUED": "Workflow", "JOB_STARTED": "Workflow", "JOB_COMPLETED": "Workflow",
         "JOB_REOPENED": "Workflow", "JOB_ACCEPTED": "Workflow", "JOB_RETURNED": "Workflow",
