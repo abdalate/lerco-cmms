@@ -318,7 +318,11 @@ def render_work_request_review(
                     st.markdown(f"**{stage_label or '—'}**")
                 stepper(stage_no)
 
-                if w.get("doc_status") == "REJECTED":
+                if w.get("doc_status") == "RETURNED":
+                    st.warning("Returned to requester for correction: " + (w.get("reject_reason") or "No reason recorded."))
+                elif w.get("doc_status") == "CANCELLED":
+                    st.info("Cancelled by requester: " + (w.get("reject_reason") or ""))
+                elif w.get("doc_status") == "REJECTED":
                     st.error(
                         "Work Request rejected: "
                         + (w.get("reject_reason") or "No rejection reason recorded.")
@@ -344,11 +348,12 @@ def render_work_request_review(
                     st.caption("This Work Request is closed and cannot be modified.")
                 elif w_closed:
                     st.caption("This Work Request is closed and cannot receive additional documents.")
-                elif w.get("doc_status") == "NEW" and not (jobs or srs or tirs):
-                    if st.button("Return to Requester for Correction", type="primary", key="wr_return_" + w["doc_no"]):
-                        dlg_reject(w["doc_no"])
                 else:
                     done_st = w.get("doc_status") in ("CONVERTED", "SERVICE") or bool(jobs or srs or tirs)
+                    if w.get("doc_status") == "NEW" and not (jobs or srs or tirs):
+                        if st.button("Return to Requester for Correction", type="secondary",
+                                     key="wr_return_" + w["doc_no"]):
+                            dlg_reject(w["doc_no"])
                     buttons = st.columns(3)
                     need = w.get("need") or ""
                     if buttons[0].button(
