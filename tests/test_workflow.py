@@ -2044,3 +2044,58 @@ def test_simultaneous_conflicting_daily_workday_selection_keeps_first_saved_type
     assert history[0]["action"] == "INITIAL_SET"
     assert history[0]["new_type"] == "NORMAL"
     assert history[0]["actor_dept"] == "M"
+
+
+def test_new_work_request_can_be_returned_edited_and_resubmitted_same_number(today):
+    wr = db.create_wr(today, "REF", "M", "Initial description",
+                      tag_no="WR-RETURN-01", actor="REF")
+    with pytest.raises(ValueError, match="reason"):
+        db.wr_review(wr, "RETURN", "PLN", "")
+    db.wr_review(wr, "RETURN", "PLN", "Clarify the equipment location")
+
+    returned = db.query("SELECT * FROM work_requests WHERE doc_no=?", (wr,))[0]
+    assert returned["status"] == "RETURNED"
+    assert returned["reject_reason"] == "Clarify the equipment location"
+
+    with pytest.raises(ValueError, match="original requesting department"):
+        db.update_returned_wr(wr, {"description": "Unauthorized edit"}, "OM")
+
+    same_number = db.update_returned_wr(
+        wr,
+        {"description": "Corrected description", "location": "North Unit"},
+        "REF",
+    )
+    assert same_number == wr
+    resubmitted = db.query("SELECT * FROM work_requests WHERE doc_no=?", (wr,))[0]
+    assert resubmitted["status"] == "NEW"
+    assert resubmitted["description"] == "Corrected description"
+    assert resubmitted["location"] == "North Unit"
+    events = [event["event"] for event in db.timeline(wr)]
+    assert "WR_RETURNED_FOR_CORRECTION" in events
+    assert "WR_RESUBMITTED" in events
+
+
+def test_returned_work_request_can_be_cancelled_only_by_requester_with_reason(today):
+    wr = db.create_wr(today, "REF", "M", "Request to cancel",
+                      tag_no="WR-CANCEL-01", actor="REF")
+    db.wr_review(wr, "RETURN", "PLN", "Please clarify scope")
+
+    with pytest.raises(ValueError, match="reason"):
+        db.cancel_returned_wr(wr, "REF", "")
+    with pytest.raises(ValueError, match="original requesting department"):
+        db.cancel_returned_wr(wr, "OM", "No longer required")
+
+    db.cancel_returned_wr(wr, "REF", "Work is no longer required")
+    row = db.query("SELECT status, reject_reason FROM work_requests WHERE doc_no=?", (wr,))[0]
+    assert row["status"] == "CANCELLED"
+    assert row["reject_reason"] == "Work is no longer required"
+    assert any(event["event"] == "WR_CANCELLED" for event in db.timeline(wr))
+
+
+def test_work_request_with_child_document_cannot_be_returned(today):
+    wr = db.create_wr(today, "REF", "M", "Already issued",
+                      tag_no="WR-CHILD-01", actor="REF")
+    db.create_job("WO", today, "M", "Already issued", wr_no=wr,
+                  actor="PLN", requesting_dept="REF", tag_no="WR-CHILD-01")
+    with pytest.raises(ValueError, match="supporting documents"):
+        db.wr_review(wr, "RETURN", "PLN", "Please correct")
