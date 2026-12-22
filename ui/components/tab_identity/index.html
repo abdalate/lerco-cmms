@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LERCO CMMS tab identity</title>
+</head>
+<body>
+<script>
+(function () {
+  "use strict";
+
+  function getTabId() {
+    var key = "lerco_cmms_browser_tab_id";
+    var value = window.sessionStorage.getItem(key);
+    if (!value || !/^[0-9a-f]{32}$/i.test(value)) {
+      if (window.crypto && typeof window.crypto.randomUUID === "function") {
+        value = window.crypto.randomUUID().replace(/-/g, "").toLowerCase();
+      } else {
+        value = "";
+        for (var i = 0; i < 32; i++) {
+          value += Math.floor(Math.random() * 16).toString(16);
+        }
+      }
+      window.sessionStorage.setItem(key, value);
+    }
+    return value.toLowerCase();
+  }
+
+  window.addEventListener("message", function (event) {
+    var message = event.data;
+    if (!message || message.type !== "streamlit:render") return;
+
+    var tabId = getTabId();
+    window.parent.postMessage({
+      isStreamlitMessage: true,
+      type: "streamlit:setComponentValue",
+      value: tabId,
+      dataType: "json"
+    }, "*");
+    window.parent.postMessage({
+      isStreamlitMessage: true,
+      type: "streamlit:setFrameHeight",
+      height: 0
+    }, "*");
+  });
+
+  window.parent.postMessage({
+    isStreamlitMessage: true,
+    type: "streamlit:componentReady",
+    apiVersion: 1
+  }, "*");
+})();
+</script>
+</body>
+</html>
