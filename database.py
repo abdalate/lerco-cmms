@@ -4675,10 +4675,17 @@ def tir_stage(t, reqs):
         for r in reqs
     ):
         return "PREP", TIR_STAGES["PREP"]
-    if any(
-        r.get("doc_type") == "SR" and r.get("doc_status") == "C"
-        and not r.get("accepted_date") for r in reqs
+    completed_services = [
+        r for r in reqs
+        if r.get("doc_type") == "SR" and r.get("doc_status") == "C"
+    ]
+    if any(r.get("accepted_date") for r in completed_services) and any(
+        not r.get("accepted_date") for r in completed_services
     ):
+        # Inspection has begun accepting a group of supporting services;
+        # keep the overall request in preparation until every service is accepted.
+        return "PREP", TIR_STAGES["PREP"]
+    if any(not r.get("accepted_date") for r in completed_services):
         return "ACCEPT", TIR_STAGES["ACCEPT"]
     if t["status"] == "O":
         return "INSP", TIR_STAGES["INSP"]
