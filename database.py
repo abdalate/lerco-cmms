@@ -1463,10 +1463,10 @@ def wr_review(doc_no, action, actor=None, reason=None):
         elif action in ("RETURN", "RETURN_FOR_CORRECTION"):
             if not (reason or "").strip():
                 raise ValueError("Return reason is required")
-            if w["status"] != "NEW":
-                raise ValueError("Only a new Work Request can be returned for correction")
             if _wr_has_child_documents(conn, doc_no):
                 raise ValueError("A Work Request with issued supporting documents cannot be returned")
+            if w["status"] != "NEW":
+                raise ValueError("Only a new Work Request can be returned for correction")
             conn.execute(
                 "UPDATE work_requests SET status='RETURNED', reject_reason=?, reviewed_at=? WHERE doc_no=?",
                 (reason.strip(), _stamp(), doc_no),
