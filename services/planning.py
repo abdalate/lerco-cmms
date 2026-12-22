@@ -57,6 +57,17 @@ def _age_days(value, today):
     return max(0, (today - item_day).days)
 
 
+def _work_request_return_state(row):
+    """Return the Planning display state for a WR sent back to its requester."""
+    if (row or {}).get("status") != "RETURNED":
+        return None
+    return (
+        "returned",
+        "Returned for Correction",
+        "Await requester correction and resubmission",
+        (row or {}).get("reject_reason") or "No return reason recorded",
+    )
+
 
 
 def _continuous_pending_starts(db, jobs):
@@ -273,7 +284,10 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         action = "Follow up execution"
         return_note = ""
 
-        if row.get("status") == "REJECTED":
+        returned_state = _work_request_return_state(row)
+        if returned_state:
+            state_key, state_label, action, return_note = returned_state
+        elif row.get("status") == "REJECTED":
             state_key, state_label = "rejected", "Rejected"
             action = "Closed — rejected"
         elif row.get("status") == "CLOSED":
