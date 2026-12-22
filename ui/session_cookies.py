@@ -1,4 +1,4 @@
-"""Encrypted browser-cookie persistence for Streamlit authentication sessions."""
+"""Encrypted browser-cookie persistence isolated by browser tab."""
 
 import os
 import secrets
@@ -32,12 +32,15 @@ def _cookie_password(st):
     return password
 
 
-def create_session_cookie_manager(st):
-    """Create an encrypted cookie manager using an installation-specific secret."""
+def create_session_cookie_manager(st, tab_id):
+    """Create an encrypted cookie manager with a namespace unique to one tab."""
+    if not isinstance(tab_id, str) or len(tab_id) != 32:
+        raise ValueError("A valid browser tab identity is required.")
+
     from streamlit_cookies_manager import EncryptedCookieManager
 
     return EncryptedCookieManager(
-        prefix="lerco_cmms/",
+        prefix=f"lerco_cmms/{tab_id}/",
         password=_cookie_password(st),
         path="/",
     )
