@@ -4685,7 +4685,7 @@ def tir_stage(t, reqs):
     # requirement keep the whole preparation stage pending.
     if any(
         not r["done"] and not (
-            r.get("doc_type") == "SR" and r.get("doc_status") == "C"
+            r.get("doc_type") in ("SR", "WO") and r.get("doc_status") == "C"
         )
         for r in reqs
     ):
