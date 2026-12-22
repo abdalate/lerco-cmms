@@ -108,6 +108,7 @@ REQ_KINDS = {"SCAFFOLD": "Scaffolding", "OPEN": "Open tank / vessel / manway",
              "CLEAN": "Surface cleaning", "INSUL": "Remove thermal insulation",
              "ISOLATE": "Operational isolation (blinds / draining)", "OTHER": "Other"}
 TIR_STAGES = {"STUDY": "Awaiting Inspection study", "ISSUE": "Awaiting Planning documents",
+              "ACCEPT": "Awaiting Inspection Acceptance",
               "PREP": "Preparations in progress", "READY": "Ready for inspection",
               "INSP": "Inspection in progress", "SEND": "Awaiting dispatch to requester",
               "SENT": "Sent to requester"}
@@ -4655,6 +4656,11 @@ def tir_stage(t, reqs):
     # assigned to Inspection while linked service/work requirements are pending.
     if any(not r.get("doc_no") for r in reqs):
         return "ISSUE", TIR_STAGES["ISSUE"]
+    if any(
+        r.get("doc_type") == "SR" and r.get("doc_status") == "C"
+        and not r.get("accepted_date") for r in reqs
+    ):
+        return "ACCEPT", TIR_STAGES["ACCEPT"]
     if any(not r["done"] for r in reqs):
         return "PREP", TIR_STAGES["PREP"]
     if t["status"] == "O":
@@ -4885,7 +4891,7 @@ def link_wr_to_tir(wr_no, tir_no, actor=None):
 
 
 TIR_VIEWS = {"ACT": "Needs my action", "WAIT": "In progress", "DONE": "Closed"}
-_TIR_ACT = {"PLN": {"ISSUE", "SEND"}, "INSP": {"STUDY", "READY", "INSP"}}
+_TIR_ACT = {"PLN": {"ISSUE", "SEND"}, "INSP": {"STUDY", "ACCEPT", "READY", "INSP"}}
 
 
 def tir_view(stage, role):
