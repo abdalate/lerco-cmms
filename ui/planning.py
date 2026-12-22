@@ -19,8 +19,12 @@ def _next_metric_filter(current, clicked_filter, default_filter):
 
 def _planning_document_status_display(row):
     """Keep inspection assistance distinct from requester acceptance."""
-    status = str((row or {}).get("status") or "")
-    if (row or {}).get("type") == "Inspection" and status == "Awaiting Planning documents":
+    row = row or {}
+    status = str(row.get("status") or row.get("reason") or "")
+    if row.get("type") == "Inspection" and (
+        status == "Awaiting Planning documents"
+        or status.startswith("Assistance Requested")
+    ):
         return "Planning Action Required"
     if status in ("Awaiting Requester Acceptance", "Completed — Awaiting Requester Acceptance"):
         return "Awaiting Acceptance"
@@ -259,7 +263,9 @@ def render_planning_home(*, st, pd=None, db=None, view_model, render_details=Non
     for row in attention:
         row["kind"] = {"Work Request": "WR", "Work Order": "WO",
                        "Service Request": "SR", "Inspection": "TIR"}.get(row.get("type"), row.get("kind"))
-        row["status_display"] = row.get("reason") or row.get("status") or "Follow-up"
+        row["status_display"] = _planning_document_status_display({
+            **row, "status": row.get("reason") or row.get("status") or "Follow-up"
+        })
     attention.sort(key=lambda r: (
         {"Awaiting Acceptance": 1, "New Work Request": 2,
          "Under Review": 3}.get(r.get("status_display"), 4),
