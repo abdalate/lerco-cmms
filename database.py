@@ -2162,11 +2162,14 @@ def accept_sr(doc_no, actor=None, accept=True, note=None):
         # the original requesting-department authority.
         linked_to_inspection = False
         if actor == "INSP":
-            linked_to_inspection = bool(conn.execute(
-                "SELECT 1 FROM inspection_reports t, json_each(t.reqs_json) req "
-                "WHERE t.wr_no=? AND json_extract(req.value, '$.doc_no')=? LIMIT 1",
-                (sr["wr_no"], doc_no),
-            ).fetchone())
+            inspection_rows = conn.execute(
+                "SELECT reqs_json FROM inspection_reports WHERE wr_no=?",
+                (sr["wr_no"],),
+            ).fetchall()
+            linked_to_inspection = any(
+                any(req.get("doc_no") == doc_no for req in _parse_reqs(dict(row)))
+                for row in inspection_rows
+            )
         authorized_requester = (
             (actor == "PLN" if sr["requesting_dept"] == "OTH"
              else actor == sr["requesting_dept"])
