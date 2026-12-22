@@ -587,6 +587,32 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "reqs": row.get("reqs") or [],
         })
 
+    # Flatten inspection requirements for Planning's dedicated follow-up table.
+    # Inspection owns requirement acceptance; Planning only issues/links documents and follows execution.
+    inspection_requirements_follow_up = []
+    for inspection in open_inspections:
+        for requirement in inspection.get("reqs", []):
+            doc_no = requirement.get("doc_no")
+            if not doc_no:
+                status = "Awaiting Planning Document"
+            elif requirement.get("doc_status") == "C" and not requirement.get("accepted_date"):
+                status = "Awaiting Inspection Acceptance"
+            elif requirement.get("doc_status") == "C" and requirement.get("accepted_date"):
+                continue
+            else:
+                status = requirement.get("state_ar") or "Execution Follow-up"
+            inspection_requirements_follow_up.append({
+                "inspection": inspection.get("reference") or "—",
+                "work_request": inspection.get("work_request") or "—",
+                "requirement": requirement.get("detail") or requirement.get("kind_ar") or "—",
+                "planning_document": doc_no or "—",
+                "status": status,
+                "priority": inspection.get("priority") or "—",
+                "age_days": inspection.get("age_days"),
+                "kind": "TIR",
+                "reference": inspection.get("reference") or "",
+            })
+
     open_execution_documents = []
     for row in open_work_orders:
         # A closed WO requiring Planning review belongs only in Needs Attention.
@@ -761,6 +787,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         "open_work_orders": open_work_orders,
         "open_service_requests": open_service_requests,
         "open_inspections": open_inspections,
+        "inspection_requirements_follow_up": inspection_requirements_follow_up,
         "work_request_counts": {
             **wr_counts,
             "open_total": (
