@@ -31,7 +31,7 @@ def test_stages_and_requirements(today):
                       remarks="Work completed; no separate labor hours were recorded", actor="M")
     # A linked service must be explicitly accepted by Inspection before the
     # preparation requirement is considered complete.
-    assert db.get_tir(t)["stage"] == "PREP"
+    assert db.get_tir(t)["stage"] == "ACCEPT"
     db.accept_sr(sr, actor="INSP", accept=True, note="Assistance accepted for inspection")
     assert db.get_tir(t)["stage"] == "READY"
 
@@ -71,6 +71,8 @@ def test_needs_action_and_in_progress_views_are_role_correct():
     assert db.tir_view("ISSUE", "INSP") == "WAIT"
     assert db.tir_view("PREP", "PLN") == "WAIT"
     assert db.tir_view("PREP", "INSP") == "WAIT"
+    assert db.tir_view("ACCEPT", "INSP") == "ACT"
+    assert db.tir_view("ACCEPT", "PLN") == "WAIT"
     assert db.tir_view("READY", "INSP") == "ACT"
     assert db.tir_view("READY", "PLN") == "WAIT"
     assert db.tir_view("INSP", "INSP") == "ACT"
@@ -100,7 +102,7 @@ def test_started_inspection_waits_while_linked_service_requests_are_pending(toda
     assert db.tir_view(db.get_tir(t)["stage"], "INSP") == "WAIT"
     assert db.tir_view(db.get_tir(t)["stage"], "PLN") == "WAIT"
     db.set_sr_status(sr2, "C", remarks="Insulation service completed; no separate labor entry", actor="PLN")
-    assert db.get_tir(t)["stage"] == "PREP"
+    assert db.get_tir(t)["stage"] == "ACCEPT"
     db.accept_sr(sr1, actor="INSP", accept=True)
     assert db.get_tir(t)["stage"] == "PREP"
     db.accept_sr(sr2, actor="INSP", accept=True)
