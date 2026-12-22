@@ -28,8 +28,25 @@ def _latest_unresolved_return(history, return_event, execution_events):
     return returned
 
 
+def _work_request_cancel_attention(event, today):
+    """Show a requester-cancelled Work Request on its cancellation day only."""
+    if not event:
+        return None
+    cancelled_at = event.get("ts")
+    if _as_day(cancelled_at) != today:
+        return None
+    return {
+        "status": "Cancelled by Requester",
+        "cancelled_at": cancelled_at,
+        "reason": event.get("note") or "No cancellation reason recorded",
+        "age_days": 0,
+    }
+
+
 def _work_request_home_status(status_code, has_linked_documents, accepted_date, today):
     """Translate a Work Request's stored lifecycle state for its requesting department."""
+    if status_code == "CANCELLED":
+        return None
     if status_code == "RETURNED":
         return "Returned for Correction"
     if status_code == "REJECTED":
@@ -272,6 +289,20 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
                     "doc_no": doc_no or "—", "status": "Suspended — Long Duration",
                     "age_days": pending_days,
                 }
+    cancelled_wr_numbers = [
+        wr.get("doc_no") for wr in wrs
+        if wr.get("status") == "CANCELLED" and wr.get("doc_no")
+    ]
+    cancellation_events = {}
+    if cancelled_wr_numbers:
+        marks = ",".join("?" for _ in cancelled_wr_numbers)
+        for event in db.query(
+            f"SELECT doc_no,ts,event,note FROM events "
+            f"WHERE event='WR_CANCELLED' AND doc_no IN ({marks}) ORDER BY ts,id",
+            tuple(cancelled_wr_numbers),
+        ):
+            cancellation_events[event.get("doc_no")] = dict(event)
+
     for wr in wrs:
         if wr.get("status") in ("RETURNED", "REJECTED"):
             attention_by_doc[("WR", wr.get("doc_no"))] = {
@@ -280,6 +311,15 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
                 "age_days": _age(wr.get("reviewed_at") or wr.get("doc_date"), today),
                 "reason": wr.get("reject_reason") or "No return reason recorded",
             }
+        elif wr.get("status") == "CANCELLED":
+            cancellation = _work_request_cancel_attention(
+                cancellation_events.get(wr.get("doc_no")), today
+            )
+            if cancellation:
+                attention_by_doc[("WR", wr.get("doc_no"))] = {
+                    "doc_no": wr.get("doc_no") or "—",
+                    **cancellation,
+                }
 
     attention_rows = sorted(
         attention_by_doc.values(), key=lambda row: (-row["age_days"], row["doc_no"])
@@ -302,7 +342,7 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
     # Three compact, independently selectable queues share one detail area below.
     table_specs = (
         ("attention", "Needs Attention", attention_rows,
-         {"doc_no": "Document No.", "status": "Status", "age_days": "Age (Days)", "reason": "Return Reason"}),
+         {"doc_no": "Document No.", "status": "Status", "cancelled_at": "Event Date", "age_days": "Age (Days)", "reason": "Reason"}),
         ("requests", "Work Requests Follow-up", request_rows,
          {"wr_no": "WR No.", "status": "Status"}),
         ("activities", "Maintenance Activities", activity_rows,
