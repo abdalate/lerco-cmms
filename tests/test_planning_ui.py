@@ -331,7 +331,7 @@ def test_inspection_awaiting_planning_documents_is_not_mapped_to_requester_accep
     assert _planning_document_status_display({
         "type": "Inspection",
         "status": "Awaiting Planning documents",
-    }) == "Assistance Requested — Planning Action Required"
+    }) == "Planning Action Required"
 
 
 def test_completed_work_document_waiting_for_requester_keeps_acceptance_status():
