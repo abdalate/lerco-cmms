@@ -127,6 +127,10 @@ def test_inspection_can_only_accept_service_requests_linked_to_its_requirements(
 
     with pytest.raises(ValueError, match="Inspection may do so only"):
         db.accept_sr(unrelated_sr, actor="INSP", accept=True)
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.accept_sr(linked_sr, actor="REF", accept=True)
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.accept_sr(linked_sr, actor="PLN", accept=True)
     db.accept_sr(linked_sr, actor="INSP", accept=False,
                  note="Access platform needs additional handrails")
     returned = db.query(
