@@ -40,7 +40,7 @@ def create_session_cookie_manager(st, tab_id):
     from streamlit_cookies_manager import EncryptedCookieManager
 
     return EncryptedCookieManager(
-        prefix=f"lerco_cmms/{tab_id}/",
+        prefix=f"lerco_cmms_{tab_id}_",
         password=_cookie_password(st),
         path="/",
     )
