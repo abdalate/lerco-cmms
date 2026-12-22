@@ -31,6 +31,31 @@ def _priority_style(value):
     return f"background-color:{bg};color:{fg};font-weight:700;border-left:4px solid {border};"
 
 
+def _today_cancelled_work_requests(db, today):
+    """Load same-day Work Request cancellations directly for the Planning Home."""
+    if db is None:
+        return []
+    rows = db.query(
+        "SELECT doc_no,ts,event,note FROM events "
+        "WHERE event='WR_CANCELLED' AND substr(ts,1,10)=? ORDER BY ts,id",
+        (today.isoformat(),),
+    )
+    return [
+        {
+            "reference": row.get("doc_no") or "",
+            "type": "Work Request",
+            "reason": "Cancelled by Requester",
+            "duration_days": 0,
+            "priority": "—",
+            "notes": row.get("note") or "No cancellation reason recorded",
+            "date": row.get("ts") or "",
+            "kind": "WR",
+            "status_display": "Cancelled by Requester",
+        }
+        for row in rows if row.get("doc_no")
+    ]
+
+
 def _render_selectable_table(st, rows, columns, *, key, height=250, priority_field=None):
     if not rows:
         st.caption("No records.")
@@ -173,6 +198,18 @@ def render_planning_home(*, st, pd=None, db=None, view_model, render_details=Non
     requests = list(view_model.get("work_requests_follow_up") or [])
     documents = list(view_model.get("open_execution_documents") or [])
     attention = list(view_model.get("needs_attention") or [])
+
+    # Keep same-day cancellations visible even if the cached view model is stale.
+    # The event log is queried at render time and is the authoritative source.
+    cancellation_rows = _today_cancelled_work_requests(db, date.today())
+    attention_keys = {
+        (row.get("type"), row.get("reference")) for row in attention
+    }
+    for row in cancellation_rows:
+        key = (row.get("type"), row.get("reference"))
+        if key not in attention_keys:
+            attention.append(row)
+            attention_keys.add(key)
 
     # Convert the request lifecycle to the agreed short Planning vocabulary.
     request_status = {
