@@ -21,7 +21,7 @@ def _planning_document_status_display(row):
     """Keep inspection assistance distinct from requester acceptance."""
     status = str((row or {}).get("status") or "")
     if (row or {}).get("type") == "Inspection" and status == "Awaiting Planning documents":
-        return "Assistance Requested — Planning Action Required"
+        return "Planning Action Required"
     if status in ("Awaiting Requester Acceptance", "Completed — Awaiting Requester Acceptance"):
         return "Awaiting Acceptance"
     if "Pending" in status or "Suspended" in status:
