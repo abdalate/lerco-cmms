@@ -389,7 +389,23 @@ def render_my_requests(
                                 except ValueError as exc:
                                     st.error(str(exc))
 
+                inspection_job_numbers = set()
+                inspection_job_rows = db.query(
+                    "SELECT reqs_json FROM inspection_reports WHERE wr_no=?",
+                    (sel["doc_no"],),
+                )
+                for inspection_row in inspection_job_rows:
+                    for inspection_req in db._parse_reqs(dict(inspection_row)):
+                        if inspection_req.get("doc_no"):
+                            inspection_job_numbers.add(inspection_req["doc_no"])
+
                 for job_no in sel.get("awaiting", []):
+                    if job_no in inspection_job_numbers:
+                        st.info(
+                            f"Work Order {job_no} is linked to an Inspection requirement. "
+                            "Inspection is responsible for accepting or returning this work."
+                        )
+                        continue
                     if read_only:
                         st.info(
                             f"Work {job_no} completed — awaiting requester acceptance."
