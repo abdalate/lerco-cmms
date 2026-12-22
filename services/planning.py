@@ -69,6 +69,25 @@ def _work_request_return_state(row):
     )
 
 
+def _work_request_cancel_attention(event, today):
+    """Return a Planning attention row only on the Work Request cancellation date."""
+    if not event:
+        return None
+    cancelled_at = event.get("ts")
+    if not cancelled_at or str(cancelled_at)[:10] != today.isoformat():
+        return None
+    return {
+        "reference": event.get("doc_no") or "",
+        "type": "Work Request",
+        "reason": "Cancelled by Requester",
+        "duration_days": 0,
+        "priority": "—",
+        "notes": event.get("note") or "No cancellation reason recorded",
+        "date": cancelled_at,
+        "kind": "WR",
+    }
+
+
 
 def _continuous_pending_starts(db, jobs):
     """Return the start timestamp of each currently pending WO suspension.
@@ -271,10 +290,27 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
 
     queue = []
     returned_attention = []
+    cancelled_attention = []
+    cancelled_wr_numbers = [
+        row.get("doc_no") for row in all_work_requests
+        if row.get("status") == "CANCELLED" and row.get("doc_no")
+    ]
+    if cancelled_wr_numbers:
+        for offset in range(0, len(cancelled_wr_numbers), 400):
+            chunk = cancelled_wr_numbers[offset:offset + 400]
+            marks = ",".join("?" for _ in chunk)
+            for event in db.query(
+                f"SELECT doc_no,ts,event,note FROM events "
+                f"WHERE event='WR_CANCELLED' AND doc_no IN ({marks}) ORDER BY ts,id",
+                tuple(chunk),
+            ):
+                attention_row = _work_request_cancel_attention(event, now.date())
+                if attention_row:
+                    cancelled_attention.append(attention_row)
     wr_counts = {
         "new": 0, "under_review": 0, "in_progress": 0,
         "awaiting_acceptance": 0, "returned": 0,
-        "rejected": 0, "accepted": 0, "administratively_closed": 0,
+        "rejected": 0, "cancelled": 0, "accepted": 0, "administratively_closed": 0,
     }
     for row in all_work_requests:
         wr_no = row.get("doc_no")
@@ -287,6 +323,9 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         returned_state = _work_request_return_state(row)
         if returned_state:
             state_key, state_label, action, return_note = returned_state
+        elif row.get("status") == "CANCELLED":
+            state_key, state_label = "cancelled", "Cancelled by Requester"
+            action = "Cancelled by requesting department"
         elif row.get("status") == "REJECTED":
             state_key, state_label = "rejected", "Rejected"
             action = "Closed — rejected"
@@ -597,7 +636,10 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         )
     )
 
-    needs_attention = list(returned_attention) + list(long_suspended_attention)
+    needs_attention = (
+        list(returned_attention) + list(long_suspended_attention)
+        + list(cancelled_attention)
+    )
     for row in open_work_orders:
         if row.get("status_key") == "new":
             needs_attention.append({
@@ -690,7 +732,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         row for row in queue
         if row.get("type") == "Work Request"
         and row.get("status_key") not in (
-            "rejected", "accepted", "administratively_closed"
+            "rejected", "cancelled", "accepted", "administratively_closed"
         )
     ]
     for row in work_requests_follow_up:
