@@ -177,7 +177,7 @@ def render_planning_home(*, st, pd=None, db=None, view_model, render_details=Non
     # Convert the request lifecycle to the agreed short Planning vocabulary.
     request_status = {
         "new": "New", "under_review": "Under Review", "in_progress": "Issued for Execution",
-        "awaiting_acceptance": "Awaiting Acceptance", "returned": "Returned",
+        "awaiting_acceptance": "Awaiting Acceptance", "returned": "Returned for Correction",
     }
     for row in requests:
         row["status_display"] = request_status.get(row.get("status_key"), row.get("status") or "Under Review")
@@ -199,12 +199,11 @@ def render_planning_home(*, st, pd=None, db=None, view_model, render_details=Non
     # Add the two WR states that require immediate Planning review to the attention queue.
     existing = {(r.get("type"), r.get("reference")) for r in attention}
     for row in requests:
-        if row.get("status_key") in ("new", "under_review", "awaiting_acceptance", "returned"):
+        if row.get("status_key") in ("new", "under_review", "awaiting_acceptance"):
             reason = {
                 "new": "New Work Request",
                 "under_review": "Under Review",
                 "awaiting_acceptance": "Awaiting Acceptance",
-                "returned": "Returned",
             }[row["status_key"]]
             key = ("Work Request", row.get("reference"))
             if key not in existing:
@@ -219,7 +218,7 @@ def render_planning_home(*, st, pd=None, db=None, view_model, render_details=Non
                        "Service Request": "SR", "Inspection": "TIR"}.get(row.get("type"), row.get("kind"))
         row["status_display"] = row.get("reason") or row.get("status") or "Follow-up"
     attention.sort(key=lambda r: (
-        {"Returned": 0, "Awaiting Acceptance": 1, "New Work Request": 2,
+        {"Awaiting Acceptance": 1, "New Work Request": 2,
          "Under Review": 3}.get(r.get("status_display"), 4),
         -(r.get("duration_days") or 0), r.get("reference") or ""
     ))
