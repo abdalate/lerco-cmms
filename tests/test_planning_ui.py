@@ -169,3 +169,24 @@ def test_requester_return_follow_up_remains_until_execution_resumes():
          "JOB_REOPENED", "LABOR_RECORDED", "LABOR_UPDATED"},
     ) == returned
 
+
+
+def test_returned_work_request_is_visible_as_correction_required_for_requester():
+    from datetime import date
+    from ui.pages.production_home import _work_request_home_status
+
+    assert _work_request_home_status(
+        "RETURNED", False, None, date(2026, 12, 22)
+    ) == "Returned for Correction"
+
+
+def test_returned_work_request_has_a_distinct_planning_follow_up_state():
+    from services.planning import _work_request_return_state
+
+    assert _work_request_return_state({
+        "status": "RETURNED", "reject_reason": "Missing equipment details"
+    }) == (
+        "returned", "Returned for Correction",
+        "Await requester correction and resubmission",
+        "Missing equipment details",
+    )
