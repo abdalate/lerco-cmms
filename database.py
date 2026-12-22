@@ -1399,14 +1399,32 @@ def accept_job(doc_no, actor=None, accept=True, note=None):
             raise ValueError("This job is already finally closed; it cannot be modified")
         if job["status"] != "C":
             raise ValueError("The job is not yet complete")
+        inspection_linked = False
+        for inspection_row in conn.execute(
+            "SELECT reqs_json FROM inspection_reports WHERE reqs_json IS NOT NULL"
+        ).fetchall():
+            try:
+                inspection_requirements = json.loads(inspection_row["reqs_json"] or "[]")
+            except (TypeError, ValueError):
+                inspection_requirements = []
+            if any(
+                isinstance(req, dict) and req.get("doc_no") == doc_no
+                for req in inspection_requirements
+            ):
+                inspection_linked = True
+                break
         authorized_requester = (
-            actor == "PLN" if job["requesting_dept"] == "OTH"
-            else actor == job["requesting_dept"]
+            actor == "INSP" if inspection_linked else (
+                actor == "PLN" if job["requesting_dept"] == "OTH"
+                else actor == job["requesting_dept"]
+            )
         )
         if not actor or not authorized_requester:
             raise ValueError(
-                "Only the requesting department can accept or return this Work Order; "
-                "Planning may do so for external requests"
+                ("Only Inspection can accept or return a Work Order linked to an Inspection requirement"
+                 if inspection_linked else
+                 "Only the requesting department can accept or return this Work Order; "
+                 "Planning may do so for external requests")
             )
         who = actor
         if accept:
@@ -4612,9 +4630,10 @@ def _doc_status_map(doc_nos):
     if not nos:
         return {}
     q = ",".join("?" * len(nos))
-    out = {r["doc_no"]: {"type": "WO", "status": r["status"], "accepted_date": None}
+    out = {r["doc_no"]: {"type": "WO", "status": r["status"],
+                              "accepted_date": r["accepted_date"]}
            for r in query(
-        f"SELECT doc_no, status FROM jobs WHERE doc_no IN ({q})", nos)}
+        f"SELECT doc_no, status, accepted_date FROM jobs WHERE doc_no IN ({q})", nos)}
     out.update({r["doc_no"]: {"type": "SR", "status": r["status"],
                               "accepted_date": r["accepted_date"]}
                 for r in query(
@@ -4636,14 +4655,10 @@ def tir_reqs(t, smap=None):
         # A Service Request raised specifically for an inspection requirement
         # needs Inspection's confirmation after Planning marks it complete.
         r["accepted_date"] = doc_state.get("accepted_date")
-        r["done"] = (
-            st_ == "C" and (
-                doc_state.get("type") != "SR" or bool(doc_state.get("accepted_date"))
-            )
-        )
+        r["done"] = st_ == "C" and bool(doc_state.get("accepted_date"))
         if not r.get("doc_no"):
             r["state_ar"] = "Awaiting Planning document"
-        elif doc_state.get("type") == "SR" and st_ == "C" and not doc_state.get("accepted_date"):
+        elif doc_state.get("type") in ("SR", "WO") and st_ == "C" and not doc_state.get("accepted_date"):
             r["state_ar"] = f"{r['doc_no']} — Awaiting Inspection Acceptance"
         else:
             r["state_ar"] = f"{r['doc_no']} — {STATUS.get(st_, '?')}"
@@ -4675,17 +4690,17 @@ def tir_stage(t, reqs):
         for r in reqs
     ):
         return "PREP", TIR_STAGES["PREP"]
-    completed_services = [
+    completed_documents = [
         r for r in reqs
-        if r.get("doc_type") == "SR" and r.get("doc_status") == "C"
+        if r.get("doc_type") in ("SR", "WO") and r.get("doc_status") == "C"
     ]
-    if any(r.get("accepted_date") for r in completed_services) and any(
-        not r.get("accepted_date") for r in completed_services
+    if any(r.get("accepted_date") for r in completed_documents) and any(
+        not r.get("accepted_date") for r in completed_documents
     ):
-        # Inspection has begun accepting a group of supporting services;
-        # keep the overall request in preparation until every service is accepted.
+        # Keep the overall request in preparation until every completed
+        # supporting document has been accepted by Inspection.
         return "PREP", TIR_STAGES["PREP"]
-    if any(not r.get("accepted_date") for r in completed_services):
+    if any(not r.get("accepted_date") for r in completed_documents):
         return "ACCEPT", TIR_STAGES["ACCEPT"]
     if t["status"] == "O":
         return "INSP", TIR_STAGES["INSP"]
