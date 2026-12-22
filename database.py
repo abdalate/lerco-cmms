@@ -2160,21 +2160,24 @@ def accept_sr(doc_no, actor=None, accept=True, note=None):
         # Inspection may accept/return only a Service Request explicitly linked
         # to one of its own preparation requirements. All other SRs retain
         # the original requesting-department authority.
-        linked_to_inspection = False
-        if actor == "INSP":
-            inspection_rows = conn.execute(
-                "SELECT reqs_json FROM inspection_reports WHERE wr_no=?",
-                (sr["wr_no"],),
-            ).fetchall()
-            linked_to_inspection = any(
-                any(req.get("doc_no") == doc_no for req in _parse_reqs(dict(row)))
-                for row in inspection_rows
-            )
-        authorized_requester = (
-            (actor == "PLN" if sr["requesting_dept"] == "OTH"
-             else actor == sr["requesting_dept"])
-            or (actor == "INSP" and linked_to_inspection)
+        inspection_rows = conn.execute(
+            "SELECT reqs_json FROM inspection_reports WHERE wr_no=?",
+            (sr["wr_no"],),
+        ).fetchall()
+        linked_to_inspection = any(
+            any(req.get("doc_no") == doc_no for req in _parse_reqs(dict(row)))
+            for row in inspection_rows
         )
+        if linked_to_inspection:
+            # Inspection owns acceptance for services issued specifically
+            # to satisfy its preparation requirements; the parent requester
+            # must not also accept the same service.
+            authorized_requester = actor == "INSP"
+        else:
+            authorized_requester = (
+                actor == "PLN" if sr["requesting_dept"] == "OTH"
+                else actor == sr["requesting_dept"]
+            )
         if not actor or not authorized_requester:
             raise ValueError(
                 "Only the requesting department can accept or return this Service Request; "
