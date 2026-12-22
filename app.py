@@ -59,6 +59,7 @@ from ui.pages.maintenance_page_renderers import create_maintenance_page_renderer
 from ui.pages.shared_page_helpers import create_shared_page_helpers
 from ui.authentication import resolve_department_user
 from ui.session_cookies import create_session_cookie_manager
+from ui.tab_identity import get_browser_tab_id
 
 bootstrap_app(
     st=st,
@@ -89,7 +90,11 @@ KIND_LABELS = APP_CONFIG["KIND_LABELS"]
 # مصادقة المستخدم: كل حساب مرتبط بقسم واحد ولا يمكن اختيار قسم آخر
 # ----------------------------------------------------------------------------
 # Restore browser-persisted authentication before resolving the current user.
-_SESSION_COOKIES = create_session_cookie_manager(st)
+_BROWSER_TAB_ID = get_browser_tab_id(st)
+if not _BROWSER_TAB_ID:
+    st.stop()
+
+_SESSION_COOKIES = create_session_cookie_manager(st, _BROWSER_TAB_ID)
 if not _SESSION_COOKIES.ready():
     st.stop()
 
