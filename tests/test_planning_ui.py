@@ -281,3 +281,44 @@ def test_planning_cancelled_work_request_without_event_is_not_added_to_attention
     from services.planning import _work_request_cancel_attention
 
     assert _work_request_cancel_attention(None, date(2026, 12, 22)) is None
+
+
+
+def test_planning_home_loads_same_day_cancellation_events_directly():
+    from datetime import date
+    from ui.planning import _today_cancelled_work_requests
+
+    class FakeDB:
+        def __init__(self):
+            self.calls = []
+
+        def query(self, sql, params=()):
+            self.calls.append((sql, params))
+            return [{
+                "doc_no": "WR-REF-26-003",
+                "ts": "2026-12-22 14:28",
+                "event": "WR_CANCELLED",
+                "note": "الغاء الطلب لعدم توفر زيت بديل",
+            }]
+
+    db = FakeDB()
+    rows = _today_cancelled_work_requests(db, date(2026, 12, 22))
+
+    assert len(rows) == 1
+    assert rows[0]["reference"] == "WR-REF-26-003"
+    assert rows[0]["status_display"] == "Cancelled by Requester"
+    assert rows[0]["notes"] == "الغاء الطلب لعدم توفر زيت بديل"
+    assert db.calls[0][1] == ("2026-12-22",)
+
+
+def test_planning_home_does_not_load_cancellations_from_previous_days():
+    from datetime import date
+    from ui.planning import _today_cancelled_work_requests
+
+    class FakeDB:
+        def query(self, sql, params=()):
+            return []
+
+    assert _today_cancelled_work_requests(
+        FakeDB(), date(2026, 12, 23)
+    ) == []
