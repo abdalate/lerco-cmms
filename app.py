@@ -58,6 +58,7 @@ from ui.pages.document_dialogs import create_document_dialogs
 from ui.pages.maintenance_page_renderers import create_maintenance_page_renderers
 from ui.pages.shared_page_helpers import create_shared_page_helpers
 from ui.authentication import resolve_department_user
+from ui.session_cookies import create_session_cookie_manager
 
 bootstrap_app(
     st=st,
@@ -87,6 +88,11 @@ KIND_LABELS = APP_CONFIG["KIND_LABELS"]
 # ----------------------------------------------------------------------------
 # مصادقة المستخدم: كل حساب مرتبط بقسم واحد ولا يمكن اختيار قسم آخر
 # ----------------------------------------------------------------------------
+# Restore browser-persisted authentication before resolving the current user.
+_SESSION_COOKIES = create_session_cookie_manager(st)
+if not _SESSION_COOKIES.ready():
+    st.stop()
+
 ADMIN_HELPERS = create_admin_helpers(st=st, pd=pd, db=db, ROLES=ROLES, MAINT=MAINT)
 _render_department_user_admin = ADMIN_HELPERS["render_department_user_admin"]
 _render_master_data_admin = ADMIN_HELPERS["render_master_data_admin"]
@@ -97,6 +103,7 @@ _admin_session = ADMIN_HELPERS["admin_session"]
 _dept_user = resolve_department_user(
     st=st,
     db=db,
+    cookies=_SESSION_COOKIES,
     render_lerco_brand=render_lerco_brand,
     admin_session=_admin_session,
     render_department_user_admin=_render_department_user_admin,
@@ -117,6 +124,9 @@ _signout_clicked = render_lerco_brand(
 
 if _signout_clicked:
     db.department_user_logout(_dept_token)
+    if _SESSION_COOKIES.get("department_session"):
+        del _SESSION_COOKIES["department_session"]
+        _SESSION_COOKIES.save()
     st.session_state.pop("department_token", None)
     st.session_state.pop("_role", None)
     st.rerun()
