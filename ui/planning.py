@@ -17,6 +17,22 @@ def _next_metric_filter(current, clicked_filter, default_filter):
     return default_filter if current == clicked_filter else clicked_filter
 
 
+def _planning_document_status_display(row):
+    """Keep inspection assistance distinct from requester acceptance."""
+    status = str((row or {}).get("status") or "")
+    if (row or {}).get("type") == "Inspection" and status == "Awaiting Planning documents":
+        return "Assistance Requested — Planning Action Required"
+    if status in ("Awaiting Requester Acceptance", "Completed — Awaiting Requester Acceptance"):
+        return "Awaiting Acceptance"
+    if "Pending" in status or "Suspended" in status:
+        return "Suspended"
+    if status in ("New", "Not Started"):
+        return "Not Started"
+    if "Progress" in status:
+        return "In Progress"
+    return status or "Open"
+
+
 def _filter_status_rows(rows, active_filter, predicates):
     if active_filter == "all":
         return rows
@@ -221,17 +237,7 @@ def render_planning_home(*, st, pd=None, db=None, view_model, render_details=Non
         row["kind"] = "WR"
     for row in documents:
         row["kind"] = {"Work Order": "WO", "Service Request": "SR", "Inspection": "TIR"}.get(row.get("type"), "WO")
-        status = str(row.get("status") or "")
-        if "Awaiting" in status:
-            row["status_display"] = "Awaiting Acceptance"
-        elif "Pending" in status or "Suspended" in status:
-            row["status_display"] = "Suspended"
-        elif status in ("New", "Not Started"):
-            row["status_display"] = "Not Started"
-        elif "Progress" in status:
-            row["status_display"] = "In Progress"
-        else:
-            row["status_display"] = status or "Open"
+        row["status_display"] = _planning_document_status_display(row)
 
     # Add the two WR states that require immediate Planning review to the attention queue.
     existing = {(r.get("type"), r.get("reference")) for r in attention}
