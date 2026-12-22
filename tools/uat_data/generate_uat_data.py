@@ -325,16 +325,18 @@ def main():
         set_clock(recent_day, review_hour, 0)
         db.wr_review(wr_m_study_recent, "STUDY", actor="PLN")
 
-        wr_m_rejected = make_wr(
-            "M_WR_REJECTED", add_workdays(today, -7, workdays), "M", "E",
+        wr_m_returned = make_wr(
+            "M_WR_RETURNED_FOR_CORRECTION", add_workdays(today, -7, workdays), "M", "E",
             "Review the lighting circuit in the workshop.",
             "motor", "Normal", 8,
             expected_queue="No active follow-up queue",
-            expected_reason="Rejected request; should not remain in the active follow-up queue",
+            expected_reason="Returned request; awaiting correction by the requesting department",
         )
         set_clock(add_workdays(today, -7, workdays), 10, 0)
-        db.wr_review(wr_m_rejected, "REJECT", actor="PLN",
-                     reason="Insufficient technical detail - UAT")
+        db.wr_review(
+            wr_m_returned, "RETURN", actor="PLN",
+            reason="Insufficient technical detail - UAT",
+        )
 
         # Converted maintenance-originated request, with its execution assigned to another section.
         wr_m_converted = make_wr(
