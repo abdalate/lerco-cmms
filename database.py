@@ -4665,7 +4665,15 @@ def tir_stage(t, reqs):
     # Keep the inspection in preparation while any linked requirement is
     # still pending. Inspection acceptance becomes the next stage only after
     # all supporting requirements have been completed by Planning/executors.
-    if any(not r["done"] for r in reqs):
+    # A completed Service Request is execution-complete even though its
+    # Inspection acceptance is still outstanding. Do not let that acceptance
+    # requirement keep the whole preparation stage pending.
+    if any(
+        not r["done"] and not (
+            r.get("doc_type") == "SR" and r.get("doc_status") == "C"
+        )
+        for r in reqs
+    ):
         return "PREP", TIR_STAGES["PREP"]
     if any(
         r.get("doc_type") == "SR" and r.get("doc_status") == "C"
