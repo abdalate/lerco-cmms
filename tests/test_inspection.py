@@ -29,6 +29,10 @@ def test_stages_and_requirements(today):
     db.set_stock_checked(wo, True, "M")
     db.set_job_status(wo, "C", 100,
                       remarks="Work completed; no separate labor hours were recorded", actor="M")
+    # A linked service must be explicitly accepted by Inspection before the
+    # preparation requirement is considered complete.
+    assert db.get_tir(t)["stage"] == "PREP"
+    db.accept_sr(sr, actor="INSP", accept=True, note="Assistance accepted for inspection")
     assert db.get_tir(t)["stage"] == "READY"
 
 
@@ -96,9 +100,49 @@ def test_started_inspection_waits_while_linked_service_requests_are_pending(toda
     assert db.tir_view(db.get_tir(t)["stage"], "INSP") == "WAIT"
     assert db.tir_view(db.get_tir(t)["stage"], "PLN") == "WAIT"
     db.set_sr_status(sr2, "C", remarks="Insulation service completed; no separate labor entry", actor="PLN")
+    assert db.get_tir(t)["stage"] == "PREP"
+    db.accept_sr(sr1, actor="INSP", accept=True)
+    assert db.get_tir(t)["stage"] == "PREP"
+    db.accept_sr(sr2, actor="INSP", accept=True)
     assert db.get_tir(t)["stage"] == "INSP"
     assert db.tir_view(db.get_tir(t)["stage"], "INSP") == "ACT"
 
+
+
+
+def test_inspection_can_only_accept_service_requests_linked_to_its_requirements(today):
+    wr, tir = _new_tir(today, types=("VISUAL",))
+    db.tir_study(tir, [{"kind": "SCAFFOLD", "detail": "access"}], "INSP")
+    linked_sr = db.create_sr(today, "SCAFFOLD", "Inspection access", "REF",
+                             wr_no=wr, actor="PLN", executor="Vendor A")
+    unrelated_sr = db.create_sr(today, "SCAFFOLD", "Other service", "REF",
+                                 wr_no=wr, actor="PLN", executor="Vendor B")
+    db.tir_link_req(tir, "R1", linked_sr, "PLN")
+    for sr in (linked_sr, unrelated_sr):
+        db.set_sr_status(
+            sr, "C", remarks="Service completed; no separate labor entry", actor="PLN"
+        )
+
+    with pytest.raises(ValueError, match="Inspection may do so only"):
+        db.accept_sr(unrelated_sr, actor="INSP", accept=True)
+    db.accept_sr(linked_sr, actor="INSP", accept=False,
+                 note="Access platform needs additional handrails")
+    returned = db.query(
+        "SELECT status, accepted_date FROM service_requests WHERE doc_no=?",
+        (linked_sr,),
+    )[0]
+    assert returned["status"] == "O" and returned["accepted_date"] is None
+    db.set_sr_status(
+        linked_sr, "C", remarks="Handrails installed; service complete", actor="PLN"
+    )
+    db.accept_sr(linked_sr, actor="INSP", accept=True)
+    accepted = db.query(
+        "SELECT status, accepted_date, accepted_by FROM service_requests WHERE doc_no=?",
+        (linked_sr,),
+    )[0]
+    assert accepted["status"] == "C"
+    assert accepted["accepted_date"] and accepted["accepted_by"] == "INSP"
+    assert db.get_tir(tir)["stage"] == "READY"
 
 
 def test_inspection_study_and_draft_updates_are_audited_once(today):
