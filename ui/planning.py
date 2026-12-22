@@ -329,4 +329,26 @@ def render_planning_home(*, st, pd=None, db=None, view_model, render_details=Non
     selection_key = "planning_home_selected_document"
     if selected:
         st.session_state[selection_key] = selected
+    # Dedicated follow-up for preparation requirements assigned to Planning.
+    requirement_rows = list(view_model.get("inspection_requirements_follow_up") or [])
+    st.divider()
+    st.subheader(f"Inspection Requirements Follow-up ({len(requirement_rows)})")
+    if requirement_rows:
+        requirement_frame = pd.DataFrame([
+            {
+                "Inspection No.": row.get("inspection") or "—",
+                "Requirement": row.get("requirement") or "—",
+                "Planning Document": row.get("planning_document") or "—",
+                "Status": row.get("status") or "—",
+                "Age (Days)": row.get("age_days") if row.get("age_days") is not None else "—",
+            }
+            for row in requirement_rows
+        ])
+        st.dataframe(
+            requirement_frame, hide_index=True, width="stretch",
+            height=min(280, max(90, 38 * min(len(requirement_rows), 8) + 42)),
+        )
+    else:
+        st.caption("No inspection preparation requirements require Planning follow-up.")
+
     _render_selected_details(st, db, st.session_state.get(selection_key) if db else None)
