@@ -28,6 +28,23 @@ def _latest_unresolved_return(history, return_event, execution_events):
     return returned
 
 
+def _work_request_home_status(status_code, has_linked_documents, accepted_date, today):
+    """Translate a Work Request's stored lifecycle state for its requesting department."""
+    if status_code == "RETURNED":
+        return "Returned for Correction"
+    if status_code == "REJECTED":
+        return "Returned"
+    if status_code == "NEW":
+        return "New"
+    if status_code == "STUDY":
+        return "Under Review"
+    if status_code in ("CONVERTED", "SERVICE") or has_linked_documents:
+        return "Issued for Execution"
+    if status_code == "CLOSED":
+        return "Completed Today" if _as_day(accepted_date) == today else None
+    return "Under Review"
+
+
 def _active_pending(history):
     """Return the current WO pending event, cleared by a later start/resume."""
     pending = None
@@ -140,20 +157,11 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
     for wr in wrs:
         status_code = wr.get("status")
         linked = wr_children.get(wr.get("doc_no"), [])
-        if status_code == "REJECTED":
-            status = "Returned"
-        elif status_code == "NEW":
-            status = "New"
-        elif status_code == "STUDY":
-            status = "Under Review"
-        elif status_code in ("CONVERTED", "SERVICE") or linked:
-            status = "Issued for Execution"
-        elif status_code == "CLOSED":
-            if _as_day(wr.get("accepted_date")) != today:
-                continue
-            status = "Completed Today"
-        else:
-            status = "Under Review"
+        status = _work_request_home_status(
+            status_code, bool(linked), wr.get("accepted_date"), today
+        )
+        if status is None:
+            continue
         request_rows.append({"wr_no": wr.get("doc_no") or "—", "status": status})
 
     # Show only activities arising from this department's own Work Requests.
@@ -265,10 +273,12 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
                     "age_days": pending_days,
                 }
     for wr in wrs:
-        if wr.get("status") == "REJECTED":
+        if wr.get("status") in ("RETURNED", "REJECTED"):
             attention_by_doc[("WR", wr.get("doc_no"))] = {
-                "doc_no": wr.get("doc_no") or "—", "status": "Returned",
+                "doc_no": wr.get("doc_no") or "—",
+                "status": "Returned for Correction" if wr.get("status") == "RETURNED" else "Returned",
                 "age_days": _age(wr.get("reviewed_at") or wr.get("doc_date"), today),
+                "reason": wr.get("reject_reason") or "No return reason recorded",
             }
 
     attention_rows = sorted(
@@ -292,7 +302,7 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
     # Three compact, independently selectable queues share one detail area below.
     table_specs = (
         ("attention", "Needs Attention", attention_rows,
-         {"doc_no": "Document No.", "status": "Status", "age_days": "Age (Days)"}),
+         {"doc_no": "Document No.", "status": "Status", "age_days": "Age (Days)", "reason": "Return Reason"}),
         ("requests", "Work Requests Follow-up", request_rows,
          {"wr_no": "WR No.", "status": "Status"}),
         ("activities", "Maintenance Activities", activity_rows,
