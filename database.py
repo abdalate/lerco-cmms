@@ -2148,7 +2148,7 @@ def accept_sr(doc_no, actor=None, accept=True, note=None):
     _require_daily_workday_type(_today(), actor, "accepting or returning Service Requests")
     with tx() as conn:
         sr = conn.execute(
-            "SELECT status, progress, accepted_date, requesting_dept FROM service_requests WHERE doc_no=?",
+            "SELECT status, progress, accepted_date, requesting_dept, wr_no FROM service_requests WHERE doc_no=?",
             (doc_no,)).fetchone()
         if not sr:
             raise ValueError("Service Request does not exist")
@@ -2156,14 +2156,25 @@ def accept_sr(doc_no, actor=None, accept=True, note=None):
             raise ValueError("Service Request is already accepted and finally closed")
         if sr["status"] != "C":
             raise ValueError("Service Request is not yet complete")
+        # Inspection may accept/return only a Service Request explicitly linked
+        # to one of its own preparation requirements. All other SRs retain
+        # the original requesting-department authority.
+        linked_to_inspection = False
+        if actor == "INSP":
+            linked_to_inspection = bool(conn.execute(
+                "SELECT 1 FROM inspection_reports t, json_each(t.reqs_json) req "
+                "WHERE t.wr_no=? AND json_extract(req.value, '$.doc_no')=? LIMIT 1",
+                (sr["wr_no"], doc_no),
+            ).fetchone())
         authorized_requester = (
-            actor == "PLN" if sr["requesting_dept"] == "OTH"
-            else actor == sr["requesting_dept"]
+            (actor == "PLN" if sr["requesting_dept"] == "OTH"
+             else actor == sr["requesting_dept"])
+            or (actor == "INSP" and linked_to_inspection)
         )
         if not actor or not authorized_requester:
             raise ValueError(
                 "Only the requesting department can accept or return this Service Request; "
-                "Planning may do so for external requests"
+                "Inspection may do so only for a Service Request linked to its inspection requirements"
             )
         who = actor
         if accept:
@@ -4594,10 +4605,13 @@ def _doc_status_map(doc_nos):
     if not nos:
         return {}
     q = ",".join("?" * len(nos))
-    out = {r["doc_no"]: r["status"] for r in query(
+    out = {r["doc_no"]: {"type": "WO", "status": r["status"], "accepted_date": None}
+           for r in query(
         f"SELECT doc_no, status FROM jobs WHERE doc_no IN ({q})", nos)}
-    out.update({r["doc_no"]: r["status"] for r in query(
-        f"SELECT doc_no, status FROM service_requests WHERE doc_no IN ({q})", nos)})
+    out.update({r["doc_no"]: {"type": "SR", "status": r["status"],
+                              "accepted_date": r["accepted_date"]}
+                for r in query(
+        f"SELECT doc_no, status, accepted_date FROM service_requests WHERE doc_no IN ({q})", nos)})
     return out
 
 
@@ -4608,10 +4622,24 @@ def tir_reqs(t, smap=None):
         smap = _doc_status_map([r.get("doc_no") for r in reqs])
     for r in reqs:
         r["kind_ar"] = REQ_KINDS.get(r.get("kind"), r.get("kind") or "")
-        st_ = smap.get(r.get("doc_no"))
-        r["doc_status"], r["done"] = st_, st_ == "C"
-        r["state_ar"] = ("Awaiting Planning document" if not r.get("doc_no")
-                         else f"{r['doc_no']} — {STATUS.get(st_, '?')}")
+        doc_state = smap.get(r.get("doc_no")) or {}
+        st_ = doc_state.get("status")
+        r["doc_type"] = doc_state.get("type")
+        r["doc_status"] = st_
+        # A Service Request raised specifically for an inspection requirement
+        # needs Inspection's confirmation after Planning marks it complete.
+        r["accepted_date"] = doc_state.get("accepted_date")
+        r["done"] = (
+            st_ == "C" and (
+                doc_state.get("type") != "SR" or bool(doc_state.get("accepted_date"))
+            )
+        )
+        if not r.get("doc_no"):
+            r["state_ar"] = "Awaiting Planning document"
+        elif doc_state.get("type") == "SR" and st_ == "C" and not doc_state.get("accepted_date"):
+            r["state_ar"] = f"{r['doc_no']} — Awaiting Inspection Acceptance"
+        else:
+            r["state_ar"] = f"{r['doc_no']} — {STATUS.get(st_, '?')}"
     return reqs
 
 
