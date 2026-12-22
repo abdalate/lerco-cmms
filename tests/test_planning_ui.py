@@ -322,3 +322,22 @@ def test_planning_home_does_not_load_cancellations_from_previous_days():
     assert _today_cancelled_work_requests(
         FakeDB(), date(2026, 12, 23)
     ) == []
+
+
+
+def test_inspection_awaiting_planning_documents_is_not_mapped_to_requester_acceptance():
+    from ui.planning import _planning_document_status_display
+
+    assert _planning_document_status_display({
+        "type": "Inspection",
+        "status": "Awaiting Planning documents",
+    }) == "Assistance Requested — Planning Action Required"
+
+
+def test_completed_work_document_waiting_for_requester_keeps_acceptance_status():
+    from ui.planning import _planning_document_status_display
+
+    assert _planning_document_status_display({
+        "type": "Work Order",
+        "status": "Completed — Awaiting Requester Acceptance",
+    }) == "Awaiting Acceptance"
