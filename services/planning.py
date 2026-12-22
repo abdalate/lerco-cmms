@@ -676,7 +676,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
                 "reference": row.get("reference", ""),
                 "type": "Inspection",
                 "responsible_party": "Maintenance Planning",
-                "reason": "Assistance Requested — Planning Action Required",
+                "reason": "Planning Action Required",
                 "duration_days": _age_days(row.get("studied_at") or row.get("date"), now.date()),
                 "priority": row.get("priority") or "—",
                 "notes": row.get("notes") or row.get("description") or "—",
