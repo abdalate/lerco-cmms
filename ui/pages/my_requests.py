@@ -339,9 +339,26 @@ def render_my_requests(
                             except ValueError as exc:
                                 st.error(str(exc))
 
-                # Requester acceptance remains available in the Status tab.
+                # Services linked to Inspection preparation requirements are
+                # accepted only by Inspection, not by the parent Work Request requester.
+                inspection_sr_numbers = set()
+                inspection_rows = db.query(
+                    "SELECT reqs_json FROM inspection_reports WHERE wr_no=?",
+                    (sel["doc_no"],),
+                )
+                for inspection_row in inspection_rows:
+                    for inspection_req in db._parse_reqs(dict(inspection_row)):
+                        if inspection_req.get("doc_no"):
+                            inspection_sr_numbers.add(inspection_req["doc_no"])
+
                 if sel.get("awaiting_sr"):
                     for sr_no in sel["awaiting_sr"]:
+                        if sr_no in inspection_sr_numbers:
+                            st.info(
+                                f"Service {sr_no} is linked to an Inspection requirement. "
+                                "Inspection is responsible for accepting or returning this assistance."
+                            )
+                            continue
                         if read_only:
                             st.info(
                                 f"Service {sr_no} completed — awaiting requester acceptance."
