@@ -219,3 +219,36 @@ def test_inspection_source_request_links_full_chain_bidirectionally(today):
     tir_events = db.timeline(tir)
     assert all(e["doc_no"] == tir for e in tir_events)
     assert not any(e["event"] == "WR_FROM_TIR" for e in tir_events)
+
+
+
+def test_inspection_alone_accepts_work_orders_linked_to_its_requirements(today):
+    wr, tir = _new_tir(today, types=("VISUAL",))
+    db.tir_study(tir, [{"kind": "OPEN", "detail": "manway access"}], "INSP")
+    wo = db.create_job(
+        "WO", today, "M", "Open manway for inspection", wr_no=wr,
+        actor="PLN", requesting_dept="REF", tag_no="V-1",
+    )
+    db.tir_link_req(tir, "R1", wo, "PLN")
+    db.set_stock_checked(wo, True, "M")
+    db.set_job_status(
+        wo, "C", 100,
+        remarks="Manway opened; work completed", actor="M",
+    )
+
+    assert db.get_tir(tir)["stage"] == "ACCEPT"
+    requirement = db.get_tir(tir)["reqs"][0]
+    assert requirement["doc_type"] == "WO"
+    assert requirement["state_ar"].endswith("Awaiting Inspection Acceptance")
+
+    with pytest.raises(ValueError, match="Only Inspection"):
+        db.accept_job(wo, actor="REF", accept=True)
+    with pytest.raises(ValueError, match="Only Inspection"):
+        db.accept_job(wo, actor="PLN", accept=True)
+
+    db.accept_job(wo, actor="INSP", accept=True, note="Accepted for inspection")
+    accepted = db.query(
+        "SELECT accepted_date, accepted_by FROM jobs WHERE doc_no=?", (wo,)
+    )[0]
+    assert accepted["accepted_date"] and accepted["accepted_by"] == "INSP"
+    assert db.get_tir(tir)["stage"] == "READY"
