@@ -190,3 +190,49 @@ def test_returned_work_request_has_a_distinct_planning_follow_up_state():
         "Await requester correction and resubmission",
         "Missing equipment details",
     )
+
+
+def test_cancelled_work_request_attention_is_visible_on_cancellation_day():
+    from datetime import date
+    from ui.pages.production_home import _work_request_cancel_attention
+
+    result = _work_request_cancel_attention(
+        {
+            "ts": "2026-12-22 11:35:00",
+            "note": "Requester no longer requires the work",
+        },
+        date(2026, 12, 22),
+    )
+
+    assert result == {
+        "status": "Cancelled by Requester",
+        "cancelled_at": "2026-12-22 11:35:00",
+        "reason": "Requester no longer requires the work",
+        "age_days": 0,
+    }
+
+
+def test_cancelled_work_request_attention_expires_after_cancellation_day():
+    from datetime import date
+    from ui.pages.production_home import _work_request_cancel_attention
+
+    assert _work_request_cancel_attention(
+        {"ts": "2026-12-22 11:35:00", "note": "No longer required"},
+        date(2026, 12, 23),
+    ) is None
+
+
+def test_cancelled_work_request_without_cancellation_event_is_not_added_to_attention():
+    from datetime import date
+    from ui.pages.production_home import _work_request_cancel_attention
+
+    assert _work_request_cancel_attention(None, date(2026, 12, 22)) is None
+
+
+def test_cancelled_work_request_is_not_left_in_requester_follow_up():
+    from datetime import date
+    from ui.pages.production_home import _work_request_home_status
+
+    assert _work_request_home_status(
+        "CANCELLED", False, None, date(2026, 12, 22)
+    ) is None
