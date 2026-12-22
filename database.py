@@ -4662,13 +4662,16 @@ def tir_stage(t, reqs):
     # assigned to Inspection while linked service/work requirements are pending.
     if any(not r.get("doc_no") for r in reqs):
         return "ISSUE", TIR_STAGES["ISSUE"]
+    # Keep the inspection in preparation while any linked requirement is
+    # still pending. Inspection acceptance becomes the next stage only after
+    # all supporting requirements have been completed by Planning/executors.
+    if any(not r["done"] for r in reqs):
+        return "PREP", TIR_STAGES["PREP"]
     if any(
         r.get("doc_type") == "SR" and r.get("doc_status") == "C"
         and not r.get("accepted_date") for r in reqs
     ):
         return "ACCEPT", TIR_STAGES["ACCEPT"]
-    if any(not r["done"] for r in reqs):
-        return "PREP", TIR_STAGES["PREP"]
     if t["status"] == "O":
         return "INSP", TIR_STAGES["INSP"]
     return "READY", TIR_STAGES["READY"]
