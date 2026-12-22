@@ -182,6 +182,48 @@ def create_technical_inspection_helpers(*, st, tir_form, db, priority_badge, fmt
                                     done(f"Assistance {sr_no} returned for follow-up")
                                 except ValueError as e:
                                     st.error(str(e))
+                if not read_only and ROLE == "INSP" and status != "C":
+                    for req in tir.get("reqs", []):
+                        if (req.get("doc_type") == "WO" and req.get("doc_status") == "C"
+                                and not req.get("accepted_date")):
+                            wo_no = req.get("doc_no")
+                            st.info(
+                                f"Work Order {wo_no} is complete. Confirm whether "
+                                "the work satisfies this inspection requirement."
+                            )
+                            return_reason = st.text_input(
+                                "Reason for returning the work (required)",
+                                key=f"tir_wo_return_reason_{no}_{req.get('id')}",
+                            )
+                            accept_col, return_col = st.columns(2)
+                            if accept_col.button(
+                                "Accept Completed Work",
+                                key=f"tir_wo_accept_{no}_{req.get('id')}",
+                                type="primary",
+                                use_container_width=True,
+                            ):
+                                try:
+                                    db.accept_job(
+                                        wo_no, actor=ROLE, accept=True,
+                                        note=f"Accepted by Inspection for {no} / {req.get('id')}",
+                                    )
+                                    done(f"Work Order {wo_no} accepted by Inspection")
+                                except ValueError as e:
+                                    st.error(str(e))
+                            if return_col.button(
+                                "Return for Follow-up",
+                                key=f"tir_wo_return_{no}_{req.get('id')}",
+                                use_container_width=True,
+                            ):
+                                try:
+                                    db.accept_job(
+                                        wo_no, actor=ROLE, accept=False,
+                                        note=return_reason,
+                                    )
+                                    done(f"Work Order {wo_no} returned for follow-up")
+                                except ValueError as e:
+                                    st.error(str(e))
+
             elif status == "P":
                 st.caption("Inspection has not studied the request yet.")
             else:
