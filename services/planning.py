@@ -291,22 +291,17 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
     queue = []
     returned_attention = []
     cancelled_attention = []
-    cancelled_wr_numbers = [
-        row.get("doc_no") for row in all_work_requests
-        if row.get("status") == "CANCELLED" and row.get("doc_no")
-    ]
-    if cancelled_wr_numbers:
-        for offset in range(0, len(cancelled_wr_numbers), 400):
-            chunk = cancelled_wr_numbers[offset:offset + 400]
-            marks = ",".join("?" for _ in chunk)
-            for event in db.query(
-                f"SELECT doc_no,ts,event,note FROM events "
-                f"WHERE event='WR_CANCELLED' AND doc_no IN ({marks}) ORDER BY ts,id",
-                tuple(chunk),
-            ):
-                attention_row = _work_request_cancel_attention(event, now.date())
-                if attention_row:
-                    cancelled_attention.append(attention_row)
+    # Read today's cancellation events directly. Do not gate this lookup on the
+    # current Work Request status: the event log is the authoritative record,
+    # and this also covers databases where the parent status was not refreshed.
+    for event in db.query(
+        "SELECT doc_no,ts,event,note FROM events "
+        "WHERE event='WR_CANCELLED' AND substr(ts,1,10)=? ORDER BY ts,id",
+        (now.date().isoformat(),),
+    ):
+        attention_row = _work_request_cancel_attention(event, now.date())
+        if attention_row:
+            cancelled_attention.append(attention_row)
     wr_counts = {
         "new": 0, "under_review": 0, "in_progress": 0,
         "awaiting_acceptance": 0, "returned": 0,
