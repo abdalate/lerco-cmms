@@ -29,10 +29,13 @@ def test_stages_and_requirements(today):
     db.set_stock_checked(wo, True, "M")
     db.set_job_status(wo, "C", 100,
                       remarks="Work completed; no separate labor hours were recorded", actor="M")
-    # A linked service must be explicitly accepted by Inspection before the
-    # preparation requirement is considered complete.
+    # Every completed document linked to an inspection requirement must be
+    # explicitly accepted by Inspection before preparation is considered complete.
     assert db.get_tir(t)["stage"] == "ACCEPT"
     db.accept_sr(sr, actor="INSP", accept=True, note="Assistance accepted for inspection")
+    # The Work Order is complete but still awaits Inspection acceptance.
+    assert db.get_tir(t)["stage"] == "PREP"
+    db.accept_job(wo, actor="INSP", accept=True, note="Work accepted for inspection")
     assert db.get_tir(t)["stage"] == "READY"
 
 
