@@ -256,6 +256,11 @@ def render_my_requests(
                     if selected_record.get("close_note"):
                         st.caption("Production outcome")
                         st.write(selected_record["close_note"])
+                    if selected_record.get("close_reason"):
+                        st.caption("Legacy historical closure reason")
+                        st.write(db.JC_CLOSE_REASONS.get(
+                            selected_record["close_reason"], selected_record["close_reason"]
+                        ))
                     if selected_record.get("status") != "C" and not read_only and ROLE == selected_record.get("requesting_dept"):
                         with st.form(f"close_jc_{selected_record['doc_no']}"):
                             outcome_note = st.text_area(
