@@ -123,8 +123,10 @@ def _maint(D, y, m):
     rec = {r["doc_type"]: r["n"] for r in db.query(
         "SELECT doc_type, COUNT(*) n FROM jobs WHERE exec_dept=? AND " + _in("doc_date")
         + " GROUP BY doc_type", (D, s, e))}
-    carried = db.query("SELECT COUNT(*) n FROM jobs WHERE exec_dept=? AND doc_date<?"
+    carried = db.query("SELECT COUNT(*) n FROM jobs WHERE exec_dept=? AND doc_type='WO' AND doc_date<?"
                        " AND (status!='C' OR end_date>=?)", (D, s, s))[0]["n"]
+    open_jc = db.query("SELECT COUNT(*) n FROM jobs WHERE exec_dept=? AND doc_type='JC' "
+                       "AND status!='C' AND doc_date<?", (D, s))[0]["n"]
     done = {r["doc_type"]: r["n"] for r in db.query(
         "SELECT doc_type, COUNT(*) n FROM jobs WHERE exec_dept=? AND status='C' AND "
         + _in("end_date") + " GROUP BY doc_type", (D, s, e))}
@@ -273,7 +275,8 @@ def _maint(D, y, m):
     sections = [
         _sec("Work handled", [
             ("Received — Work Orders / Job Cards", f"{rec.get('WO', 0)} / {rec.get('JC', 0)}"),
-            ("Carried in from previous months", carried),
+            ("Open Job Cards carried from previous months", open_jc),
+            ("Carried Work Orders from previous months", carried),
             ("Completed — Work Orders / Job Cards", f"{done.get('WO', 0)} / {done.get('JC', 0)}"),
             ("Completion rate (%)", rate if rate is not None else "—"),
             ("Average days to complete a Work Order", avg_days if avg_days is not None else "—")],
@@ -543,11 +546,11 @@ def _prod(P, y, m):
         "SELECT doc_date, end_date FROM jobs WHERE doc_type='WO' AND requesting_dept=? AND status='C' AND "
         + _in("end_date"), (P, s, e))])
     acc = _avg([_days(r["end_date"], r["accepted_date"]) for r in db.query(
-        "SELECT end_date, accepted_date FROM jobs WHERE requesting_dept=? AND status='C' AND close_reason IS NULL"
+        "SELECT end_date, accepted_date FROM jobs WHERE doc_type='WO' AND requesting_dept=? AND status='C'"
         " AND accepted_date IS NOT NULL AND " + _in("accepted_date"), (P, s, e))])
-    waiting = db.query("SELECT end_date FROM jobs WHERE requesting_dept=? AND status='C' "
+    waiting = db.query("SELECT end_date FROM jobs WHERE doc_type='WO' AND requesting_dept=? AND status='C' "
                        "AND accepted_date IS NULL AND auto_closed_at IS NULL AND end_date<=?", (P, asof))
-    auto_closed = db.query("SELECT COUNT(*) n FROM jobs WHERE requesting_dept=? "
+    auto_closed = db.query("SELECT COUNT(*) n FROM jobs WHERE doc_type='WO' AND requesting_dept=? "
                            "AND auto_closed_at IS NOT NULL AND substr(auto_closed_at,1,10) BETWEEN ? AND ?",
                            (P, s, e))[0]["n"]
     oldest = max([_days(r["end_date"], asof) or 0 for r in waiting], default=0)
@@ -618,8 +621,8 @@ def _plan(y, m):
     tot_h = sum(r["h"] or 0 for r in wo_h)
     planned = _pct(sum(r["h"] or 0 for r in wo_h if r["category"] in ("PM", "PD")), tot_h)
     jc = db.query(
-        "SELECT j.exec_dept d, COUNT(*) n, SUM(j.close_reason IS NOT NULL AND j.close_reason!='AUTO') plan_n,"
-        " SUM(j.close_reason='AUTO') auto_n, COALESCE(SUM((SELECT SUM(spv_hours+tech_hours+ot_hours+cont_hours)"
+        "SELECT j.exec_dept d, COUNT(*) n, SUM(j.status='C') closed_n, SUM(j.status!='C') open_n,"
+        " COALESCE(SUM((SELECT SUM(spv_hours+tech_hours+ot_hours+cont_hours)"
         " FROM labor_log WHERE job_no=j.doc_no)),0) h FROM jobs j WHERE j.doc_type='JC' AND "
         + _in("j.doc_date") + " GROUP BY j.exec_dept", (s, e))
     plan_rows, due_ytd, done_ytd = [], 0, 0
@@ -657,11 +660,11 @@ def _plan(y, m):
     ]
     if jc:
         sections.append(_sec(
-            "Job Cards (direct from Production — did not pass through Planning)",
-            cols=["Executing dept", "Job Cards", "Hours", "Closed — needs Planning", "Closed automatically"],
-            rows=[[db.dept_en(r["d"]), r["n"], round(r["h"] or 0, 1), r["plan_n"] or 0, r["auto_n"] or 0]
-                  for r in jc],
-            note="Job Cards are counted as completed work and do not affect response-time or backlog figures."))
+            "Job Cards (issued directly by Production — outside Planning workflow)",
+            cols=["Executing dept", "Issued", "Closed by Production", "Still open", "Hours"],
+            rows=[[db.dept_en(r["d"]), r["n"], r["closed_n"] or 0, r["open_n"] or 0,
+                   round(r["h"] or 0, 1)] for r in jc],
+            note="Job Cards have no WO progress or requester-acceptance workflow; Production closes each card manually with an outcome note."))
     sections.append(_sec("Annual Plan by Production Department", cols=["Production dept", "Due this month", "Request sent",
                                               "Completed", "Due year-to-date", "Completed YTD", "Overdue"],
                          rows=plan_rows))
