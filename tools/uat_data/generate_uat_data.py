@@ -574,9 +574,8 @@ def main():
             jc_no, jc_day, workers=2, spv_hours=0, tech_hours=4,
             note="UAT one-day Job Card", actor="UAT-M", actor_dept="M",
         )
-        db.set_job_status(
-            jc_no, "C", progress=100, remarks="One-day task completed - UAT",
-            on_date=jc_day, actor="M",
+        db.close_job_card(
+            jc_no, "One-day task completed - UAT", actor="REF",
         )
         scenario_rows.append((
             "M_JOB_CARD_ONE_DAY", jc_no, "Completed history",
