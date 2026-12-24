@@ -15,7 +15,7 @@ def render_my_requests(
     if not read_only:
         if h[1].button("➕ Work Request / Assistance", type="primary"):
             dlg_wr()
-        if not is_maint and h[2].button("⚡ Job Card"):
+        if ROLE in db.dept_codes("PRODUCTION") and h[2].button("⚡ Job Card"):
             dlg_jc()
 
     rows = [dict(
