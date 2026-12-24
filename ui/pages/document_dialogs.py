@@ -24,7 +24,7 @@ def create_document_dialogs(
 
 
     @st.dialog("New Work Request (WR)", width="large")
-    def dlg_wr(parent=None, from_tir=None, from_jc=None, external=False):
+    def dlg_wr(parent=None, from_tir=None, external=False):
         """A Work Request can be submitted by any department for equipment maintenance or assistance. Planning determines the required document(s)."""
         maint_req = ROLE in MAINT
         if parent:
@@ -39,19 +39,13 @@ def create_document_dialogs(
             eq = {}
             base = {"tag_no": from_tir.get("tag_no"), "name": from_tir.get("equipment_name"),
                     "location": from_tir.get("location")}
-        elif from_jc:
-            st.info(f"Work Request to continue the work of Job Card {from_jc['doc_no']}, which was closed because it needed "
-                    f"Planning ({db.JC_CLOSE_REASONS.get(from_jc.get('close_reason'), '')}).")
-            eq = {}
-            base = {"tag_no": from_jc.get("tag_no"), "name": from_jc.get("equipment_name"),
-                    "location": from_jc.get("location")}
         else:
             st.caption("For equipment maintenance or assistance. Planning issues a Work Order and/or Service Request "
                        "(crane, scaffolding, transport, contractor, etc.) as required.")
             eq = {}
             base = {}
         with st.form(f"wr_form_{eq.get('id', 0)}_{(parent or {}).get('doc_no', '')}_{'external' if external else 'standard'}"
-                     f"_{(from_tir or {}).get('doc_no', '')}_{(from_jc or {}).get('doc_no', '')}", border=False):
+                     f"_{(from_tir or {}).get('doc_no', '')}", border=False):
             c1, c2, c3 = st.columns(3)
             d = c1.date_input("Issue Date", value=date.today(), disabled=True)
             requesting_entity = None
@@ -70,14 +64,13 @@ def create_document_dialogs(
                      lambda x: "Not specified" if not x else db.dept_label(x))
             prio = seg("Priority", list(db.PRIORITY), "wr_prio", fmt_prio)
             tag, ename, eloc = equip_inputs(base, 'equip_wr')
-            desc = st.text_area("Work or assistance description", height=80,
-                                value=(f"Per Inspection Report {from_tir['doc_no']}:\n"
-                                       + (from_tir.get("recommendations") or "")) if from_tir else
-                                (f"Continuation of Job Card {from_jc['doc_no']} ({from_jc['description']}).\n"
-                                 f"Closed because: {db.JC_CLOSE_REASONS.get(from_jc.get('close_reason'), '')} — "
-                                 f"{from_jc.get('close_note') or ''}") if from_jc else "")
+            desc = st.text_area(
+                "Work or assistance description", height=80,
+                value=(f"Per Inspection Report {from_tir['doc_no']}:\n"
+                       + (from_tir.get("recommendations") or "")) if from_tir else "",
+            )
             k1, k2, k3 = st.columns(3)
-            cc = k1.text_input("Benefiting Cost Center", value=(from_jc or {}).get("cost_center") or "")
+            cc = k1.text_input("Benefiting Cost Center")
             mats = k2.text_input("Materials (if known)")
             spec = k3.text_input("Special equipment (if known)")
             paper_request_date = None
@@ -102,8 +95,6 @@ def create_document_dialogs(
                                       cost_center=cc, materials=mats, special_equip=spec,
                                       requesting_entity=requesting_entity, notes=notes,
                                       paper_request_date=paper_request_date)
-                    if from_jc:
-                        db.link_wr_to_jc(no, from_jc["doc_no"], ROLE)
                     if from_tir:
                         db.link_wr_to_tir(no, from_tir["doc_no"], ROLE)
                     done(f"Saved — Request No.: {no} — Submitted to Planning")
