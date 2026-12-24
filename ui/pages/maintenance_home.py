@@ -145,6 +145,8 @@ def render_maintenance_home(
                 "new": "New",
                 "needs_planning_review": "Closed — Needs Planning Review",
             }.get(state_key, "Ready for Execution")
+        elif doc_type == "JC":
+            current_status = "Closed" if job.get("status") == "C" else "Open"
         elif job.get("status") == "C":
             current_status = "Awaiting Requester Acceptance"
         elif job.get("status") == "O":
