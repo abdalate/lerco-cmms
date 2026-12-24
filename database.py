@@ -1865,7 +1865,7 @@ def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
         if v is None or v < 0:
             raise ValueError("Values cannot be negative")
     with tx() as conn:
-        job = conn.execute("SELECT doc_type, doc_date, exec_dept, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
+        job = conn.execute("SELECT doc_type, doc_date, exec_dept, status, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
         if not actor_dept or actor_dept != job["exec_dept"]:
@@ -1931,7 +1931,7 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
     if any(v is None or v < 0 for v in vals):
         raise ValueError("Values cannot be negative")
     with tx() as conn:
-        job = conn.execute("SELECT doc_type, doc_date, exec_dept, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
+        job = conn.execute("SELECT doc_type, doc_date, exec_dept, status, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (job_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
         if not actor_dept or actor_dept != job["exec_dept"]:
