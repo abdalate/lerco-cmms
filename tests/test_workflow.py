@@ -350,19 +350,35 @@ def test_service_request_only_from_planning_and_preserves_original_requester(tod
                     (wr,))[0]["requesting_dept"] == "REF"
 
 
-def test_job_card_closed_for_planning_then_wr(today):
-    jc = db.create_job("JC", today, "M", "needs welding", requesting_dept="REF", actor="REF", tag_no="P-103")
-    with pytest.raises(ValueError):                      # notes are mandatory
-        db.close_job_planning(jc, "WELD", "", "M")
-    db.close_job_planning(jc, "WELD", "cracked flange", "M")
-    assert db.get_job(jc)["close_reason"] == "WELD"
-    with pytest.raises(ValueError):                      # cannot close twice
-        db.close_job_planning(jc, "WELD", "again", "M")
-    wr = db.create_wr(today, "REF", "M", "Weld flange", tag_no="P-103", actor="REF",
-                      cost_center="71/100", materials="flange", special_equip="crane")
-    db.link_wr_to_jc(wr, jc, "REF")
-    assert "WR_FROM_JC" in [e["event"] for e in db.timeline(jc)] or \
-        db.query("SELECT src_jc FROM work_requests WHERE doc_no=?", (wr,))[0]["src_jc"] == jc
+def test_job_card_is_closed_manually_by_requesting_production(today):
+    jc = db.create_job("JC", today, "M", "minor repair", requesting_dept="REF",
+                       actor="REF", tag_no="P-103")
+    for actor in ("M", "PLN", "OM", None):
+        with pytest.raises(ValueError, match="Only the requesting Production department"):
+            db.close_job_card(jc, "Work completed", actor)
+    with pytest.raises(ValueError, match="outcome note"):
+        db.close_job_card(jc, "   ", "REF")
+
+    db.close_job_card(jc, "Work completed; remaining inspection required", "REF")
+    saved = db.get_job(jc)
+    assert saved["status"] == "C"
+    assert saved["accepted_date"] is None
+    assert saved["close_note"] == "Work completed; remaining inspection required"
+    assert db.is_job_closed(jc)
+    assert any(e["event"] == "JC_CLOSED_BY_PRODUCTION" for e in db.timeline(jc))
+
+    with pytest.raises(ValueError, match="already closed"):
+        db.close_job_card(jc, "Duplicate closure", "REF")
+    with pytest.raises(ValueError, match="closed by Production"):
+        db.add_labor(jc, today, tech_hours=1, actor_dept="M")
+
+    # A follow-up Work Request is a separate document and is not source-linked.
+    wr = db.create_wr(today, "REF", "M", "Further repair", tag_no="P-103", actor="REF")
+    assert db.query("SELECT src_jc FROM work_requests WHERE doc_no=?", (wr,))[0]["src_jc"] is None
+    with pytest.raises(ValueError, match="independently"):
+        db.link_wr_to_jc(wr, jc, "REF")
+    with pytest.raises(ValueError, match="closed manually"):
+        db.close_job_planning(jc, "WELD", "Legacy", "M")
 
 
 def test_job_card_is_not_closed_automatically_at_end_of_day_or_later(today):
@@ -666,11 +682,13 @@ def test_job_card_labor_must_be_on_issue_date(today):
         db.add_labor(jc, today + timedelta(days=1), tech_hours=1, actor_dept="M")
 
 
-def test_job_card_status_cannot_be_updated_after_issue_date(today):
-    jc = db.create_job("JC", today, "M", "Minor repair", tag_no="JC-TEST-01", requesting_dept="REF", actor="REF")
-    with pytest.raises(ValueError, match="Job Card can only be updated on its issue date"):
+def test_job_card_does_not_use_work_order_status_or_progress(today):
+    jc = db.create_job("JC", today, "M", "Minor repair", tag_no="JC-TEST-01",
+                       requesting_dept="REF", actor="REF")
+    with pytest.raises(ValueError, match="do not use status or progress"):
+        db.set_job_status(jc, "O", 10, on_date=today, actor="M")
+    with pytest.raises(ValueError, match="do not use status or progress"):
         db.set_job_status(jc, "O", 10, on_date=today + timedelta(days=1), actor="M")
-
 
 
 def test_workflow_status_updates_require_authorized_department(today):
@@ -686,11 +704,8 @@ def test_workflow_status_updates_require_authorized_department(today):
 
     jc = db.create_job("JC", today, "M", "Daily job card", requesting_dept="REF",
                        actor="REF", tag_no="AUTH-JC-01")
-    with pytest.raises(ValueError, match="assigned maintenance department"):
-        db.set_job_status(jc, "P", remarks="Awaiting access", actor="REF")
-    with pytest.raises(ValueError, match="assigned maintenance department"):
-        db.set_job_status(jc, "P", remarks="Awaiting access")
-    db.set_job_status(jc, "P", remarks="Awaiting access", actor="M")
+    with pytest.raises(ValueError, match="do not use status or progress"):
+        db.set_job_status(jc, "P", remarks="Awaiting access", actor="M")
 
 
 def test_work_request_review_requires_planning(today):
@@ -767,14 +782,14 @@ def test_job_card_issue_requires_requester_or_support_department(today):
     assert db.get_job(jc)["doc_type"] == "JC"
 
 
-def test_job_card_close_and_stock_check_require_assigned_department(today):
+def test_job_card_closure_is_not_a_maintenance_action(today):
     jc = db.create_job("JC", today, "M", "Close authorization",
                        requesting_dept="REF", actor="REF", tag_no="AUTH-JC-CLOSE-01")
-    with pytest.raises(ValueError, match="assigned maintenance department"):
-        db.close_job_planning(jc, "OTHER", "Needs planning", "E")
-    with pytest.raises(ValueError, match="assigned maintenance department"):
-        db.close_job_planning(jc, "OTHER", "Needs planning")
-    db.close_job_planning(jc, "OTHER", "Needs planning", "M")
+    with pytest.raises(ValueError, match="closed manually"):
+        db.close_job_planning(jc, "OTHER", "Needs planning", "M")
+    with pytest.raises(ValueError, match="Only the requesting Production department"):
+        db.close_job_card(jc, "Outcome note", "E")
+    db.close_job_card(jc, "Outcome note", "REF")
 
     wr = db.create_wr(today, "REF", "M", "Stock authorization", tag_no="AUTH-STK-01", actor="REF")
     wo = db.create_job("WO", today, "M", "Stock authorization", wr_no=wr,
@@ -1084,47 +1099,16 @@ def test_work_group_related_members_remain_linked_after_unlink(today):
     assert not any(event["event"] in ("WR_CREATED", "WO_ISSUED") for event in events)
 
 
-def test_job_card_source_link_requires_matching_requesting_department(today):
+def test_work_requests_are_independent_of_job_cards(today):
     jc = db.create_job("JC", today, "M", "Follow-up", requesting_dept="REF",
                        actor="REF", tag_no="AUTH-JC-01")
-    db.close_job_planning(jc, "OTHER", "Requires planning", "M")
-    wr = db.create_wr(today, "REF", "M", "Follow-up", tag_no="AUTH-JC-01", actor="REF")
-    for actor in (None, "PLN", "OM", "M"):
-        with pytest.raises(ValueError, match="original requesting department"):
-            db.link_wr_to_jc(wr, jc, actor)
-        assert db.query("SELECT src_jc FROM work_requests WHERE doc_no=?", (wr,))[0]["src_jc"] is None
-    other = db.create_wr(today, "OM", "M", "Other request", tag_no="AUTH-JC-01", actor="OM")
-    with pytest.raises(ValueError, match="original requesting department"):
-        db.link_wr_to_jc(other, jc, "REF")
-    db.link_wr_to_jc(wr, jc, "REF")
-    count = len([e for e in db.timeline(wr) if e["event"] == "WR_FROM_JC"])
-    db.link_wr_to_jc(wr, jc, "REF")
-    assert len([e for e in db.timeline(wr) if e["event"] == "WR_FROM_JC"]) == count
-    second = db.create_job("JC", today, "E", "Second follow-up", requesting_dept="REF",
-                           actor="REF", tag_no="AUTH-JC-02")
-    db.close_job_planning(second, "OTHER", "Requires planning", "E")
-    db.link_wr_to_jc(wr, second, "REF")
-    assert [e["note"] for e in db.timeline(wr) if e["event"] == "WR_FROM_JC"] == [jc, second]
+    db.close_job_card(jc, "Minor work completed; further work separately requested", "REF")
+    wr = db.create_wr(today, "REF", "M", "Independent follow-up", tag_no="AUTH-JC-01", actor="REF")
+    assert db.query("SELECT src_jc FROM work_requests WHERE doc_no=?", (wr,))[0]["src_jc"] is None
+    with pytest.raises(ValueError, match="independently"):
+        db.link_wr_to_jc(wr, jc, "REF")
+    assert not any(e["event"] == "WR_FROM_JC" for e in db.timeline(wr))
 
-
-def test_job_card_source_relationship_remains_linked_with_separate_timelines(today):
-    jc = db.create_job("JC", today, "M", "Follow-up repair", requesting_dept="REF",
-                       actor="REF", tag_no="TL-JC-01")
-    db.close_job_planning(jc, "OTHER", "Requires planning", "M")
-    wr = db.create_wr(today, "REF", "M", "Follow-up repair", tag_no="TL-JC-01", actor="REF")
-    db.link_wr_to_jc(wr, jc, "REF")
-    db.link_wr_to_jc(wr, jc, "REF")  # Repeating the same source link is a no-op.
-
-    second_jc = db.create_job("JC", today, "M", "Further follow-up repair",
-                             requesting_dept="REF", actor="REF", tag_no="TL-JC-02")
-    db.close_job_planning(second_jc, "OTHER", "Requires planning", "M")
-    db.link_wr_to_jc(wr, second_jc, "REF")
-
-    assert jc in db.related_docs(wr) and second_jc in db.related_docs(wr)
-    assert wr in db.related_docs(jc) and wr in db.related_docs(second_jc)
-    source_events = [e for e in db.timeline(wr) if e["event"] == "WR_FROM_JC"]
-    assert [e["note"] for e in source_events] == [jc, second_jc]
-    assert not any(e["event"] == "WR_FROM_JC" for e in db.timeline(jc))
 
 def test_equipment_data_updates_require_assigned_roles(today):
     equipment_id = db.save_equipment("AUTH-EQ-01", "Authorization Test Pump", "Unit 1")
