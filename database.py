@@ -3803,7 +3803,8 @@ def daily_report(dept, report_date):
         """
         SELECT j.doc_no, j.doc_type, j.tag_no, j.equipment_name, j.location,
                j.description, j.status,
-               j.start_date, j.end_date, j.progress, j.category, j.cat_set, j.remarks,
+               j.start_date, j.end_date, j.progress, j.category, j.cat_set,
+               COALESCE(j.close_note, j.remarks) AS remarks,
                COALESCE(l.spv,0) AS spv, COALESCE(l.tech,0) AS tech,
                COALESCE(l.ot,0) AS ot, COALESCE(l.cont,0) AS cont,
                COALESCE(l.workers,0) AS workers
