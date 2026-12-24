@@ -76,14 +76,20 @@ def render_daily_work_hours(
     hcols = ("Workers", "SPV", "TECH", "OV.T", "CONT")
     base = pd.DataFrame([{
         "No.": r["doc_no"], "Type": r["doc_type"], "Equipment": r["equip"],
-        "Description": r["description"], "Status": status_label(r["status"]),
-        "Progress %": int(r["progress"] or 0),
+        "Description": r["description"],
+        "Status": (("Closed" if r["status"] == "C" else "Open")
+                   if r["doc_type"] == "JC" else status_label(r["status"])),
+        "Progress %": None if r["doc_type"] == "JC" else int(r["progress"] or 0),
         "Workers": int(r["workers"] or 0), "SPV": float(r["spv"] or 0),
         "TECH": float(r["tech"] or 0), "OV.T": float(r["ot"] or 0),
         "CONT": float(r["cont"] or 0), "Notes": r["remarks"] or ""} for r in rows])
     wo_base = base[base["Type"] == "WO"].drop(columns=["Type"]).reset_index(drop=True)
-    jc_base = base[base["Type"] == "JC"][
+    jc_all = base[base["Type"] == "JC"]
+    jc_base = jc_all[jc_all["Status"] != "Closed"][
         ["No.", "Equipment", "Description", *hcols]
+    ].reset_index(drop=True)
+    jc_closed = jc_all[jc_all["Status"] == "Closed"][
+        ["No.", "Equipment", "Description", "Status", *hcols, "Notes"]
     ].reset_index(drop=True)
     hrs = st.column_config.NumberColumn(min_value=0.0, step=0.5, format="%.1f")
 
@@ -113,10 +119,14 @@ def render_daily_work_hours(
                 "SPV": hrs, "TECH": hrs, "OV.T": hrs, "CONT": hrs})
     else:
         jc_edited = jc_base
+    if not jc_closed.empty:
+        st.caption("Closed Job Cards — hours are read-only after Production closure.")
+        st.dataframe(jc_closed, hide_index=True, width="stretch")
 
-    # Daily labor summary includes both document types.
+    # Daily labor summary includes open and closed documents.
     edited_hours = pd.concat(
-        [wo_edited[list(hcols)], jc_edited[list(hcols)]], ignore_index=True)
+        [wo_edited[list(hcols)], jc_edited[list(hcols)], jc_closed[list(hcols)]],
+        ignore_index=True)
     spv_total = number_value(edited_hours["SPV"].sum())
     tech_total = number_value(edited_hours["TECH"].sum())
     ot_total = number_value(edited_hours["OV.T"].sum())
@@ -129,7 +139,7 @@ def render_daily_work_hours(
         ("Contractor Hours", f"{cont_total:g} h", "Contractor hours recorded", "", "people"),
         ("Total Hours", f"{total:g} h", "Combined hours across all workforce categories", "", "hours"),
     ])
-    st.caption(f"Work Orders: {len(wo_edited)} · Job Cards: {len(jc_edited)}")
+    st.caption(f"Work Orders: {len(wo_edited)} · Open Job Cards: {len(jc_edited)} · Closed Job Cards: {len(jc_closed)}")
 
     if st.button("Save Daily Hours", type="primary", key=f"save_{dept}_{d}"):
         saved, errors, warns = 0, [], []
