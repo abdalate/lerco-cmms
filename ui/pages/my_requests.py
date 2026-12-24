@@ -252,7 +252,8 @@ def render_my_requests(
                     st.progress(progress / 100)
                 else:
                     st.caption("Job Card status")
-                    st.markdown(f"**{sel['stage']}**")
+                    _, jc_stage_label = db.job_stage(selected_record)
+                    st.markdown(f"**{jc_stage_label}**")
                     if selected_record.get("close_note"):
                         st.caption("Production outcome")
                         st.write(selected_record["close_note"])
