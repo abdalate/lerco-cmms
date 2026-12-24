@@ -38,22 +38,8 @@ def create_job_detail_helpers(
 ):
     """Create read-only and editable job detail renderers from application services."""
     def _jc_close_ui(job):
-        """Maintenance closes a Job Card whose work turned out to need Planning (spare parts, welding...)."""
-        if job["doc_type"] != "JC" or job["status"] == "C":
-            return
-        no = job["doc_no"]
-        with st.expander("⛔ Close — this work needs Planning (spare parts, welding...)"):
-            st.caption("The Job Card closes today and the requesting department starts a Work Request. "
-                       "If the work is finished, set the status to Completed instead.")
-            reasons = [k for k in db.JC_CLOSE_REASONS if k != "AUTO"]
-            r = st.selectbox("Reason", reasons, format_func=db.JC_CLOSE_REASONS.get, key=f"jcr_{no}")
-            note = st.text_area("Notes * (what was done and what remains)", height=70, key=f"jcn_{no}")
-            if st.button("Close Job Card", key=f"jcc_{no}"):
-                try:
-                    db.close_job_planning(no, r, note, ROLE)
-                    done(f"Job Card {no} closed — the requesting department will raise a Work Request")
-                except ValueError as e:
-                    st.error(str(e))
+        """Job Cards are closed by Production, not by the executing maintenance department."""
+        return
     
     
     def _job_tir(job):
@@ -497,7 +483,9 @@ def create_job_detail_helpers(
             _show_active_job_return_reason(job)
         else:
             _render_job_card_overview(job)
-        tabs = ["Status" if job["doc_type"] == "WO" else "Work Details", "Work Hours"] + (["Spare Parts"] if job["doc_type"] == "WO" else []) + ["Related Requests", "Activity Timeline"]
+        tabs = (["Status", "Work Hours", "Spare Parts", "Related Requests", "Activity Timeline"]
+                if job["doc_type"] == "WO" else
+                ["Work Details", "Work Hours", "Related Requests", "Activity Timeline"])
         tab_items = st.tabs(tabs)
         t1, t2 = tab_items[0], tab_items[1]
         if job["doc_type"] == "WO":
@@ -506,7 +494,6 @@ def create_job_detail_helpers(
             t4, t5 = tab_items[2], tab_items[3]
         with t1:
             _job_tir(job)
-            _jc_close_ui(job)
             if job["doc_type"] == "WO":
                 if not job.get("stock_checked"):
                     st.info("Confirm material availability before starting this Work Order.")
@@ -549,8 +536,9 @@ def create_job_detail_helpers(
                         except ValueError as e:
                             st.error(str(e))
         with t2:
-            if st.button("➕ Record Hours", key=f"labbtn_{no}"):
-                dlg_labor(no)
+            if job["doc_type"] != "JC" or job["status"] != "C":
+                if st.button("➕ Record Hours", key=f"labbtn_{no}"):
+                    dlg_labor(no)
             show_df(db.query("SELECT * FROM labor_log WHERE job_no=? ORDER BY work_date DESC", (no,)),
                     {"work_date": "Date", "workers": "Workers", "spv_hours": "SPV",
                      "tech_hours": "TECH", "ot_hours": "OV.T", "cont_hours": "CONT",
@@ -563,16 +551,20 @@ def create_job_detail_helpers(
                         {"stock_no": "Stock No.", "description": "Description", "unit": "Unit",
                          "qty": "Quantity", "returned": "Returned"}, 190)
         with t4:
-            if job.get("plan_code"):
+            if job["doc_type"] == "JC":
+                st.info("If additional work is required, Production must submit a separate Work Request. "
+                        "It is not converted from this Job Card.")
+            elif job.get("plan_code"):
                 st.warning(f"🔒 Work scheduled in the Annual Plan (item code {job['plan_code']}): Maintenance Planning "
                            "is responsible for issuing all required Work Orders, Service Requests, and Inspections. Maintenance departments must not submit requests for this item. "
                            "Maintenance departments must not submit requests against it. Enter requirements in the Status tab Notes for Planning to follow up.")
-            else:
+            elif job["doc_type"] == "WO":
                 st.caption("Need equipment maintenance or assistance during execution? Submit a Work Request — Planning will review it "
                            "and issue a Work Order and/or Service Request, or assign the executing department if not specified.")
                 if st.button("➕ Work Request / Assistance", key=f"subwr_{no}", type="primary"):
                     dlg_wr(parent=job)
-            wrs = db.query("SELECT * FROM work_requests WHERE parent_job=? ORDER BY doc_no", (no,))
+            wrs = (db.query("SELECT * FROM work_requests WHERE parent_job=? ORDER BY doc_no", (no,))
+                   if job["doc_type"] == "WO" else [])
             show_df([dict(w, status=db.WR_STATUS.get(w["status"], w["status"]),
                           target=ex_label(w["exec_dept"], True),
                           need_ar=NEED_LABELS.get(w["need"], w["need"] or ""),
@@ -581,7 +573,8 @@ def create_job_detail_helpers(
                      for w in wrs],
                     {"doc_no": "Request", "target": "Executor", "need_ar": "Requested",
                      "description": "Description", "status": "Status", "docs": "Issued Documents"}, 150)
-            sr_rows = db.query("SELECT * FROM service_requests WHERE job_no=? ORDER BY doc_no", (no,))
+            sr_rows = (db.query("SELECT * FROM service_requests WHERE job_no=? ORDER BY doc_no", (no,))
+                       if job["doc_type"] == "WO" else [])
             show_df([dict(r, service_type=db.SERVICE_TYPES.get(r["service_type"], ""),
                           status=fmt_status(r["status"])) for r in sr_rows],
                     {"doc_no": "Service Request", "service_type": "Service", "description": "Description",
