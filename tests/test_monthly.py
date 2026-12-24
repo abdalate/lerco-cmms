@@ -23,7 +23,6 @@ def test_empty_month_has_no_index():
 def test_maintenance_counts_job_cards_as_done_only_after_production_closes(today):
     jc = db.create_job("JC", today, "I", "calibration", requesting_dept="REF",
                        actor="REF", tag_no="T-1")
-    before = monthly.report("I", today.year, today.month)
     db.close_job_card(jc, "Calibration completed and recorded", "REF")
     rep = monthly.report("I", today.year, today.month)
     work_section = next(section for section in rep["sections"]
