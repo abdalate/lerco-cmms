@@ -534,6 +534,17 @@ def test_legacy_auto_closed_job_card_is_open_before_legacy_closure_date(today):
     assert requester_item["stage"] == "Closed automatically — legacy historical record"
 
 
+def test_legacy_job_card_auto_close_text_is_not_attributed_to_production():
+    stage, label = db.job_stage({
+        "doc_type": "JC",
+        "status": "C",
+        "close_reason": "Closed automatically — work not completed by end of day",
+        "auto_closed_at": None,
+    })
+    assert stage == 6
+    assert label == "Closed automatically — legacy historical record"
+
+
 def test_daily_report_uses_status_and_progress_as_of_selected_date(today):
     from datetime import timedelta
 
