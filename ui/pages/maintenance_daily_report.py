@@ -65,9 +65,14 @@ def render_maintenance_daily_report(
     rows = db.daily_report(dept, d)
     st.subheader(f"Jobs — {db.dept_en(dept)} on {d.isoformat()}")
     view = [
-        dict(r, cat_pm="*" if r["category"] == "PM" else "",
-             cat_cm="*" if r["category"] == "CM" else "",
-             cat_pd="*" if r["category"] == "PD" else "")
+        dict(
+            r,
+            status=("Closed" if r["status"] == "C" else "Open")
+                   if r["doc_type"] == "JC" else r["status"],
+            cat_pm="*" if r["category"] == "PM" else "",
+            cat_cm="*" if r["category"] == "CM" else "",
+            cat_pd="*" if r["category"] == "PD" else "",
+        )
         for r in rows
     ]
     show_df(view, {
