@@ -383,6 +383,9 @@ def test_job_card_is_closed_manually_by_requesting_production(today):
         db.add_labor(jc, today, tech_hours=1, actor_dept="M")
 
     # A follow-up Work Request is a separate document and is not source-linked.
+    with pytest.raises(ValueError, match="cannot be parent documents"):
+        db.create_wr(today, "REF", "M", "Improperly linked request",
+                     parent_job=jc, tag_no="P-103", actor="REF")
     wr = db.create_wr(today, "REF", "M", "Further repair", tag_no="P-103", actor="REF")
     assert db.query("SELECT src_jc FROM work_requests WHERE doc_no=?", (wr,))[0]["src_jc"] is None
     with pytest.raises(ValueError, match="independently"):
