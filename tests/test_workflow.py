@@ -496,10 +496,42 @@ def test_daily_report_excludes_jobs_that_start_after_selected_date(today):
 
     before_start = {row["doc_no"]: row for row in db.daily_report("M", today)}[job_no]
     on_start = {row["doc_no"]: row for row in db.daily_report("M", later_start)}[job_no]
-    assert before_start["status"] == "P"
+    assert before_start["status"] == "O"
     assert before_start["progress"] is None
     assert before_start["start_date"] is None
     assert on_start["doc_no"] == job_no
+
+
+def test_legacy_auto_closed_job_card_is_open_before_legacy_closure_date(today):
+    from datetime import timedelta
+
+    jc = db.create_job(
+        "JC", today, "M", "Legacy automatic closure reporting test",
+        actor="REF", requesting_dept="REF", tag_no="JC-LEGACY-AUTO-01",
+    )
+    closure_date = today + timedelta(days=1)
+    with db.tx() as conn:
+        conn.execute(
+            "UPDATE jobs SET status='C', close_reason='AUTO', auto_closed_at=?, "
+            "completed_at=?, end_date=? WHERE doc_no=?",
+            (closure_date.isoformat() + "T23:59:00",
+             closure_date.isoformat() + "T23:59:00",
+             closure_date.isoformat(), jc),
+        )
+
+    before_closure = {
+        row["doc_no"]: row for row in db.daily_report("M", today)
+    }[jc]
+    on_closure = {
+        row["doc_no"]: row for row in db.daily_report("M", closure_date)
+    }[jc]
+    requester_item = next(item for item in db.my_items("REF") if item["doc_no"] == jc)
+
+    assert before_closure["status"] == "O"
+    assert before_closure["progress"] is None
+    assert on_closure["status"] == "C"
+    assert on_closure["progress"] is None
+    assert requester_item["stage"] == "Closed automatically — legacy historical record"
 
 
 def test_daily_report_uses_status_and_progress_as_of_selected_date(today):
