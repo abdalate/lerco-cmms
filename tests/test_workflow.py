@@ -772,13 +772,13 @@ def test_job_card_rejects_contractor_hours(today):
         db.add_labor(jc, today, cont_hours=1, actor_dept="M")
 
 
-def test_job_card_issue_requires_requester_or_support_department(today):
-    with pytest.raises(ValueError, match="Only the requesting department"):
-        db.create_job("JC", today, "M", "Unauthorized issue", requesting_dept="REF", actor="OM")
-    with pytest.raises(ValueError, match="Only the requesting department"):
-        db.create_job("JC", today, "M", "Missing actor", requesting_dept="REF")
-    jc = db.create_job("JC", today, "M", "Authorized support issue",
-                       requesting_dept="REF", actor="PLN", tag_no="AUTH-JC-ISSUE-01")
+def test_job_card_issue_requires_requesting_production_department(today):
+    for actor in (None, "OM", "PLN", "M"):
+        with pytest.raises(ValueError, match="requesting Production department"):
+            db.create_job("JC", today, "M", "Unauthorized issue",
+                          requesting_dept="REF", actor=actor)
+    jc = db.create_job("JC", today, "M", "Production-issued card",
+                       requesting_dept="REF", actor="REF", tag_no="AUTH-JC-ISSUE-01")
     assert db.get_job(jc)["doc_type"] == "JC"
 
 
