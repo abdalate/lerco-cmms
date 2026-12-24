@@ -16,8 +16,9 @@ def render_work_order_tracking(
 
     view = [dict(
         job,
-        status="" if job["doc_type"] == "JC" else fmt_status(job["status"]),
-        status_code=None if job["doc_type"] == "JC" else job["status"],
+        status=(("Closed" if job["status"] == "C" else "Open")
+                if job["doc_type"] == "JC" else fmt_status(job["status"])),
+        status_code=job["status"],
         doc_type_code=job["doc_type"],
         progress=None if job["doc_type"] == "JC" else job["progress"],
         category=fmt_category(job["category"] if job["cat_set"] else None),
