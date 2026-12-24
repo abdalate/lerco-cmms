@@ -2004,7 +2004,7 @@ def add_spare(job_no, stock_no, description, unit, qty, returned=0, actor=None, 
         if not job:
             raise ValueError("Document does not exist")
         if job["doc_type"] == "JC":
-            raise ValueError("Spare parts are not recorded against a Job Card. Production must issue a separate Work Request for additional scope.")
+            raise ValueError("Spare parts cannot be recorded against a Job Card. Production must issue a separate Work Request for additional scope.")
         if not actor_dept or actor_dept != job["exec_dept"]:
             raise ValueError("Only the assigned maintenance department can record spare parts")
         if job["accepted_date"] or job["auto_closed_at"]:
