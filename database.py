@@ -3931,7 +3931,7 @@ def job_stage(j, open_sr=0):
             if reason:
                 return 6, "Closed — legacy historical record"
             return 6, "Closed by Production"
-        return 4, "Open — awaiting Production closure"
+        return 4, "Open"
     if j["status"] == "C":
         if j.get("close_reason"):
             return 6, ("Closed automatically — not completed" if j["close_reason"] == "AUTO"
