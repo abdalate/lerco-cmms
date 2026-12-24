@@ -3917,9 +3917,18 @@ def job_stage(j, open_sr=0):
     """Return a requester-facing stage; Job Cards have only open/closed outcomes."""
     if j["doc_type"] == "JC":
         if j["status"] == "C":
-            if j.get("close_reason") == "AUTO":
+            reason = str(j.get("close_reason") or "").strip()
+            reason_key = reason.upper().replace(" ", "_")
+            legacy_auto = (
+                reason_key in {"AUTO", "AUTO_CLOSED", "AUTOMATIC"}
+                or "AUTOMATIC" in reason_key
+                or "END_OF_DAY" in reason_key
+                or "NOT_COMPLETED_BY_END_OF_DAY" in reason_key
+                or bool(j.get("auto_closed_at"))
+            )
+            if legacy_auto:
                 return 6, "Closed automatically — legacy historical record"
-            if j.get("close_reason"):
+            if reason:
                 return 6, "Closed — legacy historical record"
             return 6, "Closed by Production"
         return 4, "Open — awaiting Production closure"
