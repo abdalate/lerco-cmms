@@ -793,6 +793,19 @@ def test_job_card_issue_requires_requesting_production_department(today):
     assert db.get_job(jc)["doc_type"] == "JC"
 
 
+def test_job_card_is_excluded_from_planning_classification_and_stock_checks(today):
+    jc = db.create_job("JC", today, "M", "Quick repair",
+                       requesting_dept="REF", actor="REF", tag_no="JC-NO-PLANNING-01")
+    assert jc not in [row["doc_no"] for row in db.unclassified_jobs()]
+    with pytest.raises(ValueError, match="Work Orders only"):
+        db.set_job_category(jc, "PM", actor="PLN")
+    with pytest.raises(ValueError, match="Work Orders only"):
+        db.set_stock_checked(jc, True, actor="M")
+    saved = db.get_job(jc)
+    assert saved["cat_set"] == 0
+    assert saved["stock_checked"] == 1
+
+
 def test_job_card_closure_is_not_a_maintenance_action(today):
     jc = db.create_job("JC", today, "M", "Close authorization",
                        requesting_dept="REF", actor="REF", tag_no="AUTH-JC-CLOSE-01")
