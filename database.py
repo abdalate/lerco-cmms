@@ -948,6 +948,10 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
         if not p:
             raise ValueError("Parent job does not exist")
         p = p[0]
+        if p["doc_type"] != "WO":
+            raise ValueError(
+                "Job Cards cannot be parent documents for Work Requests; submit an independent Work Request"
+            )
         if p.get("plan_code") and requesting_dept in maint:
             # العمل المخطط من الخطة السنوية: التخطيط مسؤول عن كل أوامره وخدماته وتفتيشه
             raise ValueError(
