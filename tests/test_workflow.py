@@ -696,8 +696,10 @@ def test_job_card_does_not_use_work_order_status_or_progress(today):
                        requesting_dept="REF", actor="REF")
     with pytest.raises(ValueError, match="do not use status or progress"):
         db.set_job_status(jc, "O", 10, on_date=today, actor="M")
+    next_day = today + timedelta(days=1)
+    set_normal_workday(next_day)
     with pytest.raises(ValueError, match="do not use status or progress"):
-        db.set_job_status(jc, "O", 10, on_date=today + timedelta(days=1), actor="M")
+        db.set_job_status(jc, "O", 10, on_date=next_day, actor="M")
 
 
 def test_workflow_status_updates_require_authorized_department(today):
