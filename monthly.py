@@ -125,13 +125,15 @@ def _maint(D, y, m):
         + " GROUP BY doc_type", (D, s, e))}
     carried = db.query("SELECT COUNT(*) n FROM jobs WHERE exec_dept=? AND doc_type='WO' AND doc_date<?"
                        " AND (status!='C' OR end_date>=?)", (D, s, s))[0]["n"]
+    open_jc_carried = db.query("SELECT COUNT(*) n FROM jobs WHERE exec_dept=? AND doc_type='JC' "
+                               "AND status!='C' AND doc_date<?", (D, s))[0]["n"]
     open_jc = db.query("SELECT COUNT(*) n FROM jobs WHERE exec_dept=? AND doc_type='JC' "
-                       "AND status!='C' AND doc_date<?", (D, s))[0]["n"]
+                       "AND status!='C' AND doc_date<=?", (D, asof))[0]["n"]
     done = {r["doc_type"]: r["n"] for r in db.query(
         "SELECT doc_type, COUNT(*) n FROM jobs WHERE exec_dept=? AND status='C' AND "
         + _in("end_date") + " GROUP BY doc_type", (D, s, e))}
     n_rec, n_done = sum(rec.values()), sum(done.values())
-    rate = _pct(n_done, n_rec + carried + open_jc)
+    rate = _pct(n_done, n_rec + carried + open_jc_carried)
     wo_done = db.query("SELECT doc_date, end_date FROM jobs WHERE exec_dept=? AND doc_type='WO'"
                        " AND status='C' AND " + _in("end_date"), (D, s, e))
     avg_days = _avg([_days(r["doc_date"], r["end_date"]) for r in wo_done])
@@ -275,7 +277,8 @@ def _maint(D, y, m):
     sections = [
         _sec("Work handled", [
             ("Received — Work Orders / Job Cards", f"{rec.get('WO', 0)} / {rec.get('JC', 0)}"),
-            ("Open Job Cards carried from previous months", open_jc),
+            ("Open Job Cards at end of month", open_jc),
+            ("Open Job Cards carried from previous months", open_jc_carried),
             ("Carried Work Orders from previous months", carried),
             ("Completed — Work Orders / Job Cards", f"{done.get('WO', 0)} / {done.get('JC', 0)}"),
             ("Completion rate (%)", rate if rate is not None else "—"),
