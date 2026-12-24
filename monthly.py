@@ -126,7 +126,7 @@ def _maint(D, y, m):
     carried = db.query("SELECT COUNT(*) n FROM jobs WHERE exec_dept=? AND doc_type='WO' AND doc_date<?"
                        " AND (status!='C' OR end_date>=?)", (D, s, s))[0]["n"]
     open_jc_carried = db.query("SELECT COUNT(*) n FROM jobs WHERE exec_dept=? AND doc_type='JC' "
-                               "AND status!='C' AND doc_date<?", (D, s))[0]["n"]
+                               "AND doc_date<? AND (status!='C' OR end_date>=?)", (D, s, s))[0]["n"]
     open_jc = db.query("SELECT COUNT(*) n FROM jobs WHERE exec_dept=? AND doc_type='JC' "
                        "AND status!='C' AND doc_date<=?", (D, asof))[0]["n"]
     done = {r["doc_type"]: r["n"] for r in db.query(
