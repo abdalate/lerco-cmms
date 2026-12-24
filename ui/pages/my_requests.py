@@ -37,9 +37,11 @@ def render_my_requests(
 
     filtered = apply_table_controls(
         st, rows,
-        {"doc_no": "No.", "doc_date": "Date", "equip": "Equipment",
-         "description": "Description", "stage": "Stage", "progress": "Progress %",
-         "ex": "Executor", "notes": "Notes"},
+        ({"doc_no": "No.", "doc_date": "Date", "equip": "Equipment",
+          "description": "Description", "stage": "Stage", "progress": "Progress %",
+          "ex": "Executor", "notes": "Notes"} if is_maint else
+         {"doc_no": "No.", "doc_date": "Date", "equip": "Equipment",
+          "description": "Description", "stage": "Stage", "ex": "Executor", "notes": "Notes"}),
         key=f"my_requests_{ROLE}",
         filters=[
             {
@@ -70,11 +72,13 @@ def render_my_requests(
 
     sel, detail = record_browser(
         filtered,
-        {"doc_no": "No.", "doc_date": "Date", "equip": "Equipment",
-         "description": "Description", "stage": "Stage", "progress": "Progress %",
-         "ex": "Executor", "notes": "Notes"},
+        ({"doc_no": "No.", "doc_date": "Date", "equip": "Equipment",
+          "description": "Description", "stage": "Stage", "progress": "Progress %",
+          "ex": "Executor", "notes": "Notes"} if is_maint else
+         {"doc_no": "No.", "doc_date": "Date", "equip": "Equipment",
+          "description": "Description", "stage": "Stage", "ex": "Executor", "notes": "Notes"}),
         f"my_{ROLE}_filtered", title="My Requests",
-        height=_h(len(filtered), 480), progress="Progress %",
+        height=_h(len(filtered), 480), progress="Progress %" if is_maint else None,
         filter_rows=False,
         details_expanded=read_only,
         panel_height=1350 if is_maint else 1100,
@@ -239,33 +243,35 @@ def render_my_requests(
 
             with status_tab:
                 st.markdown("**Current Status**")
-                stepper(sel["step"])
-                status_col, progress_col = st.columns(2)
-                with status_col:
-                    st.caption("Workflow Stage")
+                if selected_is_wr:
+                    stepper(sel["step"])
+                    status_col, progress_col = st.columns(2)
+                    with status_col:
+                        st.caption("Workflow Stage")
+                        st.markdown(f"**{sel['stage']}**")
+                    progress = max(0, min(100, int(sel.get("progress") or 0)))
+                    with progress_col:
+                        st.caption("Progress")
+                        st.markdown(f"**{progress}%**")
+                    st.progress(progress / 100)
+                else:
+                    st.caption("Job Card status")
                     st.markdown(f"**{sel['stage']}**")
-                progress = max(0, min(100, int(sel.get("progress") or 0)))
-                with progress_col:
-                    st.caption("Progress")
-                    st.markdown(f"**{progress}%**")
-                st.progress(progress / 100)
-
-                if not selected_is_wr and selected_record.get("close_reason"):
-                    st.warning(
-                        f"Closed: {db.JC_CLOSE_REASONS.get(selected_record['close_reason'], '')}"
-                        + (f" — {selected_record['close_note']}"
-                           if selected_record.get("close_note") else "")
-                    )
-                    raised = db.query(
-                        "SELECT doc_no FROM work_requests WHERE src_jc=? ORDER BY doc_no",
-                        (selected_record["doc_no"],)
-                    )
-                    if not raised and not read_only:
-                        if st.button(
-                            "➕ Raise Work Request from this Job Card",
-                            type="primary", key=f"fromjc_{selected_record['doc_no']}",
-                        ):
-                            dlg_wr(from_jc=selected_record)
+                    if selected_record.get("close_note"):
+                        st.caption("Production outcome")
+                        st.write(selected_record["close_note"])
+                    if selected_record.get("status") != "C" and not read_only and ROLE == selected_record.get("requesting_dept"):
+                        with st.form(f"close_jc_{selected_record['doc_no']}"):
+                            outcome_note = st.text_area(
+                                "Work outcome / remaining work (required)",
+                                help="Record what was completed and what remains, if anything.",
+                            )
+                            if st.form_submit_button("Close Job Card", type="primary"):
+                                try:
+                                    db.close_job_card(selected_record["doc_no"], outcome_note, ROLE)
+                                    rerun_current_page()
+                                except ValueError as exc:
+                                    st.error(str(exc))
 
                 if selected_is_wr and selected_record.get("status") == "RETURNED":
                     st.warning("Planning returned this Work Request for correction: " +
@@ -399,7 +405,7 @@ def render_my_requests(
                         if inspection_req.get("doc_no"):
                             inspection_job_numbers.add(inspection_req["doc_no"])
 
-                for job_no in sel.get("awaiting", []):
+                for job_no in (sel.get("awaiting", []) if selected_is_wr else []):
                     if job_no in inspection_job_numbers:
                         st.info(
                             f"Work Order {job_no} is linked to an Inspection requirement. "
