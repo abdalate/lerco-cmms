@@ -497,7 +497,7 @@ def test_daily_report_excludes_jobs_that_start_after_selected_date(today):
     before_start = {row["doc_no"]: row for row in db.daily_report("M", today)}[job_no]
     on_start = {row["doc_no"]: row for row in db.daily_report("M", later_start)}[job_no]
     assert before_start["status"] == "P"
-    assert before_start["progress"] == 0
+    assert before_start["progress"] is None
     assert before_start["start_date"] is None
     assert on_start["doc_no"] == job_no
 
@@ -505,9 +505,14 @@ def test_daily_report_excludes_jobs_that_start_after_selected_date(today):
 def test_daily_report_uses_status_and_progress_as_of_selected_date(today):
     from datetime import timedelta
 
+    wr_no = db.create_wr(
+        today, "REF", "M", "Historical daily report snapshot test",
+        actor="REF", tag_no="DAILY-HISTORY-01",
+    )
     job_no = db.create_job(
-        "JC", today, "M", "Historical daily report snapshot test",
-        actor="REF", requesting_dept="REF", tag_no="DAILY-HISTORY-01",
+        "WO", today, "M", "Historical daily report snapshot test",
+        actor="PLN", requesting_dept="REF", wr_no=wr_no,
+        tag_no="DAILY-HISTORY-01",
     )
     next_day = today + timedelta(days=1)
     with db.tx() as conn:
