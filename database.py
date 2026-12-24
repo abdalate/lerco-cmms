@@ -3056,96 +3056,13 @@ def list_unclassified_active_workdays(as_of=None):
 
 
 def auto_suspend_unworked_work_orders(as_of=None, from_date=None):
-    """Move open WOs to Pending for recorded normal workdays with no work hours.
+    """Deprecated compatibility shim: missing labor entries never change WO status.
 
-    Non-working days are marked as processed but never cause automatic suspension.
-    Later labor entries prevent a retroactive suspension of an earlier day.
+    Work-order suspension must be an explicit operational decision with a recorded
+    reason. This function remains available for older callers but intentionally
+    performs no updates and writes no automatic status events.
     """
-    today = _as_date(as_of or NOW_FN().date())
-    start = _iso(from_date) if from_date else None
-    sql = (
-        "SELECT work_date,day_type FROM daily_workday_types "
-        "WHERE work_date<?"
-    )
-    params = [today.isoformat()]
-    if start:
-        sql += " AND work_date>=?"
-        params.append(start)
-    sql += (
-        " AND work_date NOT IN (SELECT work_date FROM daily_workday_auto_suspend_log) "
-        "ORDER BY work_date"
-    )
-    days = query(sql, tuple(params))
-    total_suspended = 0
-    for day_row in days:
-        day = day_row["work_date"]
-        suspended = 0
-        with tx() as conn:
-            claimed = conn.execute(
-                "INSERT OR IGNORE INTO daily_workday_auto_suspend_log(work_date,suspended_count) "
-                "VALUES(?,0)", (day,)
-            ).rowcount
-            if not claimed:
-                continue
-            if day_row["day_type"] == "NORMAL":
-                jobs = conn.execute(
-                    "SELECT doc_no,exec_dept,remarks,progress FROM jobs "
-                    "WHERE doc_type='WO' AND status='O' AND stock_checked=1 "
-                    "AND start_date IS NOT NULL AND start_date<=? AND doc_date<=? "
-                    "AND accepted_date IS NULL AND auto_closed_at IS NULL "
-                    "AND close_reason IS NULL",
-                    (day, day),
-                ).fetchall()
-                for job in jobs:
-                    same_day = conn.execute(
-                        "SELECT COALESCE(SUM(spv_hours+tech_hours+ot_hours+cont_hours),0) AS hours "
-                        "FROM labor_log WHERE job_no=? AND work_date=?",
-                        (job["doc_no"], day),
-                    ).fetchone()
-                    if float(same_day["hours"] or 0) > 0:
-                        continue
-                    later_work = conn.execute(
-                        "SELECT 1 FROM labor_log WHERE job_no=? AND work_date>? "
-                        "AND (spv_hours+tech_hours+ot_hours+cont_hours)>0 LIMIT 1",
-                        (job["doc_no"], day),
-                    ).fetchone()
-                    if later_work:
-                        continue
-                    reason = (
-                        f"Automatically moved to Pending: no work hours were recorded "
-                        f"on normal workday {day}."
-                    )
-                    old_remarks = (job["remarks"] or "").strip()
-                    new_remarks = (
-                        f"{old_remarks} | {reason}" if old_remarks else reason
-                    )
-                    changed = conn.execute(
-                        "UPDATE jobs SET status='P',progress=0,remarks=?,"
-                        "updated_at=datetime('now') WHERE doc_no=? AND status='O'",
-                        (new_remarks, job["doc_no"]),
-                    ).rowcount
-                    if changed:
-                        log_event(
-                            conn, job["doc_no"], "JOB_STATUS", "SYSTEM", reason,
-                            field="Status", old_value="O", new_value="P",
-                        )
-                        if int(job["progress"] or 0) != 0:
-                            log_event(
-                                conn, job["doc_no"], "JOB_PROGRESS", "SYSTEM", "0%",
-                                field="Progress %", old_value=job["progress"], new_value=0,
-                            )
-                        log_event(
-                            conn, job["doc_no"], "JOB_PENDING", "SYSTEM", reason,
-                            field="Status", old_value="O", new_value="P",
-                        )
-                        suspended += 1
-            conn.execute(
-                "UPDATE daily_workday_auto_suspend_log SET suspended_count=? WHERE work_date=?",
-                (suspended, day),
-            )
-        total_suspended += suspended
-    return total_suspended
-
+    return 0
 
 def _reconcile_workday_type_correction(work_date, old_type, new_type, admin_username, reason):
     """Reconcile auto-suspended WOs and re-evaluate the date after an Admin correction."""
@@ -3231,13 +3148,8 @@ def _reconcile_workday_type_correction(work_date, old_type, new_type, admin_user
                     )
                 restored += 1
 
-    # A changed classification must not leave the date marked as already processed.
-    # Re-run after commit: NORMAL may require suspension; NON_WORKING must never suspend.
-    with tx() as conn:
-        conn.execute(
-            "DELETE FROM daily_workday_auto_suspend_log WHERE work_date=?", (day,)
-        )
-    auto_suspend_unworked_work_orders(from_date=day)
+    # Workday corrections affect capacity calculations only. They must not
+    # automatically change the status of any work order.
 
 
 def create_department_user(admin_token, username, password, dept, display_name):
