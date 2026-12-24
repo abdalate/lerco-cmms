@@ -69,7 +69,7 @@ SETTINGS_DEFAULT = {
     "study_target_days": ("2", "Inspection study target after issue (days)"),
     "insp_target_days": ("10", "Inspection report target after issue (days)"),
     "dispatch_target_days": ("2", "Planning dispatch target after report submission (days)"),
-    "jc_cutoff": ("23:59", "Job Card automatic closure time (HH:MM)")}
+}
 
 # Plant-wide labor controls belong to the system administrator, not Planning.
 ADMIN_ONLY_SETTING_KEYS = frozenset({
@@ -5882,17 +5882,11 @@ def set_setting(key, value, actor=None):
     if key in ADMIN_ONLY_SETTING_KEYS:
         raise PermissionError("This setting can only be changed by the system administrator")
     value = str(value).strip()
-    if key == "jc_cutoff":
-        try:
-            datetime.strptime(value, "%H:%M")
-        except ValueError:
-            raise ValueError("Closure time must be HH:MM (e.g. 23:59)")
-    else:
-        try:
-            if float(value) <= 0:
-                raise ValueError
-        except ValueError:
-            raise ValueError("Enter a positive number")
+    try:
+        if float(value) <= 0:
+            raise ValueError
+    except ValueError:
+        raise ValueError("Enter a positive number")
     with tx() as conn:
         conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key)"
                      " DO UPDATE SET value=excluded.value", (key, value))
@@ -5980,30 +5974,8 @@ def close_job_planning(doc_no, reason, note, actor=None):
 
 
 def jc_auto_close(now=None):
-    """احتياطاً: تغلق كل بطاقة سريعة لم تُغلق عند وقت الإغلاق (إعداد jc_cutoff) في يوم إصدارها،
-    أو في اليوم التالي إن لم يُفتح النظام. يُستدعى عند كل تشغيل للتطبيق."""
-    now = now or NOW_FN()
-    today = now.date().isoformat()
-    rows = query("SELECT doc_no, doc_date FROM jobs WHERE doc_type='JC' AND status!='C'"
-                 " AND doc_date<=?", (today,))
-    if not rows:
-        return 0
-    cutoff = str(get_setting("jc_cutoff"))
-    due = [r for r in rows if r["doc_date"] < today or now.strftime("%H:%M") >= cutoff]
-    n = 0
-    if due:
-        with tx() as conn:
-            for r in due:
-                if conn.execute("UPDATE jobs SET status='C', end_date=?, start_date=COALESCE(start_date,?),"
-                                " close_reason='AUTO', close_note=?, accepted_date=?, accepted_by='SYSTEM',"
-                                " updated_at=datetime('now') WHERE doc_no=? AND status!='C'",
-                                (r["doc_date"], r["doc_date"],
-                                 "Closed automatically — work not completed by end of day",
-                                 today, r["doc_no"])).rowcount:
-                    log_event(conn, r["doc_no"], "JC_AUTO_CLOSED", "SYSTEM",
-                              JC_CLOSE_REASONS["AUTO"])
-                    n += 1
-    return n
+    """Deprecated compatibility no-op: Job Cards are never closed automatically."""
+    return 0
 
 
 def link_wr_to_jc(wr_no, jc_no, actor=None):

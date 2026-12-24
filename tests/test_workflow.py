@@ -365,13 +365,20 @@ def test_job_card_closed_for_planning_then_wr(today):
         db.query("SELECT src_jc FROM work_requests WHERE doc_no=?", (wr,))[0]["src_jc"] == jc
 
 
-def test_job_card_auto_close_at_cutoff(today):
+def test_job_card_is_not_closed_automatically_at_end_of_day_or_later(today):
     jc = db.create_job("JC", today, "E", "motor", requesting_dept="OM", actor="OM", tag_no="M-1")
-    before = datetime(today.year, today.month, today.day, 10, 0)
-    db.jc_auto_close(before)
-    assert db.get_job(jc)["close_reason"] is None        # not yet end of day
-    db.jc_auto_close(datetime(today.year, today.month, today.day, 23, 59))
-    assert db.get_job(jc)["close_reason"] == "AUTO"
+    end_of_day = datetime(today.year, today.month, today.day, 23, 59)
+    next_day = end_of_day + timedelta(days=1)
+
+    assert db.jc_auto_close(end_of_day) == 0
+    assert db.jc_auto_close(next_day) == 0
+
+    job = db.get_job(jc)
+    assert job["status"] == "P"
+    assert job["close_reason"] is None
+    assert job["accepted_date"] is None
+    assert job["auto_closed_at"] is None
+    assert not any(event["event"] == "JC_AUTO_CLOSED" for event in db.timeline(jc))
 
 
 def test_settings_roundtrip():

@@ -130,7 +130,7 @@ def render_master_data(*, st, db, role, dlg_equipment, record_browser, show_df, 
         show_df(use, {"id": "No.", "name": "Executing Party", "total": "Service Requests",
                       "open": "Open"}, table_height(len(use), 360))
     with t4:
-        st.caption("Targets and limits used by the monthly reports and the Job Card automatic closure time.")
+        st.caption("Targets and limits used by the monthly reports.")
         with st.form("settings_form", border=False):
             cur = {x["key"]: x for x in db.settings_all()}
             vals = {k: st.text_input(x["label"], value=str(x["value"]), key=f"set_{k}") for k, x in cur.items()}
