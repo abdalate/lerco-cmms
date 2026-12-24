@@ -366,6 +366,15 @@ def test_job_card_is_closed_manually_by_requesting_production(today):
     assert saved["close_note"] == "Work completed; remaining inspection required"
     assert db.is_job_closed(jc)
     assert any(e["event"] == "JC_CLOSED_BY_PRODUCTION" for e in db.timeline(jc))
+    requester_item = next(item for item in db.my_items("REF") if item["doc_no"] == jc)
+    assert requester_item["stage"] == "Closed by Production"
+    assert requester_item["progress"] is None
+    assert requester_item["awaiting"] == []
+    daily_row = next(row for row in db.daily_report("M", today) if row["doc_no"] == jc)
+    assert daily_row["status"] == "C"
+    assert daily_row["progress"] is None
+    with pytest.raises(ValueError, match="requester acceptance does not apply"):
+        db.accept_job(jc, actor="REF", accept=True)
 
     with pytest.raises(ValueError, match="already closed"):
         db.close_job_card(jc, "Duplicate closure", "REF")
