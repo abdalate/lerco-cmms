@@ -37,11 +37,6 @@ def create_job_detail_helpers(
     rerun_current_page, dlg_labor, dlg_spare, dlg_wr,
 ):
     """Create read-only and editable job detail renderers from application services."""
-    def _jc_close_ui(job):
-        """Job Cards are closed by Production, not by the executing maintenance department."""
-        return
-    
-    
     def _job_tir(job):
         """Inspection verdict + welding / coating requirements for this job. Maintenance sees a report only after
         Planning sent it with recommendations; Planning and Inspection see it as soon as it is submitted."""
