@@ -417,7 +417,7 @@ def create_job_detail_helpers(
                         st.caption(label)
                         st.write(value if value not in (None, "") else "—")
             if job.get("close_reason"):
-                st.caption("Reason Referred to Planning")
+                st.caption("Legacy historical closure reason")
                 st.write(db.JC_CLOSE_REASONS.get(job.get("close_reason"), job.get("close_reason")))
             if job.get("close_note"):
                 st.caption("Closure Notes")
