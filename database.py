@@ -4078,7 +4078,7 @@ def awaiting_count(dept):
         " + (SELECT COUNT(*) FROM service_requests s WHERE s.status='C' AND s.accepted_date IS NULL"
         "  AND (s.requesting_dept=? OR s.wr_no IN"
         "   (SELECT doc_no FROM work_requests WHERE requesting_dept=?))) AS n",
-        (dept, dept))[0]["n"]
+        (dept, dept, dept))[0]["n"]
 
 
 def new_wo_count(dept):
