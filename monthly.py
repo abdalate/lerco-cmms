@@ -131,12 +131,12 @@ def _maint(D, y, m):
         "SELECT doc_type, COUNT(*) n FROM jobs WHERE exec_dept=? AND status='C' AND "
         + _in("end_date") + " GROUP BY doc_type", (D, s, e))}
     n_rec, n_done = sum(rec.values()), sum(done.values())
-    rate = _pct(n_done, n_rec + carried)
+    rate = _pct(n_done, n_rec + carried + open_jc)
     wo_done = db.query("SELECT doc_date, end_date FROM jobs WHERE exec_dept=? AND doc_type='WO'"
                        " AND status='C' AND " + _in("end_date"), (D, s, e))
     avg_days = _avg([_days(r["doc_date"], r["end_date"]) for r in wo_done])
 
-    # backlog (Work Orders only; JC never stays open)
+    # Backlog is Work Orders only; open Job Cards are shown separately.
     bl = db.query("SELECT doc_date, est_hours FROM jobs WHERE exec_dept=? AND doc_type='WO'"
                   " AND doc_date<=? AND (status!='C' OR end_date>?)", (D, asof, asof))
     aged = sum(1 for r in bl if (_days(r["doc_date"], asof) or 0) > age_lim)
@@ -280,7 +280,7 @@ def _maint(D, y, m):
             ("Completed — Work Orders / Job Cards", f"{done.get('WO', 0)} / {done.get('JC', 0)}"),
             ("Completion rate (%)", rate if rate is not None else "—"),
             ("Average days to complete a Work Order", avg_days if avg_days is not None else "—")],
-            note="All Job Cards count as completed work (a Job Card lives one day)."),
+            note="Job Cards count as completed only after Production records an outcome note and closes them."),
         _sec("Work Order backlog at end of month", [
             ("Open Work Orders", len(bl)), ("Estimated hours", round(bl_hours, 1)),
             (f"Older than {age_lim:g} days", aged)]),
@@ -313,7 +313,7 @@ def _maint(D, y, m):
         sections.append(_sec("Repeated failures (3 or more corrective jobs in the month)",
                              cols=["Equipment", "Jobs"], rows=[[r["eq"], r["n"]] for r in rep]))
     if jc_close:
-        sections.append(_sec("Job Cards closed without completion", cols=["Reason", "Job Cards"],
+        sections.append(_sec("Legacy Job Card referral records (historical only)", cols=["Old reason", "Job Cards"],
                              rows=[[db.JC_CLOSE_REASONS.get(r["close_reason"], r["close_reason"]), r["n"]]
                                    for r in jc_close]))
     comps = [
