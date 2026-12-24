@@ -1842,14 +1842,16 @@ def test_auto_suspend_only_runs_for_unworked_normal_days(monkeypatch):
     db.set_stock_checked(wo, True, actor="M")
     db.set_job_status(wo, "O", 30, actor="M")
     monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(next_day, datetime.min.time()))
-    # The shared test database may contain other still-open WOs; all eligible
-    # unworked orders for this normal day are processed, including the target.
-    assert db.auto_suspend_unworked_work_orders(from_date=normal_day) >= 1
+    # Missing hours are not evidence that execution must be suspended.
+    assert db.auto_suspend_unworked_work_orders(from_date=normal_day) == 0
     saved = db.get_job(wo)
-    assert saved["status"] == "P"
-    assert "no work hours were recorded" in saved["remarks"].lower()
-    assert any(event["event"] == "JOB_PENDING" for event in db.timeline(wo))
-    # Re-running is idempotent.
+    assert saved["status"] == "O"
+    assert saved["progress"] == 30
+    assert not any(
+        event["event"] == "JOB_PENDING" and event["actor"] == "SYSTEM"
+        for event in db.timeline(wo)
+    )
+    # Compatibility calls remain harmless and idempotent.
     assert db.auto_suspend_unworked_work_orders(from_date=normal_day) == 0
 
 
@@ -1942,9 +1944,9 @@ def test_admin_rest_day_correction_restores_work_orders_auto_suspended_for_that_
     db.set_job_status(wo, "O", 45, actor="M")
 
     monkeypatch.setattr(db, "NOW_FN", lambda: datetime.combine(next_day, datetime.min.time()))
-    assert db.auto_suspend_unworked_work_orders(from_date=day) >= 1
-    assert db.get_job(wo)["status"] == "P"
-    assert db.get_job(wo)["progress"] == 0
+    assert db.auto_suspend_unworked_work_orders(from_date=day) == 0
+    assert db.get_job(wo)["status"] == "O"
+    assert db.get_job(wo)["progress"] == 45
 
     try:
         db.create_admin_account("admin", "CorrectHorseBattery12")
@@ -2007,7 +2009,8 @@ def test_admin_changes_rest_day_to_normal_and_rechecks_auto_pending(monkeypatch)
     )
 
     assert db.get_daily_workday_type(day)["day_type"] == "NORMAL"
-    assert db.get_job(wo)["status"] == "P"
+    assert db.get_job(wo)["status"] == "O"
+    assert db.get_job(wo)["progress"] == 30
     assert "no work hours were recorded" in db.get_job(wo)["remarks"].lower()
     db.admin_logout(token)
 
