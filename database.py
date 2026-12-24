@@ -1249,10 +1249,12 @@ def set_job_category(doc_no, category, actor=None):
         raise ValueError("Invalid maintenance category")
     with tx() as conn:
         job = conn.execute(
-            "SELECT category, cat_set, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?",
+            "SELECT doc_type, category, cat_set, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?",
             (doc_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
+        if job["doc_type"] != "WO":
+            raise ValueError("Maintenance category classification applies to Work Orders only")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("Work Order is finally closed; its classification cannot be changed")
         old_category = CATEGORY.get(job["category"], job["category"]) if job["cat_set"] else "Unclassified"
@@ -1265,7 +1267,7 @@ def set_job_category(doc_no, category, actor=None):
 
 
 def unclassified_jobs():
-    rows = query("SELECT * FROM jobs WHERE cat_set=0 ORDER BY doc_date, doc_no")
+    rows = query("SELECT * FROM jobs WHERE doc_type='WO' AND cat_set=0 ORDER BY doc_date, doc_no")
     for r in rows:
         r["equip"] = equipment_label(r["tag_no"], r["equipment_name"], r["location"])
     return rows
@@ -1341,6 +1343,8 @@ def set_stock_checked(doc_no, flag, actor=None):
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
+        if job["doc_type"] != "WO":
+            raise ValueError("Stock confirmation applies to Work Orders only")
         if not actor or actor != job["exec_dept"]:
             raise ValueError("Only the assigned maintenance department can update the stock check")
         if job["accepted_date"] or job["auto_closed_at"]:
