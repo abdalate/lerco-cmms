@@ -984,10 +984,13 @@ def create_wr(doc_date, requesting_dept, exec_dept, description, tag_no=None,
 # حالات الغلق والقفل النهائي للمستندات
 # ----------------------------------------------------------------------------
 def is_job_closed(doc_no):
-    """أمر العمل يعتبر مقفلاً عند اكتماله وتأكيد استلامه من الجهة الطالبة."""
-    j = query("SELECT status, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (doc_no,))
-    return bool(j and j[0]["status"] == "C"
-                and (j[0].get("accepted_date") or j[0].get("auto_closed_at")))
+    """Return whether a Work Order is finally accepted or a Job Card is manually closed."""
+    j = query("SELECT doc_type, status, accepted_date, auto_closed_at FROM jobs WHERE doc_no=?", (doc_no,))
+    if not j or j[0]["status"] != "C":
+        return False
+    if j[0]["doc_type"] == "JC":
+        return True
+    return bool(j[0].get("accepted_date") or j[0].get("auto_closed_at"))
 
 
 def is_sr_closed(doc_no):
@@ -1168,10 +1171,9 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
         raise ValueError("Executing department must be M, E, or I")
     if doc_type == "JC":
         requesting_dept = data.get("requesting_dept")
-        if (not actor or actor not in dept_codes()
-                or requesting_dept not in dept_codes("PRODUCTION")
-                or (actor not in dept_codes("SUPPORT") and actor != requesting_dept)):
-            raise ValueError("Only the requesting department or an authorized support department can issue a Job Card")
+        if (not actor or requesting_dept not in dept_codes("PRODUCTION")
+                or actor != requesting_dept):
+            raise ValueError("Only the requesting Production department can issue its Job Card")
     if not (description or "").strip():
         raise ValueError("Description is required")
     vals = {k: data.get(k) for k in JOB_FIELDS}
@@ -1366,8 +1368,10 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
+        if job["doc_type"] == "JC":
+            raise ValueError("Job Cards do not use status or progress updates; Production closes the card with an outcome note")
         if not actor or actor != job["exec_dept"]:
-            raise ValueError("Only the assigned maintenance department can update this Work Order or Job Card")
+            raise ValueError("Only the assigned maintenance department can update this Work Order")
         if job["status"] == "C" and (job["accepted_date"] or job["auto_closed_at"]):
             raise ValueError("Work Order is finally closed; its status cannot be changed or reopened")
         if job["doc_type"] == "JC" and on_date != job["doc_date"]:
@@ -1450,6 +1454,8 @@ def accept_job(doc_no, actor=None, accept=True, note=None):
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
         if not job:
             raise ValueError("Document does not exist")
+        if job["doc_type"] == "JC":
+            raise ValueError("Job Cards are closed by the requesting Production department with an outcome note; requester acceptance does not apply")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("This job is already finally closed; it cannot be modified")
         if job["status"] != "C":
@@ -1856,6 +1862,8 @@ def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
             raise ValueError("Document does not exist")
         if not actor_dept or actor_dept != job["exec_dept"]:
             raise ValueError("Only the assigned maintenance department can record work hours")
+        if job["doc_type"] == "JC" and job["status"] == "C":
+            raise ValueError("This Job Card is closed by Production; work hours can no longer be changed")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("Work Order is finally closed; hours cannot be recorded")
         if job["doc_type"] == "JC" and _iso(work_date) != job["doc_date"]:
@@ -1920,6 +1928,8 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
             raise ValueError("Document does not exist")
         if not actor_dept or actor_dept != job["exec_dept"]:
             raise ValueError("Only the assigned maintenance department can modify work hours")
+        if job["doc_type"] == "JC" and job["status"] == "C":
+            raise ValueError("This Job Card is closed by Production; work hours can no longer be changed")
         if job["accepted_date"] or job["auto_closed_at"]:
             raise ValueError("Work Order is finally closed; its hours cannot be modified")
         if job["doc_type"] == "JC" and _iso(work_date) != job["doc_date"]:
@@ -3667,10 +3677,12 @@ def admin_correct_daily_labor(admin_token, job_no, work_date, reason, *,
         if not admin:
             raise PermissionError("A valid administrator session is required")
         job = conn.execute(
-            "SELECT doc_type,doc_date,exec_dept FROM jobs WHERE doc_no=?", (job_no,)
+            "SELECT doc_type,doc_date,exec_dept,status FROM jobs WHERE doc_no=?", (job_no,)
         ).fetchone()
         if not job or job["doc_type"] not in ("WO", "JC"):
             raise ValueError("Select a valid Work Order or Job Card")
+        if job["doc_type"] == "JC" and job["status"] == "C":
+            raise ValueError("This Job Card is closed by Production; historical work-hour corrections are not allowed")
         if day < job["doc_date"] or (job["doc_type"] == "JC" and day != job["doc_date"]):
             raise ValueError("The selected date is outside this document's valid execution date")
         if job["doc_type"] == "JC" and normalized["cont_hours"] > 0:
@@ -3872,7 +3884,11 @@ def open_sr_count(job_no):
 
 
 def job_stage(j, open_sr=0):
-    """(رقم المرحلة 1-6, وصفها) لبطاقة عمل أو أمر عمل."""
+    """Return a requester-facing stage; Job Cards have only open/closed outcomes."""
+    if j["doc_type"] == "JC":
+        if j["status"] == "C":
+            return 6, "Closed by Production"
+        return 4, "Open — awaiting Production closure"
     if j["status"] == "C":
         if j.get("close_reason"):
             return 6, ("Closed automatically — not completed" if j["close_reason"] == "AUTO"
@@ -4038,8 +4054,8 @@ def my_items(dept, only=None):
                     "tag_no": j["tag_no"], "equipment_name": j["equipment_name"],
                     "location": j["location"], "description": j["description"],
                     "exec_dept": j["exec_dept"], "job_no": j["doc_no"],
-                    "step": step, "stage": label, "progress": j["progress"] or 0,
-                    "awaiting": [j["doc_no"]] if step == 5 else [], "awaiting_sr": [],
+                    "step": step, "stage": label, "progress": None,
+                    "awaiting": [], "awaiting_sr": [],
                     "parent_job": None,
                     "need": None, "plan_code": None, "priority": j.get("priority") or "Normal",
                     "notes": j.get("notes") or j.get("remarks") or ""})
@@ -4053,12 +4069,10 @@ def awaiting_count(dept):
         "SELECT (SELECT COUNT(DISTINCT j.wr_no) FROM jobs j JOIN work_requests w"
         "  ON w.doc_no=j.wr_no WHERE w.requesting_dept=? AND w.status IN ('CONVERTED','SERVICE')"
         "  AND j.status='C' AND j.accepted_date IS NULL AND j.auto_closed_at IS NULL)"
-        " + (SELECT COUNT(*) FROM jobs WHERE doc_type='JC' AND requesting_dept=?"
-        "  AND status='C' AND accepted_date IS NULL AND auto_closed_at IS NULL)"
         " + (SELECT COUNT(*) FROM service_requests s WHERE s.status='C' AND s.accepted_date IS NULL"
         "  AND (s.requesting_dept=? OR s.wr_no IN"
         "   (SELECT doc_no FROM work_requests WHERE requesting_dept=?))) AS n",
-        (dept, dept, dept, dept))[0]["n"]
+        (dept, dept))[0]["n"]
 
 
 def new_wo_count(dept):
@@ -5943,34 +5957,41 @@ def admin_set_labor_settings(admin_token, *, shift_hours, util_target,
 
 
 # ----------------------------------------------------------------------------
-# بطاقة العمل السريع: عمرها يوم واحد. تُنجز، أو تُغلق لحاجتها إلى التخطيط
-# (قطع غيار، لحام...) فيبدأ الطالب إجراءات طلب العمل، أو تُغلق تلقائياً آخر اليوم.
+# بطاقات العمل السريع: يغلقها قسم الإنتاج الطالب يدوياً مع ملاحظة النتيجة.
+# لا توجد حالة انتظار/تقدم أو إحالة تلقائية إلى التخطيط.
 # ----------------------------------------------------------------------------
-def close_job_planning(doc_no, reason, note, actor=None):
-    """قسم الصيانة يغلق بطاقة لم يكتمل عملها لأنها تحتاج التخطيط. السبب والملاحظات إلزاميان."""
-    _require_daily_workday_type(_today(), actor, "closing a Job Card for Planning")
-    if reason not in JC_CLOSE_REASONS or reason == "AUTO":
-        raise ValueError("Select the reason this Job Card needs Planning")
+def close_job_card(doc_no, note, actor=None):
+    """Production records the outcome and manually closes its Job Card."""
+    _require_daily_workday_type(_today(), actor, "closing Job Cards")
     note = " ".join((note or "").split())
     if not note:
-        raise ValueError("Notes are required (what was done and what remains)")
+        raise ValueError("Enter an outcome note describing the work completed and anything remaining")
     with tx() as conn:
-        j = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
-        if not j:
-            raise ValueError("Document does not exist")
-        if j["doc_type"] != "JC":
-            raise ValueError("Only a Job Card can be closed this way — a Work Order is completed or reopened")
-        if j["status"] == "C":
-            raise ValueError("The Job Card is already closed")
-        if not actor or actor != j["exec_dept"]:
-            raise ValueError("Only the assigned maintenance department can close a Job Card for Planning")
+        job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
+        if not job:
+            raise ValueError("Job Card does not exist")
+        if job["doc_type"] != "JC":
+            raise ValueError("Only a Job Card can be closed with this action")
+        if job["status"] == "C":
+            raise ValueError("This Job Card is already closed")
+        if (not actor or actor not in dept_codes("PRODUCTION")
+                or actor != job["requesting_dept"]):
+            raise ValueError("Only the requesting Production department can close this Job Card")
         today = NOW_FN().date().isoformat()
-        conn.execute("UPDATE jobs SET status='C', end_date=?, start_date=COALESCE(start_date,?),"
-                     " close_reason=?, close_note=?, accepted_date=?, accepted_by=?,"
-                     " updated_at=datetime('now') WHERE doc_no=?",
-                     (today, j["doc_date"], reason, note, today, actor, doc_no))
-        log_event(conn, doc_no, "JC_CLOSED_PLN", actor,
-                  f"{JC_CLOSE_REASONS[reason]} — {note}")
+        conn.execute(
+            "UPDATE jobs SET status='C', end_date=?, completed_at=?, close_note=?,"
+            " accepted_date=NULL, accepted_by=NULL, updated_at=datetime('now') WHERE doc_no=?",
+            (today, NOW_FN().isoformat(timespec="seconds"), note, doc_no),
+        )
+        log_event(conn, doc_no, "JC_CLOSED_BY_PRODUCTION", actor, note,
+                  field="Outcome note", old_value=None, new_value=note)
+
+
+def close_job_planning(doc_no, reason=None, note=None, actor=None):
+    """Legacy compatibility guard: Maintenance cannot close a Job Card for Planning."""
+    raise ValueError(
+        "Job Cards are closed manually by the requesting Production department with an outcome note"
+    )
 
 
 def jc_auto_close(now=None):
@@ -5979,24 +6000,7 @@ def jc_auto_close(now=None):
 
 
 def link_wr_to_jc(wr_no, jc_no, actor=None):
-    """طلب عمل جديد من الجهة الطالبة لإكمال عمل بطاقة سريعة أُغلقت لحاجتها إلى التخطيط."""
-    with tx() as conn:
-        j = conn.execute("SELECT doc_type, close_reason, requesting_dept FROM jobs"
-                         " WHERE doc_no=?", (jc_no,)).fetchone()
-        if not j or j["doc_type"] != "JC" or not j["close_reason"]:
-            raise ValueError("The Job Card was not closed before completion")
-        w = conn.execute(
-            "SELECT requesting_dept, src_jc, status, accepted_date FROM work_requests "
-            "WHERE doc_no=?", (wr_no,)
-        ).fetchone()
-        if not w:
-            raise ValueError("Work Request does not exist")
-        if (not actor or actor != j["requesting_dept"]
-                or actor != w["requesting_dept"]):
-            raise ValueError("Only the original requesting department can link its Work Request to this Job Card")
-        if w["src_jc"] == jc_no:
-            return
-        if w["status"] in ("REJECTED", "CLOSED") or w["accepted_date"]:
-            raise ValueError("Closed Work Requests cannot be changed or linked to a Job Card")
-        conn.execute("UPDATE work_requests SET src_jc=? WHERE doc_no=?", (jc_no, wr_no))
-        log_event(conn, wr_no, "WR_FROM_JC", actor, jc_no)
+    """Legacy compatibility guard: Work Requests are independent of Job Cards."""
+    raise ValueError(
+        "Work Requests must be issued independently; new Job Card source links are not supported"
+    )
