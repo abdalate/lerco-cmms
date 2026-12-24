@@ -109,10 +109,8 @@ def _display_doc_status(kind, item, history, today):
                 return None, item.get("completed_at") or item.get("doc_date")
             completed = item.get("completed_at") or item.get("end_date") or item.get("doc_date")
             return ("Completed Today", completed) if _as_day(completed) == today else (None, completed)
-        if status == "O":
-            return "In Progress", None
-        if status == "P":
-            return "Not Started", None
+        if status in ("P", "O"):
+            return "Open", None
 
     elif kind == "SR":
         if status == "C":
@@ -266,6 +264,7 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
             continue
 
         counts[{
+            "Open": "not_started",
             "Not Started": "not_started",
             "In Progress": "in_progress",
             "Suspended": "suspended",
