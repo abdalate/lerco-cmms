@@ -373,6 +373,7 @@ def test_job_card_is_closed_manually_by_requesting_production(today):
     daily_row = next(row for row in db.daily_report("M", today) if row["doc_no"] == jc)
     assert daily_row["status"] == "C"
     assert daily_row["progress"] is None
+    assert daily_row["remarks"] == "Work completed; remaining inspection required"
     with pytest.raises(ValueError, match="requester acceptance does not apply"):
         db.accept_job(jc, actor="REF", accept=True)
 
