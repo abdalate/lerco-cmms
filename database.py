@@ -3818,7 +3818,8 @@ def daily_report(dept, report_date):
         events = query(
             f"SELECT doc_no, ts, event, old_value, new_value FROM events "
             f"WHERE doc_no IN ({marks}) AND substr(ts,1,10)<=? "
-            "AND event IN ('JOB_STATUS','JOB_PROGRESS','JOB_RETURNED','JC_CLOSED_BY_PRODUCTION') ORDER BY ts, id",
+            "AND event IN ('JOB_STATUS','JOB_PROGRESS','JOB_RETURNED','JC_CLOSED_BY_PRODUCTION',"
+            "'JC_CLOSED_PLN','JC_AUTO_CLOSED') ORDER BY ts, id",
             (*doc_nos, d),
         )
         for event in events:
@@ -3850,7 +3851,7 @@ def daily_report(dept, report_date):
                 status = "O"
                 progress = min(progress, 90)
                 completion = None
-            elif event["event"] == "JC_CLOSED_BY_PRODUCTION":
+            elif event["event"] in ("JC_CLOSED_BY_PRODUCTION", "JC_CLOSED_PLN", "JC_AUTO_CLOSED"):
                 status = "C"
                 completion = event["ts"][:10]
 
