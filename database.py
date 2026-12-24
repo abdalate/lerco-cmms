@@ -1166,7 +1166,7 @@ def create_job(doc_type, doc_date, exec_dept, description, **data):
     elif doc_type == "JC":
         _require_daily_workday_type(doc_date, actor, "issuing Job Cards")
     if doc_type == "JC" and data.get("wr_no"):
-        raise ValueError("A Job Card cannot be linked directly to a Work Request; close it and raise a new Work Request if more work is needed")
+        raise ValueError("Job Cards are independent records. Production must issue a separate Work Request for any additional scope.")
     if exec_dept not in dept_codes("MAINTENANCE"):
         raise ValueError("Executing department must be M, E, or I")
     if doc_type == "JC":
@@ -1996,7 +1996,7 @@ def add_spare(job_no, stock_no, description, unit, qty, returned=0, actor=None, 
         if not job:
             raise ValueError("Document does not exist")
         if job["doc_type"] == "JC":
-            raise ValueError("Spare parts cannot be recorded against a Job Card. Close it and raise a Work Request for a Work Order.")
+            raise ValueError("Spare parts are not recorded against a Job Card. Production must issue a separate Work Request for additional scope.")
         if not actor_dept or actor_dept != job["exec_dept"]:
             raise ValueError("Only the assigned maintenance department can record spare parts")
         if job["accepted_date"] or job["auto_closed_at"]:
@@ -3860,7 +3860,8 @@ def daily_report(dept, report_date):
         # A newly issued job starts in Pending with zero progress until its first
         # recorded status/progress change. Never use today's mutable row as history.
         r["status"] = status or "P"
-        r["progress"] = 100 if r["status"] == "C" else progress
+        r["progress"] = (None if r["doc_type"] == "JC"
+                         else 100 if r["status"] == "C" else progress)
         r["end_date"] = completion if r["status"] == "C" else None
         if r.get("start_date") and r["start_date"] > d:
             r["start_date"] = None
@@ -5985,8 +5986,9 @@ def close_job_card(doc_no, note, actor=None):
             raise ValueError("Only the requesting Production department can close this Job Card")
         today = NOW_FN().date().isoformat()
         conn.execute(
-            "UPDATE jobs SET status='C', end_date=?, completed_at=?, close_note=?,"
-            " accepted_date=NULL, accepted_by=NULL, updated_at=datetime('now') WHERE doc_no=?",
+            "UPDATE jobs SET status='C', start_date=COALESCE(start_date,doc_date),"
+            " end_date=?, completed_at=?, close_note=?, accepted_date=NULL, accepted_by=NULL,"
+            " updated_at=datetime('now') WHERE doc_no=?",
             (today, NOW_FN().isoformat(timespec="seconds"), note, doc_no),
         )
         log_event(conn, doc_no, "JC_CLOSED_BY_PRODUCTION", actor, note,
