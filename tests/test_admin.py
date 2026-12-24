@@ -307,6 +307,9 @@ def test_non_working_day_requires_balanced_manpower_but_not_normal_capacity():
     assert capacity["is_non_working_day"] is True
     assert capacity["attendance_required"] is True
     assert capacity["has_manpower"] is True
+    assert capacity["capacity"] == 0
+    assert capacity["contractor_capacity"] == 0
+    assert capacity["supervisor_capacity"] == 0
 
     # Admin reclassifies the already-recorded day as a normal workday.
     # The original manpower distribution must remain intact and become
@@ -693,3 +696,81 @@ def test_department_work_calendar_requires_complete_valid_week_and_reasoned_exce
     with pytest.raises(ValueError, match="reason"):
         db.admin_set_department_calendar_exception(token, "M", date(2099, 3, 2), " ")
     db.admin_logout(token)
+
+
+def test_admin_historical_workforce_and_labor_corrections_are_audited_and_archived():
+    from datetime import date, timedelta
+    import json
+
+    day = date(2099, 3, 15)
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    admin = db.admin_login("admin", "CorrectHorseBattery12")
+    assert admin
+    db.set_department_approved("M", 3, admin)
+    db.set_daily_workday_type(day, "NORMAL", "Test", "PLN")
+    db.save_manpower(
+        day, "M", actor_dept="M", technicians=1, supervisors=1,
+        other=1, rent=1, contract=1,
+    )
+    wr = db.create_wr(day, "REF", "M", "Historical correction", tag_no="CORR-01", actor="REF")
+    wo = db.create_job(
+        "WO", day, "M", "Historical correction", wr_no=wr,
+        actor="PLN", requesting_dept="REF", tag_no="CORR-01",
+    )
+    db.add_labor(wo, day, workers=1, spv_hours=1, tech_hours=4,
+                 ot_hours=2, cont_hours=3, actor_dept="M")
+
+    report_id_1 = db.archive_report_version(
+        "DAILY", "M", day, day, "daily-v1.xlsx", b"original report",
+        "Mechanical User",
+    )
+    with pytest.raises(PermissionError):
+        db.admin_correct_daily_manpower(None, day, "M", "Unauthorized", technicians=1)
+    with pytest.raises(ValueError, match="reason is required"):
+        db.admin_correct_daily_manpower(
+            admin, day, "M", "   ", technicians=1, supervisors=1, other=1,
+            rent=1, contract=1,
+        )
+    with pytest.raises(ValueError, match="finite whole number"):
+        db.admin_correct_daily_manpower(
+            admin, day, "M", "Invalid fractional headcount", technicians=1.5,
+        )
+    with pytest.raises(ValueError, match="finite non-negative work-hour values"):
+        db.admin_correct_daily_labor(
+            admin, wo, day, "Invalid non-finite hour value", tech_hours=float("nan"),
+        )
+
+    db.admin_correct_daily_manpower(
+        admin, day, "M", "Corrected attendance from signed daily sheet",
+        technicians=1, supervisors=1, other=1, rent=2, contract=1,
+    )
+    db.admin_correct_daily_labor(
+        admin, wo, day, "Corrected hours from supervisor-approved timesheet",
+        workers=1, spv_hours=2, tech_hours=5, ot_hours=2, cont_hours=3,
+    )
+
+    audit = db.list_daily_data_correction_audit(admin, limit=10)
+    assert len(audit) >= 2
+    manpower_audit = next(row for row in audit if row["data_type"] == "MANPOWER")
+    labor_audit = next(row for row in audit if row["data_type"] == "LABOR")
+    assert manpower_audit["admin_username"] == "admin"
+    assert manpower_audit["reason"] == "Corrected attendance from signed daily sheet"
+    assert json.loads(manpower_audit["old_values"])["rent"] == 1
+    assert json.loads(manpower_audit["new_values"])["rent"] == 2
+    assert json.loads(labor_audit["old_values"])["tech_hours"] == 4
+    assert json.loads(labor_audit["new_values"])["tech_hours"] == 5
+
+    report_id_2 = db.archive_report_version(
+        "DAILY", "M", day, day, "daily-v2.xlsx", b"corrected report",
+        "Mechanical User",
+    )
+    assert report_id_2 > report_id_1
+    versions = [row for row in db.list_report_versions(admin, 10)
+                if row["report_type"] == "DAILY" and row["period_start"] == day.isoformat()]
+    assert [row["version"] for row in versions] == [2, 1]
+    assert "correction" in versions[0]["note"].lower()
+    assert db.get_report_version(admin, report_id_2)["content"] == b"corrected report"
+    db.admin_logout(admin)

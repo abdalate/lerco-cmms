@@ -31,6 +31,7 @@ def make_work_order(day, tag):
 
 def test_contractor_hours_cannot_exceed_daily_headcount(today):
     day = today + timedelta(days=20)
+    db.set_daily_workday_type(day, "NORMAL", "Test", "PLN")
     set_approved_headcount("M", 3)
     db.save_manpower(day, "M", actor_dept="M", technicians=1, other=2, contract=2)
     first = make_work_order(day, "CT-101")
@@ -44,6 +45,7 @@ def test_contractor_hours_cannot_exceed_daily_headcount(today):
 
 def test_manpower_cannot_be_reduced_below_recorded_contractor_hours(today):
     day = today + timedelta(days=21)
+    db.set_daily_workday_type(day, "NORMAL", "Test", "PLN")
     set_approved_headcount("M", 3)
     db.save_manpower(day, "M", actor_dept="M", technicians=1, other=2, contract=2)
     job = make_work_order(day, "CT-103")
@@ -80,3 +82,28 @@ def test_daily_manpower_save_requires_matching_department(today):
 
     db.save_manpower(day, "M", actor_dept="M", **values)
     assert db.get_manpower(day, "M")["technicians"] == 1
+
+
+def test_rent_technicians_increase_only_receiving_department_tech_capacity(today):
+    day = today + timedelta(days=22)
+    db.set_daily_workday_type(day, "NORMAL", "Test", "PLN")
+    set_approved_headcount("M", 3)
+    # Rent is received from another department and is not part of this department's Approved roster.
+    db.save_manpower(
+        day, "M", actor_dept="M", technicians=1, supervisors=0,
+        other=2, rent=2,
+    )
+    first = make_work_order(day, "RENT-101")
+    second = make_work_order(day, "RENT-102")
+
+    db.add_labor(first, day, tech_hours=10, actor_dept="M")
+    db.add_labor(second, day, tech_hours=5, actor_dept="M")
+    capacity = db.get_daily_labor_capacity(day, "M")
+    assert capacity["own_technicians"] == 1
+    assert capacity["rent_technicians"] == 2
+    assert capacity["technicians"] == 3
+    assert capacity["capacity"] == 15
+    assert capacity["used"] == 15
+
+    with pytest.raises(ValueError, match="Regular technician hours exceed daily capacity"):
+        db.add_labor(second, day, tech_hours=6, actor_dept="M")

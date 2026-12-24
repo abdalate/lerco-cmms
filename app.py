@@ -428,7 +428,7 @@ page_monthly = create_monthly_page_renderer(
     db=db, monthly=monthly, report=report,
     render_monthly_report=render_monthly_report,
     render_kpi_cards=render_kpi_cards, show_df=show_df,
-    table_height=_h, show_blank=_show_blank,
+    table_height=_h, show_blank=_show_blank, actor_name=_dept_user["display_name"],
 )
 
 

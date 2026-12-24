@@ -110,6 +110,40 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
             except (ValueError, PermissionError) as exc:
                 st.error(str(exc))
 
+        st.subheader("Plant-wide Labor Settings")
+        st.caption(
+            "These values apply uniformly to all maintenance departments. "
+            "Supervisor standard hours follow the same shift length as technicians."
+        )
+        with st.form("admin_labor_settings_form"):
+            labor_col1, labor_col2, labor_col3 = st.columns(3)
+            shift_hours = labor_col1.number_input(
+                "Standard shift hours per person", min_value=0.25, max_value=24.0,
+                step=0.25, value=float(db.get_setting("shift_hours")),
+            )
+            util_target = labor_col2.number_input(
+                "Maintenance utilization target (%)", min_value=1.0, max_value=100.0,
+                step=1.0, value=float(db.get_setting("util_target")),
+            )
+            supervisor_admin_min = labor_col3.number_input(
+                "Minimum supervisor administrative hours/day", min_value=0.25,
+                max_value=24.0, step=0.25,
+                value=float(db.get_setting("supervisor_admin_min_hours")),
+            )
+            save_labor_settings = st.form_submit_button(
+                "Save Labor Settings", type="primary"
+            )
+        if save_labor_settings:
+            try:
+                db.admin_set_labor_settings(
+                    admin_token, shift_hours=shift_hours, util_target=util_target,
+                    supervisor_admin_min_hours=supervisor_admin_min,
+                )
+                st.success("Plant-wide labor settings saved.")
+                st.rerun()
+            except (ValueError, PermissionError) as exc:
+                st.error(str(exc))
+
         st.subheader("Work Request Attention SLA")
         st.caption(
             "Default response and processing limits by priority. "
@@ -447,6 +481,159 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
                 "Department": "Admin" if r["actor_dept"] == "ADMIN" else db.dept_en(r["actor_dept"]),
                 "Reason": r["reason"] or "—", "Recorded": r["created_at"],
             } for r in history]), hide_index=True, width="stretch")
+
+        st.subheader("Historical Manpower Correction")
+        st.caption(
+            "Only the system administrator can correct a previous day's manpower record. "
+            "A reason is mandatory; the original and corrected values are retained. Rent is "
+            "separate from Approved and is counted only by the receiving department."
+        )
+        mp_c1, mp_c2 = st.columns(2)
+        mp_correction_dept = mp_c1.selectbox(
+            "Department", MAINT, format_func=db.dept_en,
+            key="admin_mp_correction_dept",
+        )
+        mp_correction_date = mp_c2.date_input(
+            "Correction date", value=date.today(), key="admin_mp_correction_date",
+        )
+        current_mp = db.get_manpower(mp_correction_date, mp_correction_dept)
+        st.caption(f"Approved total: {current_mp.get('approved', 0)} (administrator-controlled)")
+        mp_fields = [field for field in db.MANPOWER_FIELDS if field != "approved"]
+        mp_field_labels = {
+            "supervisors": "Available Supervisors", "technicians": "Available Technicians",
+            "rent": "Rent Technicians (Received)", "leave_n": "Leave", "absent": "Absent",
+            "sick": "Sick", "in_train": "Internal Training", "ex_train": "External Training",
+            "shift_rest": "Shift Rest", "other": "Other", "contract": "Contractors",
+        }
+        with st.form(f"admin_historical_manpower_correction_form_{mp_correction_dept}_{mp_correction_date}"):
+            mp_cols = st.columns(4)
+            corrected_mp = {
+                field: mp_cols[i % 4].number_input(
+                    mp_field_labels.get(field, field.replace("_", " ").title()),
+                    min_value=0, step=1, value=int(current_mp.get(field, 0) or 0),
+                    key=f"admin_mp_correct_{mp_correction_dept}_{mp_correction_date}_{field}",
+                )
+                for i, field in enumerate(mp_fields)
+            }
+            mp_reason = st.text_area("Correction reason (required)", key="admin_mp_correction_reason")
+            save_mp_correction = st.form_submit_button(
+                "Save Manpower Correction", type="primary"
+            )
+        if save_mp_correction:
+            try:
+                db.admin_correct_daily_manpower(
+                    admin_token, mp_correction_date, mp_correction_dept,
+                    mp_reason, **corrected_mp,
+                )
+                st.success("Historical manpower correction saved and audited.")
+                st.rerun()
+            except (ValueError, PermissionError) as exc:
+                st.error(str(exc))
+
+        st.subheader("Historical Work-Hours Correction")
+        labor_c1, labor_c2 = st.columns(2)
+        labor_correction_dept = labor_c1.selectbox(
+            "Executing Department", MAINT, format_func=db.dept_en,
+            key="admin_labor_correction_dept",
+        )
+        labor_correction_date = labor_c2.date_input(
+            "Work date", value=date.today(), key="admin_labor_correction_date",
+        )
+        correction_jobs = db.list_daily_labor_correction_jobs(
+            labor_correction_date, labor_correction_dept, admin_token
+        )
+        if correction_jobs:
+            selected_job = st.selectbox(
+                "Work Order / Job Card", [row["doc_no"] for row in correction_jobs],
+                format_func=lambda code: next(
+                    f"{row['doc_no']} — {row['doc_type']} — {row['description']}"
+                    for row in correction_jobs if row["doc_no"] == code
+                ),
+                key=f"admin_labor_correction_job_{labor_correction_dept}_{labor_correction_date}",
+            )
+            current_labor = db.get_daily_labor_entry(selected_job, labor_correction_date, admin_token)
+            with st.form(f"admin_historical_labor_correction_form_{labor_correction_dept}_{labor_correction_date}_{selected_job}"):
+                lc1, lc2, lc3, lc4, lc5 = st.columns(5)
+                corrected_labor = {
+                    "workers": lc1.number_input("Workers", min_value=0, step=1,
+                                                 value=int(current_labor["workers"] or 0),
+                                                 key=f"admin_labor_workers_{labor_correction_dept}_{labor_correction_date}_{selected_job}"),
+                    "spv_hours": lc2.number_input("SPV hours", min_value=0.0, step=0.5,
+                                                   value=float(current_labor["spv_hours"] or 0),
+                                                   key=f"admin_labor_spv_{labor_correction_dept}_{labor_correction_date}_{selected_job}"),
+                    "tech_hours": lc3.number_input("TECH hours", min_value=0.0, step=0.5,
+                                                    value=float(current_labor["tech_hours"] or 0),
+                                                    key=f"admin_labor_tech_{labor_correction_dept}_{labor_correction_date}_{selected_job}"),
+                    "ot_hours": lc4.number_input("Overtime hours", min_value=0.0, step=0.5,
+                                                  value=float(current_labor["ot_hours"] or 0),
+                                                  key=f"admin_labor_ot_{labor_correction_dept}_{labor_correction_date}_{selected_job}"),
+                    "cont_hours": lc5.number_input("Contractor hours", min_value=0.0, step=0.5,
+                                                    value=float(current_labor["cont_hours"] or 0),
+                                                    key=f"admin_labor_cont_{labor_correction_dept}_{labor_correction_date}_{selected_job}"),
+                }
+                labor_reason = st.text_area(
+                    "Correction reason (required)", key="admin_labor_correction_reason"
+                )
+                save_labor_correction = st.form_submit_button(
+                    "Save Work-Hours Correction", type="primary"
+                )
+            if save_labor_correction:
+                try:
+                    db.admin_correct_daily_labor(
+                        admin_token, selected_job, labor_correction_date,
+                        labor_reason, **corrected_labor,
+                    )
+                    st.success("Historical work-hours correction saved and audited.")
+                    st.rerun()
+                except (ValueError, PermissionError) as exc:
+                    st.error(str(exc))
+        else:
+            st.info("No Work Orders or Job Cards are eligible for this department and date.")
+
+        correction_audit = db.list_daily_data_correction_audit(admin_token)
+        if correction_audit:
+            st.subheader("Historical Workforce Correction Audit")
+            st.dataframe(pd.DataFrame([{
+                "Date / Time": row["created_at"], "Data": row["data_type"],
+                "Work Date": row["work_date"], "Department": db.dept_en(row["dept"]),
+                "Record": row["record_key"], "Administrator": row["admin_username"],
+                "Reason": row["reason"], "Original Values": row["old_values"],
+                "Corrected Values": row["new_values"],
+            } for row in correction_audit]), hide_index=True, width="stretch")
+
+        st.subheader("Archived Daily and Monthly Report Versions")
+        archived_reports = db.list_report_versions(admin_token)
+        if archived_reports:
+            st.dataframe(pd.DataFrame([{
+                "Version ID": row["id"],
+                "Type": ("Consolidated period" if row["dept"] == "ALL-MAINT"
+                         else "Department period" if row["dept"] in MAINT
+                         and row["report_type"] == "MONTHLY" else row["report_type"]),
+                "Department": ("All Maintenance Departments" if row["dept"] == "ALL-MAINT"
+                               else db.dept_en(row["dept"])),
+                "Period": f"{row['period_start']} — {row['period_end']}",
+                "Version": row["version"], "Created": row["created_at"],
+                "Created By": row["created_by"], "Note": row["note"] or "—",
+            } for row in archived_reports]), hide_index=True, width="stretch")
+            report_id = st.selectbox(
+                "Archived report version", [row["id"] for row in archived_reports],
+                format_func=lambda rid: next(
+                    f"#{row['id']} · "
+                    f"{'Consolidated period' if row['dept'] == 'ALL-MAINT' else 'Department period' if row['dept'] in MAINT else row['report_type']} · "
+                    f"{'All Maintenance Departments' if row['dept'] == 'ALL-MAINT' else db.dept_en(row['dept'])} · v{row['version']}"
+                    for row in archived_reports if row["id"] == rid
+                ), key="admin_archived_report_id",
+            )
+            archived_file = db.get_report_version(admin_token, report_id)
+            if archived_file:
+                st.download_button(
+                    "Download selected archived version", archived_file["content"],
+                    file_name=archived_file["file_name"],
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    key=f"admin_archived_download_{report_id}",
+                )
+        else:
+            st.info("No archived report versions have been downloaded yet.")
 
         st.subheader("Administrative Audit Log")
         audit = db.admin_audit_log()

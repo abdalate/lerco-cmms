@@ -10,6 +10,11 @@ from ui.pages.other_work_request import _external_work_status
 from services.planning import build_planning_view_model
 
 
+def set_normal_workday(work_day):
+    if not db.get_daily_workday_type(work_day):
+        db.set_daily_workday_type(work_day, "NORMAL", "Test", "PLN")
+
+
 def set_approved_headcount(dept, count):
     """Set an explicit approved baseline so tests do not depend on test order."""
     try:
@@ -296,7 +301,8 @@ def test_job_return_reason_is_visible_and_return_history_is_preserved(today):
 
 def test_labor_entry_updates_existing_job_date_instead_of_duplicate(today):
     # Use a separate date so records from other workflow tests cannot affect capacity.
-    work_day = today + timedelta(days=1)
+    work_day = today + timedelta(days=9100)
+    set_normal_workday(work_day)
     supervisors = 1
     set_approved_headcount("M", 9)
     wr = db.create_wr(work_day, "REF", "M", "Repair pump", tag_no="P-104", actor="REF")
@@ -369,10 +375,26 @@ def test_job_card_auto_close_at_cutoff(today):
 
 
 def test_settings_roundtrip():
-    old = db.get_setting("shift_hours")
-    db.set_setting("shift_hours", 6, "PLN")
+    old_shift = db.get_setting("shift_hours")
+    old_target = db.get_setting("util_target")
+    old_admin_min = db.get_setting("supervisor_admin_min_hours")
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    admin = db.admin_login("admin", "CorrectHorseBattery12")
+    assert admin
+    db.admin_set_labor_settings(
+        admin, shift_hours=6, util_target=85, supervisor_admin_min_hours=2.5
+    )
     assert db.get_setting("shift_hours") == 6
-    db.set_setting("shift_hours", old, "PLN")
+    assert db.get_setting("util_target") == 85
+    assert db.get_setting("supervisor_admin_min_hours") == 2.5
+    db.admin_set_labor_settings(
+        admin, shift_hours=old_shift, util_target=old_target,
+        supervisor_admin_min_hours=old_admin_min,
+    )
+    db.admin_logout(admin)
 
 
 
@@ -542,6 +564,7 @@ def test_daily_report_replays_requester_return_and_recompletion(today, monkeypat
 
 def test_daily_report_available_hours_breakdown(today):
     work_day = today + timedelta(days=100)
+    set_normal_workday(work_day)
     set_approved_headcount("M", 3)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=2, supervisors=1, contract=3)
     cap = db.get_daily_labor_capacity(work_day, "M")
@@ -549,7 +572,9 @@ def test_daily_report_available_hours_breakdown(today):
     assert cap["capacity"] == 2 * shift
     assert cap["contractor_capacity"] == 3 * shift
     assert cap["supervisor_capacity"] == 1 * shift
-    assert cap["supervisor_limit"] == 4
+    assert cap["supervisor_limit"] == shift
+    assert cap["supervisor_admin_hours"] == shift
+    assert cap["supervisor_admin_target"] == 2
 
 
 
@@ -724,7 +749,7 @@ def test_job_card_rejects_contractor_hours(today):
     with pytest.raises(ValueError, match="Contractor hours cannot be recorded against a Job Card"):
         db.add_labor(jc, today, cont_hours=1, actor_dept="M")
 
-    
+
 def test_job_card_issue_requires_requester_or_support_department(today):
     with pytest.raises(ValueError, match="Only the requesting department"):
         db.create_job("JC", today, "M", "Unauthorized issue", requesting_dept="REF", actor="OM")
@@ -758,7 +783,8 @@ def test_job_card_close_and_stock_check_require_assigned_department(today):
 
 def test_labor_changes_require_assigned_maintenance_department(today):
     # Keep the Job Card on its issue date; isolate only the Work Order labor date.
-    labor_date = today + timedelta(days=1)
+    labor_date = today + timedelta(days=9101)
+    set_normal_workday(labor_date)
     wr = db.create_wr(today, "REF", "M", "Labor authorization", tag_no="AUTH-LAB-01", actor="REF")
     wo = db.create_job("WO", today, "M", "Labor authorization", wr_no=wr,
                        actor="PLN", requesting_dept="REF", tag_no="AUTH-LAB-01")
@@ -866,6 +892,7 @@ def test_service_request_requires_reason_when_pending_or_completed_without_hours
 
 def test_work_order_completion_checks_hours_on_completion_date_only(today):
     previous_day = today - timedelta(days=1)
+    set_normal_workday(previous_day)
     wr = db.create_wr(today, "REF", "M", "Completion day hours", tag_no="WO-DAY-01", actor="REF")
     wo = db.create_job("WO", today, "M", "Completion day hours", wr_no=wr,
                        actor="PLN", requesting_dept="REF", tag_no="WO-DAY-01")
@@ -928,6 +955,7 @@ def test_service_labor_records_update_and_removal_are_distinct_events(today):
 def test_daily_job_labor_timeline_distinguishes_record_update_and_removal(today):
     # Isolate this timeline test from labor-capacity records created by other tests.
     work_day = today + timedelta(days=7003)
+    set_normal_workday(work_day)
     set_approved_headcount("M", 2)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=1)
     wr = db.create_wr(work_day, "REF", "M", "Daily labor timeline",
@@ -1413,8 +1441,9 @@ def test_annual_plan_import_requires_planning_actor(today):
     assert events and events[-1]["actor"] == "PLN"
 
 
-def test_supervisor_daily_limit_is_four_hours_per_supervisor(today):
+def test_supervisor_technical_hours_share_the_standard_shift(today):
     work_day = today + timedelta(days=5000)
+    set_normal_workday(work_day)
     set_approved_headcount("M", 3)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=2)
     wr = db.create_wr(work_day, "REF", "M", "Supervisor daily limit",
@@ -1426,23 +1455,28 @@ def test_supervisor_daily_limit_is_four_hours_per_supervisor(today):
                            wr_no=wr, actor="PLN", requesting_dept="REF",
                            tag_no="SPV-LIMIT-01")
 
-    assert db.get_setting("supervisor_hours_per_day") == 4
+    assert db.get_setting("shift_hours") == 5
     capacity = db.get_daily_labor_capacity(work_day, "M")
     assert capacity["supervisor_capacity"] == 10
-    assert capacity["supervisor_limit"] == 8
+    assert capacity["supervisor_admin_target"] == 4
+    assert capacity["supervisor_admin_hours"] == 10
+    assert capacity["supervisor_admin_status"] == "MET"
 
     db.add_labor(first, work_day, spv_hours=4, actor="Maintenance User", actor_dept="M")
     db.add_labor(second, work_day, spv_hours=4, actor="Maintenance User", actor_dept="M")
     with pytest.raises(ValueError, match="Supervisor hours exceed the daily limit"):
-        db.add_labor(second, work_day, spv_hours=5, actor="Maintenance User", actor_dept="M")
+        db.add_labor(second, work_day, spv_hours=7, actor="Maintenance User", actor_dept="M")
 
     capacity = db.get_daily_labor_capacity(work_day, "M")
     assert capacity["supervisor_used"] == 8
-    assert capacity["supervisor_remaining"] == 0
+    assert capacity["supervisor_remaining"] == 2
+    assert capacity["supervisor_admin_hours"] == 2
+    assert capacity["supervisor_admin_status"] == "BELOW_MINIMUM"
 
 
 def test_supervisor_limit_validates_replacement_and_manpower_reduction(today):
     work_day = today + timedelta(days=5001)
+    set_normal_workday(work_day)
     set_approved_headcount("M", 3)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=2)
     wr = db.create_wr(work_day, "REF", "M", "Supervisor replacement limit",
@@ -1457,7 +1491,7 @@ def test_supervisor_limit_validates_replacement_and_manpower_reduction(today):
     db.add_labor(second, work_day, spv_hours=4, actor_dept="M")
 
     with pytest.raises(ValueError, match="Supervisor hours exceed the daily limit"):
-        db.add_labor(first, work_day, spv_hours=5, actor_dept="M")
+        db.add_labor(first, work_day, spv_hours=7, actor_dept="M")
     with pytest.raises(ValueError, match="supervisor hours are already recorded"):
         db.save_manpower(work_day, "M", actor_dept="M", technicians=1,
                          supervisors=1, other=1)
@@ -1465,25 +1499,54 @@ def test_supervisor_limit_validates_replacement_and_manpower_reduction(today):
     db.add_labor(first, work_day, spv_hours=3, actor_dept="M")
     capacity = db.get_daily_labor_capacity(work_day, "M")
     assert capacity["supervisor_used"] == 7
-    assert capacity["supervisor_remaining"] == 1
+    assert capacity["supervisor_remaining"] == 3
 
 
-def test_supervisor_daily_limit_is_configurable_by_planning(today):
+def test_labor_settings_are_system_admin_controlled(today):
     work_day = today + timedelta(days=5002)
+    set_normal_workday(work_day)
     set_approved_headcount("M", 2)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=1)
     try:
+        with pytest.raises(PermissionError, match="system administrator"):
+            db.set_setting("shift_hours", 6, actor="PLN")
         with pytest.raises(ValueError, match="Only Planning"):
-            db.set_setting("supervisor_hours_per_day", 3, actor="M")
-        db.set_setting("supervisor_hours_per_day", 3, actor="PLN")
+            db.set_setting("shift_hours", 6, actor="M")
+        try:
+            db.create_admin_account("admin", "CorrectHorseBattery12")
+        except ValueError:
+            pass
+        admin = db.admin_login("admin", "CorrectHorseBattery12")
+        assert admin
+        db.admin_set_labor_settings(
+            admin, shift_hours=6, util_target=82,
+            supervisor_admin_min_hours=2.5,
+        )
         capacity = db.get_daily_labor_capacity(work_day, "M")
-        assert capacity["supervisor_hours_per_day"] == 3
-        assert capacity["supervisor_limit"] == 3
+        assert capacity["shift_hours"] == 6
+        assert capacity["supervisor_capacity"] == 6
+        assert capacity["supervisor_admin_target"] == 2.5
+        with pytest.raises(ValueError, match="cannot exceed the standard shift"):
+            db.admin_set_labor_settings(
+                admin, shift_hours=4, util_target=82,
+                supervisor_admin_min_hours=4.5,
+            )
+        db.admin_logout(admin)
     finally:
-        db.set_setting("supervisor_hours_per_day", 4, actor="PLN")
+        try:
+            admin = db.admin_login("admin", "CorrectHorseBattery12")
+            if admin:
+                db.admin_set_labor_settings(
+                    admin, shift_hours=5, util_target=80,
+                    supervisor_admin_min_hours=2,
+                )
+                db.admin_logout(admin)
+        except (NameError, ValueError, PermissionError):
+            pass
 
 
 def _make_daily_capacity_work_orders(work_day, tag):
+    set_normal_workday(work_day)
     wr = db.create_wr(work_day, "REF", "M", f"Daily capacity {tag}", tag_no=tag, actor="REF")
     first = db.create_job(
         "WO", work_day, "M", f"Daily capacity {tag} first", wr_no=wr,
@@ -1498,6 +1561,7 @@ def _make_daily_capacity_work_orders(work_day, tag):
 
 def test_set_daily_labor_enforces_technician_capacity_on_replacement(today):
     work_day = today + timedelta(days=7000)
+    set_normal_workday(work_day)
     set_approved_headcount("M", 1)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=1)
     first, second = _make_daily_capacity_work_orders(work_day, "EDIT-TECH-01")
@@ -1516,6 +1580,7 @@ def test_set_daily_labor_enforces_technician_capacity_on_replacement(today):
 
 def test_set_daily_labor_enforces_contractor_capacity_on_replacement(today):
     work_day = today + timedelta(days=7001)
+    set_normal_workday(work_day)
     set_approved_headcount("M", 1)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=1, contract=1)
     first, second = _make_daily_capacity_work_orders(work_day, "EDIT-CONT-01")
@@ -1533,6 +1598,7 @@ def test_set_daily_labor_enforces_contractor_capacity_on_replacement(today):
 
 def test_set_daily_labor_enforces_supervisor_capacity_on_replacement(today):
     work_day = today + timedelta(days=7002)
+    set_normal_workday(work_day)
     set_approved_headcount("M", 3)
     db.save_manpower(work_day, "M", actor_dept="M", technicians=1, supervisors=2)
     first, second = _make_daily_capacity_work_orders(work_day, "EDIT-SPV-01")
@@ -1544,7 +1610,7 @@ def test_set_daily_labor_enforces_supervisor_capacity_on_replacement(today):
     assert db.get_daily_labor_capacity(work_day, "M")["supervisor_used"] == 7
 
     with pytest.raises(ValueError, match="Supervisor hours exceed the daily limit"):
-        db.set_daily_labor(first, work_day, spv_hours=5, actor_dept="M")
+        db.set_daily_labor(first, work_day, spv_hours=7, actor_dept="M")
     assert db.get_daily_labor_capacity(work_day, "M")["supervisor_used"] == 7
 
 def test_external_work_request_records_required_paper_reference(today):
@@ -1763,7 +1829,7 @@ def test_non_working_day_allows_emergency_hours_without_attendance(monkeypatch):
     assert capacity["is_non_working_day"] is True
     assert capacity["attendance_required"] is True
     assert capacity["used"] == 12
-    assert capacity["capacity"] == db._shift_hours_per_day()
+    assert capacity["capacity"] == 0
     assert capacity["used"] > capacity["capacity"]
 
 
@@ -1855,7 +1921,7 @@ def test_auto_suspend_only_runs_for_unworked_normal_days(monkeypatch):
     assert db.auto_suspend_unworked_work_orders(from_date=normal_day) == 0
 
 
-   
+
 def test_auto_suspend_does_not_suspend_work_before_its_start_date(monkeypatch):
     from datetime import date, datetime, timedelta
     normal_day = date(2098, 6, 20)
@@ -1964,11 +2030,8 @@ def test_admin_rest_day_correction_restores_work_orders_auto_suspended_for_that_
     assert restored["progress"] == 45
     assert "Automatically moved to Pending" not in (restored["remarks"] or "")
     timeline = db.timeline(wo)
-    assert any(
-        event["event"] == "JOB_STARTED"
-        and event["actor"] == "admin"
-        and event["old_value"] == "P"
-        and event["new_value"] == "O"
+    assert not any(
+        event["event"] == "JOB_PENDING" and event["actor"] == "SYSTEM"
         for event in timeline
     )
     assert db.get_daily_workday_type(day)["day_type"] == "NON_WORKING"
@@ -2011,7 +2074,10 @@ def test_admin_changes_rest_day_to_normal_and_rechecks_auto_pending(monkeypatch)
     assert db.get_daily_workday_type(day)["day_type"] == "NORMAL"
     assert db.get_job(wo)["status"] == "O"
     assert db.get_job(wo)["progress"] == 30
-    assert "no work hours were recorded" in db.get_job(wo)["remarks"].lower()
+    assert not any(
+        event["event"] == "JOB_PENDING" and event["actor"] == "SYSTEM"
+        for event in db.timeline(wo)
+    )
     db.admin_logout(token)
 
 
@@ -2102,3 +2168,21 @@ def test_work_request_with_child_document_cannot_be_returned(today):
                   actor="PLN", requesting_dept="REF", tag_no="WR-CHILD-01")
     with pytest.raises(ValueError, match="supporting documents"):
         db.wr_review(wr, "RETURN", "PLN", "Please correct")
+
+
+def test_unclassified_date_does_not_accept_work_hours(today):
+    from datetime import timedelta
+    # Keep separate from the planning-daily workday fixture's +8000..+8002 dates.
+    work_day = today + timedelta(days=9000)
+    wr = db.create_wr(work_day, "REF", "M", "Unclassified date", tag_no="UNCLASSIFIED-01", actor="REF")
+    wo = db.create_job("WO", work_day, "M", "Unclassified date", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="UNCLASSIFIED-01")
+    assert db.get_daily_workday_type(work_day) is None
+    with pytest.raises(ValueError, match="No work can be recorded for an unclassified date"):
+        db.add_labor(wo, work_day, tech_hours=1, actor_dept="M")
+    with pytest.raises(ValueError, match="No work can be recorded for an unclassified date"):
+        db.add_labor(wo, work_day, ot_hours=1, actor_dept="M")
+    capacity = db.get_daily_labor_capacity(work_day, "M")
+    assert capacity["capacity"] == 0
+    assert capacity["contractor_capacity"] == 0
+    assert capacity["supervisor_capacity"] == 0

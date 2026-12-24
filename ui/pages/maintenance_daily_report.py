@@ -3,7 +3,7 @@
 
 def render_maintenance_daily_report(
     *, st, pd, date, db, role, maint_depts, select_department,
-    manpower_labels, render_kpi_cards, report_builder, show_df,
+    manpower_labels, render_kpi_cards, report_builder, show_df, actor_name=None,
 ):
     st.header("Daily Report")
     c1, c2 = st.columns(2)
@@ -42,13 +42,15 @@ def render_maintenance_daily_report(
         st.subheader("Available Daily Work Hours")
         render_kpi_cards(st, [
             ("Technicians Available", f"{capacity['capacity']:g} h",
-             f"{capacity['technicians']} technicians × {capacity['shift_hours']:g} h", "", "people"),
+             f"{capacity['own_technicians']} department + {capacity['rent_technicians']} Rent × {capacity['shift_hours']:g} h", "", "people"),
             ("Contractors Available", f"{capacity['contractor_capacity']:g} h",
              f"{capacity['contractors']} contractors × {capacity['shift_hours']:g} h", "", "people"),
-            ("Supervisor Operational Capacity", f"{capacity['supervisor_capacity']:g} h",
+            ("Supervisor Standard Hours", f"{capacity['supervisor_capacity']:g} h",
              f"{capacity['supervisors']} supervisors × {capacity['shift_hours']:g} h/shift", "", "people"),
+            ("Supervisor Administrative Hours", f"{capacity['supervisor_admin_hours']:g} h",
+             f"Minimum {capacity['supervisor_admin_target']:g} h · {capacity['supervisor_admin_status']}", "", "hours"),
         ])
-        st.caption("Supervisor hours are administrative capacity and are not included in technician execution capacity.")
+        st.caption("Supervisor technical participation is recorded separately as SPV; regular SPV hours are deducted from administrative hours. Overtime does not reduce administrative hours.")
     elif day_type and day_type["day_type"] == "NON_WORKING":
         st.info(
             "This is a non-working day. Manpower remains reconciled against Approved; "
@@ -96,16 +98,21 @@ def render_maintenance_daily_report(
     ]
     if day_type and day_type["day_type"] == "NORMAL":
         consumed_metrics[0:0] = [
-            ("Supervisor Limit", f"{capacity['supervisor_limit']:g} h",
-             f"{capacity['supervisors']} supervisors × {capacity['supervisor_hours_per_day']:g} h/day", "", "people"),
+            ("Supervisor Standard Hours", f"{capacity['supervisor_limit']:g} h",
+             f"{capacity['supervisors']} supervisors × {capacity['shift_hours']:g} h/day", "", "people"),
             ("Supervisor Remaining", f"{capacity['supervisor_remaining']:g} h",
-             "Supervisor allowance remaining for the selected date", "", "hours"),
+             "Regular technical SPV hours remaining within standard shift", "", "hours"),
+            ("Administrative Hours", f"{capacity['supervisor_admin_hours']:g} h",
+             f"Minimum {capacity['supervisor_admin_target']:g} h · {capacity['supervisor_admin_status']}", "", "hours"),
         ]
     render_kpi_cards(st, consumed_metrics)
     xlsx = report_builder(dept, d, rows, mp)
+    file_name = f"Daily_Report_{db.dept_en(dept)}_{d.isoformat()}.xlsx"
     st.download_button(
         "Download Report (Excel)", xlsx,
-        file_name=f"Daily_Report_{db.dept_en(dept)}_{d.isoformat()}.xlsx",
+        file_name=file_name,
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        type="primary"
+        type="primary", on_click=db.archive_report_version,
+        args=("DAILY", dept, d, d, file_name, xlsx, actor_name or role,
+              "Archived when downloaded"),
     )

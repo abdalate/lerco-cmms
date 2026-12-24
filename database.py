@@ -4,6 +4,7 @@ LERCO CMMS - طبقة قاعدة البيانات (SQLite + WAL)
 قسم التخطيط والبرمجة
 """
 import json
+import math
 import os
 import re
 import sqlite3
@@ -61,7 +62,7 @@ SETTINGS_DEFAULT = {
     "suspension_alert_days": ("14", "Continuous Work Order suspension alert threshold (days)"),
     "response_target_h": ("24", "Planning response target to a Work Request (hours)"),
     "shift_hours": ("5", "Productive hours per worker per day (utilization)"),
-    "supervisor_hours_per_day": ("4", "Maximum regular hours per supervisor per day"),
+    "supervisor_admin_min_hours": ("2", "Minimum daily administrative hours per supervisor"),
     "util_target": ("80", "Manpower utilization target (%)"),
     "planned_target": ("40", "Planned work (PM+PD) target (% of hours)"),
     "accept_target_days": ("3", "Requester acceptance target after completion (days)"),
@@ -69,6 +70,11 @@ SETTINGS_DEFAULT = {
     "insp_target_days": ("10", "Inspection report target after issue (days)"),
     "dispatch_target_days": ("2", "Planning dispatch target after report submission (days)"),
     "jc_cutoff": ("23:59", "Job Card automatic closure time (HH:MM)")}
+
+# Plant-wide labor controls belong to the system administrator, not Planning.
+ADMIN_ONLY_SETTING_KEYS = frozenset({
+    "shift_hours", "supervisor_admin_min_hours", "util_target",
+})
 
 # Priority-based Work Request SLA defaults. Values are administrator-controlled.
 ATTENTION_SLA_DEFAULTS = {
@@ -325,7 +331,7 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS manpower_daily(
     report_date TEXT NOT NULL, dept TEXT NOT NULL,
     approved INTEGER DEFAULT 0, supervisors INTEGER DEFAULT 0,
-    technicians INTEGER DEFAULT 0, leave_n INTEGER DEFAULT 0,
+    technicians INTEGER DEFAULT 0, rent INTEGER DEFAULT 0, leave_n INTEGER DEFAULT 0,
     absent INTEGER DEFAULT 0, sick INTEGER DEFAULT 0,
     in_train INTEGER DEFAULT 0, ex_train INTEGER DEFAULT 0,
     shift_rest INTEGER DEFAULT 0, other INTEGER DEFAULT 0,
@@ -642,6 +648,54 @@ def _migrate_admin(conn):
     """)
 
 
+def _migrate_labor_extensions(conn):
+    """Add workforce fields and immutable audit/archive tables without losing data."""
+    # The previous per-supervisor technical-hours ceiling is no longer an active setting.
+    conn.execute("DELETE FROM settings WHERE key='supervisor_hours_per_day'")
+    manpower_cols = _cols(conn, "manpower_daily")
+    if manpower_cols and "rent" not in manpower_cols:
+        conn.execute("ALTER TABLE manpower_daily ADD COLUMN rent INTEGER NOT NULL DEFAULT 0")
+    conn.executescript("""
+    CREATE TABLE IF NOT EXISTS daily_data_correction_audit(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        data_type TEXT NOT NULL CHECK(data_type IN ('MANPOWER','LABOR')),
+        dept TEXT NOT NULL,
+        work_date TEXT NOT NULL,
+        record_key TEXT NOT NULL,
+        old_values TEXT,
+        new_values TEXT,
+        reason TEXT NOT NULL,
+        admin_username TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS ix_daily_correction_date
+        ON daily_data_correction_audit(work_date, dept, id);
+    CREATE TABLE IF NOT EXISTS report_archive(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        report_type TEXT NOT NULL CHECK(report_type IN ('DAILY','MONTHLY')),
+        dept TEXT NOT NULL,
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        file_name TEXT NOT NULL,
+        content BLOB NOT NULL,
+        created_by TEXT NOT NULL,
+        note TEXT,
+        source_data_version TEXT,
+        correction_audit_id INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(report_type, dept, period_start, period_end, version)
+    );
+    CREATE INDEX IF NOT EXISTS ix_report_archive_period
+        ON report_archive(report_type, dept, period_start, period_end, version);
+    """)
+    archive_cols = _cols(conn, "report_archive")
+    if archive_cols and "correction_audit_id" not in archive_cols:
+        conn.execute(
+            "ALTER TABLE report_archive ADD COLUMN correction_audit_id INTEGER NOT NULL DEFAULT 0"
+        )
+
+
 def init_db():
     conn = get_conn()
     try:
@@ -655,6 +709,7 @@ def init_db():
             (NOW_FN().date().isoformat(),),
         )
         conn.executescript(SCHEMA)
+        _migrate_labor_extensions(conn)
         _migrate_event_details(conn)
         _migrate_notes(conn)
         # Backfill shared catalogs from existing records without altering or deleting legacy data.
@@ -1592,13 +1647,13 @@ def _shift_hours_per_day():
     return float(get_setting("shift_hours"))
 
 
-def _is_non_working_day(conn, work_date):
-    """Read the shared classification on the current transaction connection."""
+def _is_normal_working_day(conn, work_date):
+    """Only an explicitly classified NORMAL date carries ordinary work capacity."""
     row = conn.execute(
         "SELECT day_type FROM daily_workday_types WHERE work_date=?",
         (_iso(work_date),),
     ).fetchone()
-    return bool(row and row["day_type"] == "NON_WORKING")
+    return bool(row and row["day_type"] == "NORMAL")
 
 
 def _validate_daily_tech_hours(conn, job_no, work_date, new_tech_hours,
@@ -1609,7 +1664,7 @@ def _validate_daily_tech_hours(conn, job_no, work_date, new_tech_hours,
         raise ValueError("Document does not exist")
     dept = job["exec_dept"]
     day = _iso(work_date)
-    if _is_non_working_day(conn, work_date):
+    if not _is_normal_working_day(conn, work_date):
         return
 
     totals = conn.execute(
@@ -1625,7 +1680,7 @@ def _validate_daily_tech_hours(conn, job_no, work_date, new_tech_hours,
     proposed = used + float(new_tech_hours or 0)
 
     manpower = conn.execute(
-        "SELECT technicians FROM manpower_daily WHERE report_date=? AND dept=?",
+        "SELECT technicians, rent FROM manpower_daily WHERE report_date=? AND dept=?",
         (day, dept)).fetchone()
     if not manpower:
         if proposed > 0:
@@ -1636,13 +1691,15 @@ def _validate_daily_tech_hours(conn, job_no, work_date, new_tech_hours,
         capacity = 0
     else:
         shift_hours = _shift_hours_per_day()
-        capacity = int(manpower["technicians"] or 0) * shift_hours
+        own_technicians = int(manpower["technicians"] or 0)
+        rent_technicians = int(manpower["rent"] or 0)
+        capacity = (own_technicians + rent_technicians) * shift_hours
 
     if proposed > capacity:
         raise ValueError(
             f"Regular technician hours exceed daily capacity for {dept} on {day}: "
             f"{proposed:g} h recorded / {capacity:g} h available "
-            f"({int(manpower['technicians'] or 0) if manpower else 0} technicians × "
+            f"({(int(manpower['technicians'] or 0) + int(manpower['rent'] or 0)) if manpower else 0} technicians, "
             f"{_shift_hours_per_day():g} h)."
         )
 
@@ -1655,7 +1712,7 @@ def _validate_daily_contract_hours(conn, job_no, work_date, new_cont_hours,
         raise ValueError("Document does not exist")
     dept = job["exec_dept"]
     day = _iso(work_date)
-    if _is_non_working_day(conn, work_date):
+    if not _is_normal_working_day(conn, work_date):
         return
     totals = conn.execute(
         """SELECT COALESCE(SUM(l.cont_hours), 0) AS used,
@@ -1689,7 +1746,7 @@ def _validate_daily_supervisor_hours(conn, job_no, work_date, new_spv_hours,
         raise ValueError("Document does not exist")
     dept = job["exec_dept"]
     day = _iso(work_date)
-    if _is_non_working_day(conn, work_date):
+    if not _is_normal_working_day(conn, work_date):
         return
     totals = conn.execute(
         """SELECT COALESCE(SUM(l.spv_hours), 0) AS used,
@@ -1704,14 +1761,16 @@ def _validate_daily_supervisor_hours(conn, job_no, work_date, new_spv_hours,
         "SELECT supervisors FROM manpower_daily WHERE report_date=? AND dept=?",
         (day, dept)).fetchone()
     supervisors = int(manpower["supervisors"] or 0) if manpower else 0
-    supervisor_daily_limit = float(get_setting("supervisor_hours_per_day"))
+    # A supervisor's standard workday is the same as a technician's. SPV hours
+    # are technical participation and cannot exceed the regular shift capacity.
+    supervisor_daily_limit = _shift_hours_per_day()
     supervisor_limit = supervisors * supervisor_daily_limit
     proposed = used + float(new_spv_hours or 0)
     if proposed > supervisor_limit:
         raise ValueError(
             f"Supervisor hours exceed the daily limit for {dept} on {day}: "
             f"{proposed:g} h recorded / {supervisor_limit:g} h available "
-            f"({supervisors} supervisors × {supervisor_daily_limit:g} h). "
+            f"({supervisors} supervisors × {supervisor_daily_limit:g} h standard shift). "
             "Save the supervisor attendance before recording supervisor hours."
         )
 
@@ -1720,10 +1779,12 @@ def get_daily_labor_capacity(report_date, dept):
     """Available and consumed daily hours for technicians, contractors and supervisors."""
     day = _iso(report_date)
     manpower = query(
-        "SELECT technicians, contract, supervisors FROM manpower_daily WHERE report_date=? AND dept=?",
+        "SELECT technicians, rent, contract, supervisors FROM manpower_daily WHERE report_date=? AND dept=?",
         (day, dept))
     mp = manpower[0] if manpower else {}
-    technicians = int(mp.get("technicians") or 0)
+    own_technicians = int(mp.get("technicians") or 0)
+    rent_technicians = int(mp.get("rent") or 0)
+    technicians = own_technicians + rent_technicians
     contractors = int(mp.get("contract") or 0)
     supervisors = int(mp.get("supervisors") or 0)
     used = query(
@@ -1736,30 +1797,50 @@ def get_daily_labor_capacity(report_date, dept):
     shift = _shift_hours_per_day()
     tech_capacity = technicians * shift
     contractor_capacity = contractors * shift
-    supervisor_hours_per_day = float(get_setting("supervisor_hours_per_day"))
     supervisor_capacity = supervisors * shift
-    supervisor_limit = supervisors * supervisor_hours_per_day
+    supervisor_min_admin_hours = float(get_setting("supervisor_admin_min_hours"))
+    supervisor_admin_target = supervisors * supervisor_min_admin_hours
     tech_used = float(totals.get("tech_used") or 0)
     contractor_used = float(totals.get("contractor_used") or 0)
     supervisor_used = float(totals.get("supervisor_used") or 0)
     day_type = get_daily_workday_type(report_date)
+    normal_day = bool(day_type and day_type["day_type"] == "NORMAL")
     non_working = bool(day_type and day_type["day_type"] == "NON_WORKING")
+    # No classification is treated like a non-working day for ordinary capacity.
+    if not normal_day:
+        tech_capacity = 0.0
+        contractor_capacity = 0.0
+        supervisor_capacity = 0.0
+    supervisor_admin_hours = max(0.0, supervisor_capacity - supervisor_used)
+    supervisor_admin_status = None
+    if normal_day:
+        if not manpower:
+            supervisor_admin_status = "INCOMPLETE"
+        elif supervisor_admin_hours >= supervisor_admin_target:
+            supervisor_admin_status = "MET"
+        else:
+            supervisor_admin_status = "BELOW_MINIMUM"
     return {
         "day_type": day_type["day_type"] if day_type else None,
         "is_non_working_day": non_working,
         # Manpower is required and reconciled every day, regardless of calendar type.
         "attendance_required": True,
         "has_manpower": bool(manpower), "shift_hours": shift,
-        "technicians": technicians, "capacity": tech_capacity,
+        "technicians": technicians, "own_technicians": own_technicians,
+        "rent_technicians": rent_technicians, "capacity": tech_capacity,
         "used": tech_used, "remaining": tech_capacity - tech_used,
         "contractors": contractors, "contractor_capacity": contractor_capacity,
         "contractor_used": contractor_used,
         "contractor_remaining": contractor_capacity - contractor_used,
-        "supervisors": supervisors, "supervisor_hours_per_day": supervisor_hours_per_day,
+        "supervisors": supervisors,
         "supervisor_capacity": supervisor_capacity,
-        "supervisor_limit": supervisor_limit,
+        "supervisor_limit": supervisor_capacity,
         "supervisor_used": supervisor_used,
-        "supervisor_remaining": supervisor_limit - supervisor_used
+        "supervisor_remaining": supervisor_capacity - supervisor_used,
+        "supervisor_admin_hours": supervisor_admin_hours,
+        "supervisor_admin_min_hours": supervisor_min_admin_hours,
+        "supervisor_admin_target": supervisor_admin_target,
+        "supervisor_admin_status": supervisor_admin_status,
     }
 
 
@@ -1781,6 +1862,16 @@ def add_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
             raise ValueError("A Job Card is valid for its issue date only. Raise a Work Request if execution must continue on another day.")
         if job["doc_type"] == "JC" and float(cont_hours or 0) > 0:
             raise ValueError("Contractor hours cannot be recorded against a Job Card. Raise a Work Request for a Work Order and Service Request.")
+        day_type = conn.execute(
+            "SELECT day_type FROM daily_workday_types WHERE work_date=?",
+            (_iso(work_date),),
+        ).fetchone()
+        if not day_type and any(float(value or 0) > 0 for value in
+                                (workers, spv_hours, tech_hours, ot_hours, cont_hours)):
+            raise ValueError(
+                "No work can be recorded for an unclassified date. The administrator must "
+                "review and classify the day first."
+            )
         _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
         _validate_daily_contract_hours(conn, job_no, work_date, cont_hours, replacing=True)
         _validate_daily_supervisor_hours(conn, job_no, work_date, spv_hours, replacing=True)
@@ -1838,7 +1929,13 @@ def set_daily_labor(job_no, work_date, workers=0, spv_hours=0, tech_hours=0,
         day = _iso(work_date)
         _require_daily_workday_type(work_date, actor_dept, "recording today's work hours")
         day_type = get_daily_workday_type(work_date)
-        if not day_type or day_type["day_type"] == "NORMAL":
+        normal_day = bool(day_type and day_type["day_type"] == "NORMAL")
+        if not day_type and any(float(value or 0) > 0 for value in vals):
+            raise ValueError(
+                "No work can be recorded for an unclassified date. The administrator must "
+                "review and classify the day first."
+            )
+        if normal_day:
             _validate_daily_tech_hours(conn, job_no, work_date, tech_hours, replacing=True)
             _validate_daily_contract_hours(conn, job_no, work_date, cont_hours, replacing=True)
             _validate_daily_supervisor_hours(conn, job_no, work_date, spv_hours, replacing=True)
@@ -3289,7 +3386,7 @@ def reset_department_user_password(admin_token, username, password):
 # ----------------------------------------------------------------------------
 # القوى العاملة اليومية
 # ----------------------------------------------------------------------------
-MANPOWER_FIELDS = ["approved", "supervisors", "technicians", "leave_n", "absent",
+MANPOWER_FIELDS = ["approved", "supervisors", "technicians", "rent", "leave_n", "absent",
                    "sick", "in_train", "ex_train", "shift_rest", "other", "contract"]
 
 
@@ -3327,7 +3424,6 @@ def save_manpower(report_date, dept, actor_dept=None, **vals):
         raise ValueError("Manpower values cannot be negative")
     day = _iso(report_date)
     day_type = get_daily_workday_type(report_date)
-    non_working = bool(day_type and day_type["day_type"] == "NON_WORKING")
     technicians = row[MANPOWER_FIELDS.index("technicians")]
     with tx() as conn:
         approval = conn.execute(
@@ -3339,18 +3435,21 @@ def save_manpower(report_date, dept, actor_dept=None, **vals):
         validate_manpower_distribution(
             row[MANPOWER_FIELDS.index("approved")], dict(zip(MANPOWER_FIELDS, row))
         )
-        if not non_working:
+        normal_day = bool(day_type and day_type["day_type"] == "NORMAL")
+        if normal_day:
             used = conn.execute(
                 """SELECT COALESCE(SUM(l.tech_hours), 0) AS used
                    FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no
                    WHERE j.exec_dept=? AND l.work_date=?""", (dept, day)
             ).fetchone()
             recorded = float(used["used"] or 0)
-            capacity = technicians * _shift_hours_per_day()
+            rent = row[MANPOWER_FIELDS.index("rent")]
+            capacity = (technicians + rent) * _shift_hours_per_day()
             if recorded > capacity:
                 raise ValueError(
                     f"Cannot save manpower: {recorded:g} regular technician hours are already "
-                    f"recorded, but {technicians} technicians provide only {capacity:g} hours "
+                    f"recorded, but {technicians} department technicians + {rent} rented technicians "
+                    f"provide only {capacity:g} hours "
                     f"of daily capacity."
                 )
             supervisor_used = conn.execute(
@@ -3360,13 +3459,13 @@ def save_manpower(report_date, dept, actor_dept=None, **vals):
             ).fetchone()
             supervisor_hours = float(supervisor_used["used"] or 0)
             supervisor_count = row[MANPOWER_FIELDS.index("supervisors")]
-            supervisor_daily_limit = float(get_setting("supervisor_hours_per_day"))
+            supervisor_daily_limit = _shift_hours_per_day()
             supervisor_limit = supervisor_count * supervisor_daily_limit
             if supervisor_hours > supervisor_limit:
                 raise ValueError(
                     f"Cannot save manpower: {supervisor_hours:g} supervisor hours are already "
                     f"recorded, but {supervisor_count} supervisors provide only "
-                    f"{supervisor_limit:g} hours under the current administrative daily limit."
+                    f"{supervisor_limit:g} hours under the standard daily shift."
                 )
             contract_used = conn.execute(
                 """SELECT COALESCE(SUM(l.cont_hours), 0) AS used
@@ -3393,6 +3492,289 @@ def get_manpower(report_date, dept):
     values = dict(r[0]) if r else {k: 0 for k in MANPOWER_FIELDS}
     values["approved"] = get_department_approved(dept)
     return values
+
+
+def get_daily_labor_entry(job_no, work_date, admin_token):
+    """Return one job's daily labor values, defaulting to zero when no row exists."""
+    _require_admin_session(admin_token)
+    rows = query(
+        "SELECT workers,spv_hours,tech_hours,ot_hours,cont_hours,note "
+        "FROM labor_log WHERE job_no=? AND work_date=?",
+        (job_no, _iso(work_date)),
+    )
+    if not rows:
+        return {"workers": 0, "spv_hours": 0.0, "tech_hours": 0.0,
+                "ot_hours": 0.0, "cont_hours": 0.0, "note": None}
+    row = dict(rows[0])
+    for key in ("workers", "spv_hours", "tech_hours", "ot_hours", "cont_hours"):
+        row[key] = row[key] or 0
+    return row
+
+
+def list_daily_labor_correction_jobs(work_date, dept, admin_token):
+    """Jobs eligible for administrator correction on a historical date."""
+    _require_admin_session(admin_token)
+    day = _iso(work_date)
+    return query(
+        "SELECT doc_no,doc_type,description,doc_date FROM jobs "
+        "WHERE exec_dept=? AND doc_type IN ('WO','JC') AND doc_date<=? "
+        "AND (doc_type='WO' OR doc_date=?) ORDER BY doc_no DESC",
+        (dept, day, day),
+    )
+
+
+def _require_admin_session(admin_token):
+    conn = get_conn()
+    try:
+        admin = _admin_session_row(conn, admin_token)
+    finally:
+        conn.close()
+    if not admin:
+        raise PermissionError("A valid administrator session is required")
+    return admin["username"]
+
+
+def _required_admin_correction(admin_token, reason):
+    reason = " ".join((reason or "").split())
+    if not reason:
+        raise ValueError("A correction reason is required")
+    return _require_admin_session(admin_token), reason
+
+
+def _insert_daily_correction_audit(conn, *, data_type, dept, work_date,
+                                   record_key, old_values, new_values,
+                                   reason, admin_username):
+    conn.execute(
+        "INSERT INTO daily_data_correction_audit(data_type,dept,work_date,record_key,"
+        "old_values,new_values,reason,admin_username) VALUES(?,?,?,?,?,?,?,?)",
+        (data_type, dept, _iso(work_date), str(record_key),
+         json.dumps(old_values, ensure_ascii=False, sort_keys=True),
+         json.dumps(new_values, ensure_ascii=False, sort_keys=True),
+         reason, admin_username),
+    )
+    conn.execute(
+        "INSERT INTO admin_audit_log(username,action,dept,old_value,new_value) "
+        "VALUES(?,?,?,?,?)",
+        (admin_username, f"HISTORICAL_{data_type}_CORRECTED", dept,
+         json.dumps(old_values, ensure_ascii=False, sort_keys=True),
+         json.dumps(new_values, ensure_ascii=False, sort_keys=True)),
+    )
+
+
+def admin_correct_daily_manpower(admin_token, report_date, dept, reason, **values):
+    """Correct a prior day's workforce counts; retain both values and administrator reason."""
+    day = _iso(report_date)
+    if dept not in [item[0] for item in DEPARTMENTS if item[3] == "MAINTENANCE"]:
+        raise ValueError("Select a valid maintenance department")
+    try:
+        date.fromisoformat(day)
+    except (TypeError, ValueError):
+        raise ValueError("Enter a valid work date") from None
+    admin_username, reason = _required_admin_correction(admin_token, reason)
+    fields = [field for field in MANPOWER_FIELDS if field != "approved"]
+    normalized = {}
+    for field in fields:
+        try:
+            raw_number = float(values.get(field, 0) or 0)
+            if not math.isfinite(raw_number) or not raw_number.is_integer():
+                raise ValueError
+            number = int(raw_number)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(f"{field} must be a finite whole number") from None
+        if number < 0:
+            raise ValueError("Manpower values cannot be negative")
+        normalized[field] = number
+
+    with tx() as conn:
+        if not _admin_session_row(conn, admin_token):
+            raise PermissionError("A valid administrator session is required")
+        approval = conn.execute(
+            "SELECT approved FROM department_approvals WHERE dept=?", (dept,)
+        ).fetchone()
+        approved = int(approval["approved"] or 0) if approval else 0
+        validate_manpower_distribution(approved, normalized)
+        day_type_row = conn.execute(
+            "SELECT day_type FROM daily_workday_types WHERE work_date=?", (day,)
+        ).fetchone()
+        if day_type_row and day_type_row["day_type"] == "NORMAL":
+            existing_hours = conn.execute(
+                "SELECT COALESCE(SUM(l.tech_hours),0) tech, "
+                "COALESCE(SUM(l.cont_hours),0) cont, COALESCE(SUM(l.spv_hours),0) spv "
+                "FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no "
+                "WHERE j.exec_dept=? AND l.work_date=?", (dept, day)
+            ).fetchone()
+            shift = _shift_hours_per_day()
+            technician_capacity = (normalized["technicians"] + normalized["rent"]) * shift
+            contractor_capacity = normalized["contract"] * shift
+            supervisor_capacity = normalized["supervisors"] * shift
+            if float(existing_hours["tech"] or 0) > technician_capacity:
+                raise ValueError("Corrected technician and Rent headcount is below the regular TECH hours already recorded")
+            if float(existing_hours["cont"] or 0) > contractor_capacity:
+                raise ValueError("Corrected contractor headcount is below the contractor hours already recorded")
+            if float(existing_hours["spv"] or 0) > supervisor_capacity:
+                raise ValueError("Corrected supervisor headcount is below the regular SPV hours already recorded")
+
+        old = conn.execute(
+            "SELECT * FROM manpower_daily WHERE report_date=? AND dept=?", (day, dept)
+        ).fetchone()
+        old_values = ({key: old[key] for key in ("approved", *fields)} if old else None)
+        new_values = {"approved": approved, **normalized}
+        columns = ["approved", *fields]
+        conn.execute(
+            f"INSERT INTO manpower_daily(report_date,dept,{','.join(columns)}) "
+            f"VALUES(?,?,{','.join('?' for _ in columns)}) "
+            f"ON CONFLICT(report_date,dept) DO UPDATE SET "
+            + ",".join(f"{column}=excluded.{column}" for column in columns),
+            [day, dept] + [new_values[column] for column in columns],
+        )
+        _insert_daily_correction_audit(
+            conn, data_type="MANPOWER", dept=dept, work_date=day,
+            record_key=dept, old_values=old_values, new_values=new_values,
+            reason=reason, admin_username=admin_username,
+        )
+
+
+def admin_correct_daily_labor(admin_token, job_no, work_date, reason, *,
+                              workers=0, spv_hours=0, tech_hours=0,
+                              ot_hours=0, cont_hours=0):
+    """Correct a prior day's WO/JC hours with complete before/after audit details."""
+    day = _iso(work_date)
+    try:
+        date.fromisoformat(day)
+    except (TypeError, ValueError):
+        raise ValueError("Enter a valid work date") from None
+    admin_username, reason = _required_admin_correction(admin_token, reason)
+    try:
+        workers_number = float(workers or 0)
+        if not workers_number.is_integer():
+            raise ValueError
+        normalized = {
+            "workers": int(workers_number),
+            "spv_hours": float(spv_hours or 0),
+            "tech_hours": float(tech_hours or 0),
+            "ot_hours": float(ot_hours or 0),
+            "cont_hours": float(cont_hours or 0),
+        }
+        if any(not math.isfinite(value) for value in normalized.values()):
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("Enter valid finite non-negative work-hour values") from None
+    if any(value < 0 for value in normalized.values()):
+        raise ValueError("Work-hour values cannot be negative")
+
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        job = conn.execute(
+            "SELECT doc_type,doc_date,exec_dept FROM jobs WHERE doc_no=?", (job_no,)
+        ).fetchone()
+        if not job or job["doc_type"] not in ("WO", "JC"):
+            raise ValueError("Select a valid Work Order or Job Card")
+        if day < job["doc_date"] or (job["doc_type"] == "JC" and day != job["doc_date"]):
+            raise ValueError("The selected date is outside this document's valid execution date")
+        if job["doc_type"] == "JC" and normalized["cont_hours"] > 0:
+            raise ValueError("Contractor hours cannot be recorded against a Job Card")
+        old = conn.execute(
+            "SELECT workers,spv_hours,tech_hours,ot_hours,cont_hours,note "
+            "FROM labor_log WHERE job_no=? AND work_date=?", (job_no, day)
+        ).fetchone()
+        old_values = ({key: old[key] for key in
+                       ("workers", "spv_hours", "tech_hours", "ot_hours", "cont_hours", "note")}
+                      if old else None)
+        day_type_row = conn.execute(
+            "SELECT day_type FROM daily_workday_types WHERE work_date=?", (day,)
+        ).fetchone()
+        normal_day = bool(day_type_row and day_type_row["day_type"] == "NORMAL")
+        if not day_type_row and any(value > 0 for value in normalized.values()):
+            raise ValueError(
+                "Work hours cannot be corrected for an unclassified date. The administrator "
+                "must classify the day first."
+            )
+        if normal_day:
+            _validate_daily_tech_hours(conn, job_no, day, normalized["tech_hours"], replacing=True)
+            _validate_daily_contract_hours(conn, job_no, day, normalized["cont_hours"], replacing=True)
+            _validate_daily_supervisor_hours(conn, job_no, day, normalized["spv_hours"], replacing=True)
+        has_values = any(value > 0 for value in normalized.values())
+        conn.execute("DELETE FROM labor_log WHERE job_no=? AND work_date=?", (job_no, day))
+        if has_values:
+            conn.execute(
+                "INSERT INTO labor_log(job_no,work_date,workers,spv_hours,tech_hours,ot_hours,cont_hours,note) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (job_no, day, normalized["workers"], normalized["spv_hours"],
+                 normalized["tech_hours"], normalized["ot_hours"], normalized["cont_hours"],
+                 old["note"] if old else None),
+            )
+        new_values = ({**normalized, "note": old["note"] if old else None}
+                      if has_values else None)
+        _insert_daily_correction_audit(
+            conn, data_type="LABOR", dept=job["exec_dept"], work_date=day,
+            record_key=job_no, old_values=old_values, new_values=new_values,
+            reason=reason, admin_username=admin_username,
+        )
+
+
+def list_daily_data_correction_audit(admin_token, limit=100):
+    """Administrator-only audit listing; callers must already hold a valid session."""
+    _require_admin_session(admin_token)
+    return query(
+        "SELECT id,data_type,dept,work_date,record_key,old_values,new_values,reason,"
+        "admin_username,created_at FROM daily_data_correction_audit ORDER BY id DESC LIMIT ?",
+        (int(limit),),
+    )
+
+
+def archive_report_version(report_type, dept, period_start, period_end,
+                           file_name, content, created_by, note=None):
+    """Append a generated report file as a new immutable version."""
+    if report_type not in ("DAILY", "MONTHLY"):
+        raise ValueError("Unknown report type")
+    payload = bytes(content or b"")
+    if not created_by or not payload:
+        raise ValueError("A report creator and report content are required")
+    start, end = _iso(period_start), _iso(period_end)
+    with tx() as conn:
+        previous = conn.execute(
+            "SELECT version,correction_audit_id FROM report_archive "
+            "WHERE report_type=? AND dept=? AND period_start=? AND period_end=?",
+            (report_type, dept, start, end),
+        ).fetchall()
+        latest = max(previous, key=lambda row: int(row["version"])) if previous else None
+        version = int(latest["version"] or 0) + 1 if latest else 1
+        correction_checkpoint = conn.execute(
+            "SELECT COALESCE(MAX(id),0) AS last_id FROM daily_data_correction_audit "
+            "WHERE dept=? AND work_date BETWEEN ? AND ?",
+            (dept, start, end),
+        ).fetchone()["last_id"]
+        if latest:
+            if int(correction_checkpoint or 0) > int(latest["correction_audit_id"] or 0):
+                note = "Reissued after historical manpower or work-hours correction"
+            elif not note:
+                note = "Reissued from current records"
+        else:
+            note = note or "Initial archived version"
+        cursor = conn.execute(
+            "INSERT INTO report_archive(report_type,dept,period_start,period_end,version,"
+            "file_name,content,created_by,note,source_data_version,correction_audit_id) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (report_type, dept, start, end, version, file_name, sqlite3.Binary(payload),
+             str(created_by), note, str(data_version()), int(correction_checkpoint or 0)),
+        )
+        return int(cursor.lastrowid)
+
+
+def list_report_versions(admin_token, limit=100):
+    _require_admin_session(admin_token)
+    return query(
+        "SELECT id,report_type,dept,period_start,period_end,version,file_name,created_by,note,created_at "
+        "FROM report_archive ORDER BY id DESC LIMIT ?", (int(limit),)
+    )
+
+
+def get_report_version(admin_token, report_id):
+    _require_admin_session(admin_token)
+    rows = query("SELECT * FROM report_archive WHERE id=?", (int(report_id),))
+    return dict(rows[0]) if rows else None
 
 
 # ----------------------------------------------------------------------------
@@ -5488,7 +5870,8 @@ def get_setting(key):
 def settings_all():
     saved = {r["key"]: r["value"] for r in query("SELECT key, value FROM settings")}
     return [{"key": k, "label": lab, "value": saved.get(k, d), "default": d}
-            for k, (d, lab) in SETTINGS_DEFAULT.items()]
+            for k, (d, lab) in SETTINGS_DEFAULT.items()
+            if k not in ADMIN_ONLY_SETTING_KEYS]
 
 
 def set_setting(key, value, actor=None):
@@ -5496,6 +5879,8 @@ def set_setting(key, value, actor=None):
         raise ValueError("Only Planning & Programming changes settings")
     if key not in SETTINGS_DEFAULT:
         raise ValueError("Unknown setting")
+    if key in ADMIN_ONLY_SETTING_KEYS:
+        raise PermissionError("This setting can only be changed by the system administrator")
     value = str(value).strip()
     if key == "jc_cutoff":
         try:
@@ -5511,6 +5896,56 @@ def set_setting(key, value, actor=None):
     with tx() as conn:
         conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key)"
                      " DO UPDATE SET value=excluded.value", (key, value))
+
+
+def admin_set_labor_settings(admin_token, *, shift_hours, util_target,
+                             supervisor_admin_min_hours):
+    """Update plant-wide labor settings using a live administrator session."""
+    values = {
+        "shift_hours": shift_hours,
+        "util_target": util_target,
+        "supervisor_admin_min_hours": supervisor_admin_min_hours,
+    }
+    parsed = {}
+    for key, value in values.items():
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"{SETTINGS_DEFAULT[key][1]} must be a number") from None
+        if not math.isfinite(number) or number <= 0:
+            raise ValueError(f"{SETTINGS_DEFAULT[key][1]} must be a finite number greater than zero")
+        if key in ("shift_hours", "supervisor_admin_min_hours") and number > 24:
+            raise ValueError(f"{SETTINGS_DEFAULT[key][1]} cannot exceed 24 hours")
+        if key == "util_target" and number > 100:
+            raise ValueError("Manpower utilization target cannot exceed 100%")
+        parsed[key] = number
+    if parsed["supervisor_admin_min_hours"] > parsed["shift_hours"]:
+        raise ValueError("Supervisor administrative minimum cannot exceed the standard shift")
+    normalized = {
+        key: (f"{value:.4f}".rstrip("0").rstrip("."))
+        for key, value in parsed.items()
+    }
+
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        for key, value in normalized.items():
+            old = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+            old_value = old["value"] if old else SETTINGS_DEFAULT[key][0]
+            if str(old_value) == value:
+                continue
+            conn.execute(
+                "INSERT INTO settings(key,value) VALUES(?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, value),
+            )
+            conn.execute(
+                "INSERT INTO admin_audit_log(username,action,old_value,new_value) "
+                "VALUES(?,?,?,?)",
+                (admin["username"], f"LABOR_SETTING_{key.upper()}",
+                 str(old_value), value),
+            )
 
 
 # ----------------------------------------------------------------------------

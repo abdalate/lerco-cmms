@@ -31,6 +31,7 @@ def build_app_config(db):
             "approved": "Approved Total",
             "supervisors": "Available Supervisors",
             "technicians": "Available Technicians",
+            "rent": "Rent Technicians (Received)",
             "leave_n": "Leave",
             "absent": "Absent",
             "sick": "Sick",

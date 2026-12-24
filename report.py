@@ -105,9 +105,9 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
 
     # Manpower headcount is retained and displayed for every day type.
     r += 2
-    heads = ["Approved Total M/P", "Supervisor", "Technician", "Leave", "Absent", "Sick",
+    heads = ["Approved Total M/P", "Supervisor", "Technician", "Rent", "Leave", "Absent", "Sick",
              "In. Train.", "Ex. Train.", "Shift rest", "Other", "Contract"]
-    keys = ["approved", "supervisors", "technicians", "leave_n", "absent", "sick",
+    keys = ["approved", "supervisors", "technicians", "rent", "leave_n", "absent", "sick",
             "in_train", "ex_train", "shift_rest", "other", "contract"]
     ws.cell(r, 4, "Manpower").font = Font(bold=True)
     for i, h in enumerate(heads):
@@ -144,14 +144,14 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
             "normal capacity evaluation is withheld until Admin review.",
         ).font = Font(bold=True, italic=True)
     else:
-        shift_hours = float(db.get_setting("shift_hours") or 5)
-        capacity_heads = ["Available Technician Hours", "Available Contractor Hours",
-                          "Supervisor Administrative Hours"]
-        supervisor_hours_per_day = float(db.get_setting("supervisor_hours_per_day") or 4)
+        capacity = db.get_daily_labor_capacity(report_date, dept)
+        capacity_heads = ["Available Technician Hours (incl. Rent)", "Available Contractor Hours",
+                          "Supervisor Administrative Hours", "Supervisor Admin Minimum"]
         capacity_values = [
-            int(manpower.get("technicians", 0) or 0) * shift_hours,
-            int(manpower.get("contract", 0) or 0) * shift_hours,
-            int(manpower.get("supervisors", 0) or 0) * supervisor_hours_per_day,
+            capacity["capacity"],
+            capacity["contractor_capacity"],
+            capacity["supervisor_admin_hours"],
+            capacity["supervisor_admin_target"],
         ]
         ws.cell(r + 3, 4, "Available Daily Hours").font = Font(bold=True)
         ws.cell(r + 3, 4).fill = HEAD_FILL
@@ -161,7 +161,9 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
             ws.cell(r + 4, i, value)
             ws.cell(r + 4, i).number_format = '0.0 "h"'
             ws.cell(r + 4, i).alignment = CENTER
-        _box(ws, r + 3, 4, r + 4, 7)
+        _box(ws, r + 3, 4, r + 4, 8)
+        ws.cell(r + 6, 4, f"Supervisor administrative-hours status: {capacity['supervisor_admin_status'] or '—'}")
+        ws.cell(r + 6, 4).font = Font(bold=True, italic=True)
 
     ws.cell(r + 7, 1, "Approved by: Division Head").font = Font(bold=True)
     ws.cell(r + 6, 1, "Maintenance Planning Division").font = Font(size=9)
@@ -703,3 +705,58 @@ def build_monthly_xlsx(rep, series=None):
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+def build_maintenance_period_xlsx(rep):
+    """Build the existing maintenance period-report format for a department or management."""
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Maintenance Period"
+    widths = [34, 18, 18, 17, 17, 17, 16, 16, 18, 16, 18, 14]
+    for index, width in enumerate(widths, 1):
+        ws.column_dimensions[get_column_letter(index)].width = width
+    ws["A1"] = "Libyan Emirates Oil Refining Company"
+    ws["A1"].font = Font(bold=True, size=13)
+    ws["A2"] = rep["title"].upper()
+    ws["A2"].font = Font(bold=True, size=14)
+    ws["A3"] = f"PERIOD: {rep['start_date']} TO {rep['end_date']}"
+    ws["A3"].font = Font(bold=True)
+    row_index = 5
+
+    def put(values, bold=False, fill=None):
+        nonlocal row_index
+        for col, value in enumerate(values, 1):
+            cell = ws.cell(row_index, col, value)
+            cell.border = BORDER
+            cell.font = Font(bold=bold)
+            cell.alignment = LEFT if col == 1 else CENTER
+            if fill:
+                cell.fill = fill
+        row_index += 1
+
+    for note in rep.get("notes", []):
+        put(["Note: " + note])
+    for section in rep["sections"]:
+        put([section["title"]], bold=True, fill=HEAD_FILL)
+        for label, value in section["metrics"]:
+            put([label, value])
+        if section.get("table"):
+            put(section["table"]["cols"], bold=True, fill=HEAD_FILL)
+            for values in section["table"]["rows"]:
+                put(list(values))
+        if section.get("note"):
+            put([section["note"]])
+        row_index += 1
+
+    ws.cell(row_index + 1, 1,
+            "Ordinary utilization excludes Non-working and unclassified dates. "
+            "Overtime is taken only from the Overtime field.").font = Font(italic=True, size=9)
+    ws.cell(row_index + 3, 1, "Approved by: Maintenance Management").font = Font(bold=True)
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth = 1
+    ws.page_setup.fitToHeight = 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.freeze_panes = "A6"
+    buffer = BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()

@@ -156,16 +156,73 @@ def _maint(D, y, m):
     pl_h = sum((r["spv"] or 0) + (r["tech"] or 0) + (r["ot"] or 0) + (r["cont"] or 0)
                for r in wo_h if r["category"] in ("PM", "PD"))
     planned = _pct(pl_h, wo_total)
-    mp = db.query("SELECT COUNT(*) days, SUM(technicians) heads FROM manpower_daily"
-                  " WHERE dept=? AND report_date BETWEEN ? AND ? AND technicians>0", (D, s, e))[0]
+    # Regular-hour utilization is evaluated only on dates explicitly classified NORMAL.
+    mp = db.query(
+        "SELECT COUNT(*) days, COALESCE(SUM(m.technicians + COALESCE(m.rent,0)),0) heads "
+        "FROM manpower_daily m JOIN daily_workday_types d ON d.work_date=m.report_date "
+        "WHERE m.dept=? AND m.report_date BETWEEN ? AND ? AND d.day_type='NORMAL'",
+        (D, s, e),
+    )[0]
+    normal_days = db.query(
+        "SELECT COUNT(*) n FROM daily_workday_types WHERE day_type='NORMAL' "
+        "AND work_date BETWEEN ? AND ?", (s, e)
+    )[0]["n"]
     avail = (mp["heads"] or 0) * shift
-    util = _pct(tech, avail)
-    lab_days = db.query("SELECT COUNT(DISTINCT l.work_date) n FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no"
-                        " WHERE j.exec_dept=? AND l.work_date BETWEEN ? AND ?", (D, s, e))[0]["n"]
-    if lab_days and mp["days"] < lab_days:
-        notes.append(f"Technician attendance was entered for {mp['days']} of {lab_days} working days — "
-                     "technician utilization may be understated" if mp["days"] else
-                     "Technician attendance was not entered — utilization cannot be calculated")
+    normal_labor = db.query(
+        "SELECT COALESCE(SUM(l.tech_hours),0) tech, COALESCE(SUM(l.cont_hours),0) cont "
+        "FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no "
+        "JOIN daily_workday_types d ON d.work_date=l.work_date AND d.day_type='NORMAL' "
+        "WHERE j.exec_dept=? AND l.work_date BETWEEN ? AND ?",
+        (D, s, e),
+    )[0]
+    tech_normal = float(normal_labor["tech"] or 0)
+    contractor_normal = float(normal_labor["cont"] or 0)
+    util = _pct(tech_normal, avail)
+
+    contract_capacity_row = db.query(
+        "SELECT COALESCE(SUM(m.contract),0) heads FROM manpower_daily m "
+        "JOIN daily_workday_types d ON d.work_date=m.report_date AND d.day_type='NORMAL' "
+        "WHERE m.dept=? AND m.report_date BETWEEN ? AND ?", (D, s, e)
+    )[0]
+    contractor_avail = float(contract_capacity_row["heads"] or 0) * shift
+    contractor_util = _pct(contractor_normal, contractor_avail)
+
+    if normal_days and mp["days"] < normal_days:
+        notes.append(
+            f"Daily manpower was entered for {mp['days']} of {normal_days} classified Normal days; "
+            "utilization and supervisor administrative compliance are incomplete."
+        )
+
+    # Administrative time is the standard supervisor shift less regular SPV participation.
+    # Overtime is stored separately and therefore never reduces administrative time.
+    supervisor_min_admin_hours = float(db.get_setting("supervisor_admin_min_hours"))
+    supervisor_rows = db.query(
+        "SELECT d.work_date, m.supervisors, COALESCE(l.spv_hours,0) spv_hours "
+        "FROM daily_workday_types d "
+        "LEFT JOIN manpower_daily m ON m.report_date=d.work_date AND m.dept=? "
+        "LEFT JOIN (SELECT j.exec_dept, x.work_date, SUM(x.spv_hours) spv_hours "
+        "           FROM labor_log x JOIN jobs j ON j.doc_no=x.job_no "
+        "           GROUP BY j.exec_dept,x.work_date) l "
+        "  ON l.exec_dept=? AND l.work_date=d.work_date "
+        "WHERE d.day_type='NORMAL' AND d.work_date BETWEEN ? AND ? ORDER BY d.work_date",
+        (D, D, s, e),
+    )
+    supervisor_days_missing = sum(1 for row in supervisor_rows if row["supervisors"] is None)
+    supervisor_admin_hours = 0.0
+    supervisor_admin_target = 0.0
+    for row in supervisor_rows:
+        if row["supervisors"] is None:
+            continue
+        supervisor_count = int(row["supervisors"] or 0)
+        supervisor_standard = supervisor_count * shift
+        supervisor_admin_hours += max(0.0, supervisor_standard - float(row["spv_hours"] or 0))
+        supervisor_admin_target += supervisor_count * supervisor_min_admin_hours
+    if not supervisor_rows or supervisor_days_missing:
+        supervisor_admin_status = "Incomplete"
+    elif supervisor_admin_hours >= supervisor_admin_target:
+        supervisor_admin_status = "Met"
+    else:
+        supervisor_admin_status = "Below minimum"
     # estimate accuracy
     est = db.query(
         "SELECT j.est_hours est, COALESCE((SELECT SUM(spv_hours+tech_hours+ot_hours+cont_hours)"
@@ -228,8 +285,13 @@ def _maint(D, y, m):
             ("Regular technician hours (TECH)", round(tech, 1)),
             ("Supervisor hours (SPV)", round(spv, 1)), ("Overtime hours", round(ot, 1)),
             ("Contractor hours", round(cont, 1)),
-            ("Available technician hours", round(avail, 1)),
-            ("Utilization (%)", util if util is not None else "—"),
+            ("Available technician hours (including Rent; Normal days)", round(avail, 1)),
+            ("Technician utilization — Normal days (%)", util if util is not None else "—"),
+            ("Available contractor hours (Normal days)", round(contractor_avail, 1)),
+            ("Contractor utilization — Normal days (%)", contractor_util if contractor_util is not None else "—"),
+            ("Supervisor administrative hours", round(supervisor_admin_hours, 1)),
+            ("Supervisor administrative minimum", round(supervisor_admin_target, 1)),
+            ("Supervisor administrative compliance", supervisor_admin_status),
             ("Overtime share (%)", _pct(ot, reg + ot) if reg + ot else "—")]),
         _sec("Annual Plan", [
             ("Planned items this month", plan_month_total),
@@ -271,6 +333,193 @@ def _maint(D, y, m):
         note="Plan-item completion follows the status of the linked execution documents; the underlying requests remain individually traceable."
     ))
     return sections, comps, notes
+
+
+# ----------------------------------------------------------------------------
+# Maintenance period reports (department view + consolidated management view)
+# ----------------------------------------------------------------------------
+def maintenance_period_report(start_date, end_date, dept=None):
+    """Build a date-range manpower and labor report for one/all maintenance departments."""
+    try:
+        start = (start_date if isinstance(start_date, date)
+                 else date.fromisoformat(str(start_date)[:10])).isoformat()
+        end = (end_date if isinstance(end_date, date)
+               else date.fromisoformat(str(end_date)[:10])).isoformat()
+    except (TypeError, ValueError):
+        raise ValueError("Enter valid start and end dates") from None
+    if start > end:
+        raise ValueError("The start date must not be later than the end date")
+
+    maintenance_depts = db.dept_codes("MAINTENANCE")
+    if dept is not None and dept not in maintenance_depts:
+        raise ValueError("Select a valid maintenance department or the consolidated view")
+    departments = [dept] if dept else maintenance_depts
+    shift = float(db.get_setting("shift_hours"))
+    supervisor_minimum = float(db.get_setting("supervisor_admin_min_hours"))
+    normal_days = int(db.query(
+        "SELECT COUNT(*) n FROM daily_workday_types WHERE day_type='NORMAL' "
+        "AND work_date BETWEEN ? AND ?", (start, end)
+    )[0]["n"] or 0)
+
+    department_results = []
+    notes = []
+    for code in departments:
+        hours = db.query(
+            "SELECT COALESCE(SUM(l.spv_hours),0) spv, "
+            "COALESCE(SUM(l.tech_hours),0) tech, "
+            "COALESCE(SUM(l.ot_hours),0) ot, "
+            "COALESCE(SUM(l.cont_hours),0) cont, "
+            "COALESCE(SUM(CASE WHEN d.day_type='NORMAL' THEN l.tech_hours ELSE 0 END),0) tech_normal, "
+            "COALESCE(SUM(CASE WHEN d.day_type='NORMAL' THEN l.cont_hours ELSE 0 END),0) cont_normal "
+            "FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no "
+            "LEFT JOIN daily_workday_types d ON d.work_date=l.work_date "
+            "WHERE j.exec_dept=? AND l.work_date BETWEEN ? AND ?",
+            (code, start, end),
+        )[0]
+        manpower = db.query(
+            "SELECT COUNT(*) days, "
+            "COALESCE(SUM(m.technicians + COALESCE(m.rent,0)),0) tech_heads, "
+            "COALESCE(SUM(m.contract),0) contractor_heads "
+            "FROM manpower_daily m JOIN daily_workday_types d ON d.work_date=m.report_date "
+            "WHERE m.dept=? AND m.report_date BETWEEN ? AND ? AND d.day_type='NORMAL'",
+            (code, start, end),
+        )[0]
+        supervisor_rows = db.query(
+            "SELECT d.work_date,m.supervisors,COALESCE(l.spv_hours,0) spv_hours "
+            "FROM daily_workday_types d "
+            "LEFT JOIN manpower_daily m ON m.report_date=d.work_date AND m.dept=? "
+            "LEFT JOIN (SELECT j.exec_dept,x.work_date,SUM(x.spv_hours) spv_hours "
+            "           FROM labor_log x JOIN jobs j ON j.doc_no=x.job_no "
+            "           GROUP BY j.exec_dept,x.work_date) l "
+            "  ON l.exec_dept=? AND l.work_date=d.work_date "
+            "WHERE d.day_type='NORMAL' AND d.work_date BETWEEN ? AND ? "
+            "ORDER BY d.work_date",
+            (code, code, start, end),
+        )
+
+        tech_capacity = float(manpower["tech_heads"] or 0) * shift
+        contractor_capacity = float(manpower["contractor_heads"] or 0) * shift
+        tech_normal = float(hours["tech_normal"] or 0)
+        contractor_normal = float(hours["cont_normal"] or 0)
+        supervisor_admin = 0.0
+        supervisor_target = 0.0
+        missing_manpower_days = 0
+        for row in supervisor_rows:
+            if row["supervisors"] is None:
+                missing_manpower_days += 1
+                continue
+            count = int(row["supervisors"] or 0)
+            supervisor_admin += max(0.0, count * shift - float(row["spv_hours"] or 0))
+            supervisor_target += count * supervisor_minimum
+
+        if not normal_days or missing_manpower_days:
+            supervisor_status = "Incomplete"
+        elif supervisor_admin >= supervisor_target:
+            supervisor_status = "Met"
+        else:
+            supervisor_status = "Below minimum"
+
+        if normal_days and int(manpower["days"] or 0) < normal_days:
+            notes.append(
+                f"{db.dept_en(code)}: daily manpower was entered for {int(manpower['days'] or 0)} "
+                f"of {normal_days} Normal days; capacity and supervisor compliance are incomplete."
+            )
+        if not normal_days:
+            notes.append(
+                f"{db.dept_en(code)}: no dates in this period were explicitly classified as Normal; "
+                "ordinary capacity and utilization are not calculated."
+            )
+
+        result = {
+            "dept": code,
+            "tech_hours": float(hours["tech"] or 0),
+            "tech_normal_hours": tech_normal,
+            "tech_capacity": tech_capacity,
+            "tech_utilization": _pct(tech_normal, tech_capacity),
+            "contractor_hours": float(hours["cont"] or 0),
+            "contractor_normal_hours": contractor_normal,
+            "contractor_capacity": contractor_capacity,
+            "contractor_utilization": _pct(contractor_normal, contractor_capacity),
+            "supervisor_hours": float(hours["spv"] or 0),
+            "supervisor_admin_hours": supervisor_admin,
+            "supervisor_admin_target": supervisor_target,
+            "supervisor_admin_status": supervisor_status,
+            "overtime_hours": float(hours["ot"] or 0),
+            "normal_days": normal_days,
+            "manpower_days": int(manpower["days"] or 0),
+        }
+        department_results.append(result)
+
+    def _sum(key):
+        return sum(item[key] for item in department_results)
+
+    total_tech_capacity = _sum("tech_capacity")
+    total_contractor_capacity = _sum("contractor_capacity")
+    total_tech_normal = _sum("tech_normal_hours")
+    total_contractor_normal = _sum("contractor_normal_hours")
+    total_admin = _sum("supervisor_admin_hours")
+    total_admin_target = _sum("supervisor_admin_target")
+    admin_status = (
+        "Incomplete" if any(item["supervisor_admin_status"] == "Incomplete"
+                             for item in department_results)
+        else "Met" if total_admin >= total_admin_target else "Below minimum"
+    )
+    totals = {
+        "tech_hours": _sum("tech_hours"),
+        "tech_capacity": total_tech_capacity,
+        "tech_utilization": _pct(total_tech_normal, total_tech_capacity),
+        "contractor_hours": _sum("contractor_hours"),
+        "contractor_capacity": total_contractor_capacity,
+        "contractor_utilization": _pct(total_contractor_normal, total_contractor_capacity),
+        "supervisor_hours": _sum("supervisor_hours"),
+        "supervisor_admin_hours": total_admin,
+        "supervisor_admin_target": total_admin_target,
+        "supervisor_admin_status": admin_status,
+        "overtime_hours": _sum("overtime_hours"),
+    }
+
+    title = "Maintenance Management Consolidated Period Report" if dept is None else "Maintenance Department Period Report"
+    label = f"{start} to {end}"
+    metrics = [
+        ("Regular technician hours (TECH)", round(totals["tech_hours"], 1)),
+        ("Available technician hours (including Rent; Normal days)", round(totals["tech_capacity"], 1)),
+        ("Technician utilization — Normal days (%)", totals["tech_utilization"] if totals["tech_utilization"] is not None else "—"),
+        ("Supervisor technical hours (SPV)", round(totals["supervisor_hours"], 1)),
+        ("Supervisor administrative hours", round(totals["supervisor_admin_hours"], 1)),
+        ("Supervisor administrative minimum", round(totals["supervisor_admin_target"], 1)),
+        ("Supervisor administrative compliance", totals["supervisor_admin_status"]),
+        ("Contractor hours (CONT)", round(totals["contractor_hours"], 1)),
+        ("Available contractor hours (Normal days)", round(totals["contractor_capacity"], 1)),
+        ("Contractor utilization — Normal days (%)", totals["contractor_utilization"] if totals["contractor_utilization"] is not None else "—"),
+        ("Overtime hours (OT)", round(totals["overtime_hours"], 1)),
+    ]
+    table = None
+    if dept is None:
+        table = {
+            "cols": ["Maintenance Department", "TECH Hours", "Available TECH Hours", "TECH Utilization %",
+                     "CONT Hours", "Available CONT Hours", "CONT Utilization %", "SPV Hours",
+                     "Supervisor Admin Hours", "Admin Minimum", "Admin Status", "OT Hours"],
+            "rows": [[
+                db.dept_en(item["dept"]), round(item["tech_hours"], 1), round(item["tech_capacity"], 1),
+                item["tech_utilization"] if item["tech_utilization"] is not None else "—",
+                round(item["contractor_hours"], 1), round(item["contractor_capacity"], 1),
+                item["contractor_utilization"] if item["contractor_utilization"] is not None else "—",
+                round(item["supervisor_hours"], 1), round(item["supervisor_admin_hours"], 1),
+                round(item["supervisor_admin_target"], 1), item["supervisor_admin_status"],
+                round(item["overtime_hours"], 1),
+            ] for item in department_results],
+        }
+    sections = [_sec("Manpower & hours", metrics,
+                     cols=table["cols"] if table else None,
+                     rows=table["rows"] if table else None,
+                     note=("Ordinary capacity and utilization include explicitly classified Normal days only. "
+                           "Non-working and unclassified dates are excluded; overtime remains a separate field."))]
+    return {
+        "dept": dept or "ALL-MAINT", "label": label, "title": title,
+        "start_date": start, "end_date": end,
+        "sections": sections, "notes": notes,
+        "departments": department_results, "totals": totals,
+    }
 
 
 # ----------------------------------------------------------------------------

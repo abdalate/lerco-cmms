@@ -49,7 +49,7 @@ def create_maintenance_page_renderers(
             st=st, pd=pd, date=date, db=db, role=role, maint_depts=maint_depts,
             select_department=select_department, manpower_labels=manpower_labels,
             render_kpi_cards=render_kpi_cards,
-            report_builder=report_builder, show_df=show_df,
+            report_builder=report_builder, show_df=show_df, actor_name=actor_name,
         )
 
     def page_planning_settings():

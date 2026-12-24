@@ -16,7 +16,9 @@ def render_daily_work_hours(
     approved_manpower = db.get_department_approved(dept)
     with st.expander("Manpower (Headcount)", expanded=False):
         st.caption(
-            "Record the actual technicians and supervisors available. Classify all "
+            "Record the actual technicians and supervisors available. Enter technicians received from "
+            "another department under Rent; the lending department records them under Other. Rent "
+            "is separate from the Approved headcount. Classify all "
             "remaining approved personnel under Leave, Absent, Sick, Training, Shift Rest, or Other. "
             "The combined distribution must equal the Approved total every day. Contractors are "
             "recorded separately and are not included in Approved."
@@ -48,12 +50,14 @@ def render_daily_work_hours(
     capacity = db.get_daily_labor_capacity(d, dept)
     if capacity["has_manpower"] and day_type and day_type["day_type"] == "NORMAL":
         render_kpi_cards(st, [
-            ("Technicians Present", capacity["technicians"], "Technicians recorded present for this date", "", "people"),
-            ("Regular Hours Capacity", f'{capacity["capacity"]:g} h', "Present technicians × standard daily hours", "", "hours"),
+            ("Technicians Present", capacity["technicians"], "Department technicians plus Rent technicians", "", "people"),
+            ("Regular Hours Capacity", f'{capacity["capacity"]:g} h', "(Department technicians + Rent) × standard daily hours", "", "hours"),
             ("Regular TECH Hours Used", f'{capacity["used"]:g} h', "Regular technician hours recorded", "", "hours"),
             ("Remaining Capacity", f'{capacity["remaining"]:g} h', "Available regular hours remaining", "", "hours"),
+            ("Supervisor Administrative Hours", f'{capacity["supervisor_admin_hours"]:g} h',
+             f"Minimum: {capacity['supervisor_admin_target']:g} h · {capacity['supervisor_admin_status'] or '—'}", "", "hours"),
         ])
-        available_personnel = capacity["technicians"] + capacity["supervisors"]
+        available_personnel = capacity["own_technicians"] + capacity["supervisors"]
         if available_personnel < approved_manpower:
             shortage = approved_manpower - available_personnel
             st.warning(

@@ -3,7 +3,7 @@
 
 def render_planning_settings(*, st, db, role, done):
     st.subheader("Planning Settings")
-    st.caption("Includes the continuous Work Order suspension alert threshold, reporting targets, manpower settings, and Job Card automatic closure.")
+    st.caption("Includes Planning-controlled workflow thresholds, reporting targets, and Job Card automatic closure. Plant-wide labor settings are available in Admin Control Panel.")
     with st.form("planning_settings_form", border=False):
         cur = {x["key"]: x for x in db.settings_all()}
         vals = {
