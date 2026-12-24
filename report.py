@@ -71,9 +71,13 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
     for n, row in enumerate(rows, 1):
         for k in tot:
             tot[k] += row[k] or 0
+        is_job_card = row.get("doc_type") == "JC"
+        job_status = (("Closed" if row["status"] == "C" else "Open")
+                      if is_job_card else row["status"])
+        achievement = None if is_job_card else f"{row['progress'] or 0}%"
         vals = [n, row["equip"], row["doc_no"], row["description"],
-                row["status"], row["start_date"], row["end_date"],
-                f"{row['progress'] or 0}%",
+                job_status, row["start_date"], row["end_date"],
+                achievement,
                 row["spv"] or None, row["tech"] or None,
                 row["ot"] or None, row["cont"] or None,
                 "*" if row["category"] == "PM" else None,
@@ -99,9 +103,10 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
     _box(ws, r, 4, r, 12)
 
     r += 2
-    ws.cell(r, 1, "Notes: Job Status: O=In Progress ; C=Completed ; P=Pending  -  "
-                  "Job Category: ( PM=Preventive ; CM=Corrective ; PD=Predictive ) "
-                  "Maintenance.").font = Font(italic=True, size=9)
+    ws.cell(r, 1, "Notes: Work Order Status: O=In Progress ; C=Completed ; P=Pending. "
+                  "Job Cards show Open/Closed only and have no achievement percentage. "
+                  "Job Category: PM=Preventive ; CM=Corrective ; PD=Predictive Maintenance."
+                  ).font = Font(italic=True, size=9)
 
     # Manpower headcount is retained and displayed for every day type.
     r += 2
