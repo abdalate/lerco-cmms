@@ -3806,7 +3806,7 @@ def daily_report(dept, report_date):
     rows = query(
         """
         SELECT j.doc_no, j.doc_type, j.tag_no, j.equipment_name, j.location,
-               j.description, j.status,
+               j.description, j.status, j.close_reason, j.auto_closed_at, j.completed_at,
                j.start_date, j.end_date, j.progress, j.category, j.cat_set,
                COALESCE(j.close_note, j.remarks) AS remarks,
                COALESCE(l.spv,0) AS spv, COALESCE(l.tech,0) AS tech,
@@ -3840,7 +3840,8 @@ def daily_report(dept, report_date):
         # and progress values. A requester return is a later state transition:
         # it reopens the job and caps its progress at 90%, including legacy returns
         # that did not store old/new values as separate progress events.
-        status = "P"
+        # Job Cards are Open when issued; they do not use WO Pending/In Progress states.
+        status = "O" if r["doc_type"] == "JC" else "P"
         progress = 0
         completion = None
         for event in events:
@@ -3866,10 +3867,22 @@ def daily_report(dept, report_date):
 
         if r["doc_type"] == "JC":
             progress = None
+            # Legacy JC closures may predate the dedicated closure event. Reconstruct
+            # their effective date from the persisted closure fields without changing
+            # the database or affecting dates before the closure.
+            if status != "C" and r["status"] == "C":
+                legacy_closed_at = (
+                    r.get("auto_closed_at") or r.get("completed_at")
+                    or r.get("end_date") or r.get("doc_date")
+                )
+                legacy_close_date = str(legacy_closed_at)[:10] if legacy_closed_at else None
+                if legacy_close_date and legacy_close_date <= d:
+                    status = "C"
+                    completion = legacy_close_date
 
-        # A newly issued job starts in Pending with zero progress until its first
-        # recorded status/progress change. Never use today's mutable row as history.
-        r["status"] = status or "P"
+        # WO history starts Pending; JC history starts Open. Never use today's
+        # mutable row as history except for legacy JC closures lacking an event.
+        r["status"] = status or ("O" if r["doc_type"] == "JC" else "P")
         r["progress"] = (None if r["doc_type"] == "JC"
                          else 100 if r["status"] == "C" else progress)
         r["end_date"] = completion if r["status"] == "C" else None
@@ -3904,6 +3917,10 @@ def job_stage(j, open_sr=0):
     """Return a requester-facing stage; Job Cards have only open/closed outcomes."""
     if j["doc_type"] == "JC":
         if j["status"] == "C":
+            if j.get("close_reason") == "AUTO":
+                return 6, "Closed automatically — legacy historical record"
+            if j.get("close_reason"):
+                return 6, "Closed — legacy historical record"
             return 6, "Closed by Production"
         return 4, "Open — awaiting Production closure"
     if j["status"] == "C":
