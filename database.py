@@ -1543,7 +1543,7 @@ def _wr_has_child_documents(conn, doc_no):
 
 
 def wr_review(doc_no, action, actor=None, reason=None):
-    """Planning review: study or return a new, unconverted request for correction."""
+    """Planning may study or return a new/studied, unconverted request for correction."""
     if actor == "PLN":
         _require_daily_workday_type(_today(), actor, "reviewing Work Requests")
     if is_wr_closed(doc_no):
@@ -1565,8 +1565,8 @@ def wr_review(doc_no, action, actor=None, reason=None):
                 raise ValueError("Return reason is required")
             if _wr_has_child_documents(conn, doc_no):
                 raise ValueError("A Work Request with issued supporting documents cannot be returned")
-            if w["status"] != "NEW":
-                raise ValueError("Only a new Work Request can be returned for correction")
+            if w["status"] not in ("NEW", "STUDY"):
+                raise ValueError("Only a new or studied Work Request can be returned for correction")
             conn.execute(
                 "UPDATE work_requests SET status='RETURNED', reject_reason=?, reviewed_at=? WHERE doc_no=?",
                 (reason.strip(), _stamp(), doc_no),
