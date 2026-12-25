@@ -11,10 +11,11 @@ def work_order_state(row, pending_since=None):
         return None, None
     if row.get("status") == "O":
         return "In Progress", "in_progress"
+    # A pending WO that has never started is a readiness hold, not a suspension.
+    if not row.get("start_date"):
+        return "Awaiting Execution Readiness", "awaiting_readiness"
     if pending_since:
-        return "Pending", "suspended"
-    if not row.get("stock_checked"):
-        return "New", "new"
+        return "Suspended", "suspended"
     return "Pending", "suspended"
 
 
