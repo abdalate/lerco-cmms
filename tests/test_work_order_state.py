@@ -29,6 +29,18 @@ def test_post_start_pending_is_a_suspended_work_order():
     assert work_order_state(row, active_pending_since(events))[1] == "suspended"
 
 
+def test_active_pending_event_tracks_latest_reason_and_clears_after_resume():
+    events = [
+        {"event": "JOB_PENDING", "note": "Initial obstacle", "ts": "2026-12-01 08:00"},
+        {"event": "JOB_PENDING", "note": "Updated obstacle", "ts": "2026-12-02 08:00"},
+    ]
+    from services.work_order_state import active_pending_event
+    assert active_pending_event(events)["note"] == "Updated obstacle"
+    assert active_pending_event(events + [
+        {"event": "JOB_STARTED", "note": "Execution resumed", "ts": "2026-12-03 08:00"}
+    ]) is None
+
+
 def test_pending_period_ends_when_materials_are_confirmed_and_work_starts():
     events = [
         {"event": "JOB_PENDING", "ts": "2026-12-01 08:00"},
