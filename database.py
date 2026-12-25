@@ -51,6 +51,11 @@ NUM_CODE = {"REF": "REF", "OM": "OM", "M": "M", "E": "E", "I": "I",
             "PLN": "PLN", "INSP": "INSP"}
 
 STATUS = {"P": "Pending", "O": "In Progress", "C": "Completed"}
+EXECUTION_READINESS_CATEGORIES = (
+    "Materials / Spare Parts", "Tools / Equipment", "Manpower",
+    "Permits / Safety", "Operating Conditions / Isolation",
+    "External Support", "Other",
+)
 # سبب إغلاق بطاقة العمل السريع قبل إنجازها (يغلقها قسم الصيانة، أو النظام آخر اليوم)
 JC_CLOSE_REASONS = {"PARTS": "Spare parts needed", "WELD": "Welding / hot work needed",
                     "EQUIP": "Crane / special equipment needed", "SCAFFOLD": "Scaffolding needed",
@@ -1284,12 +1289,15 @@ def get_job(doc_no):
     return r[0] if r else None
 
 
-def confirm_work_order_materials(doc_no, available, reason=None, actor=None):
-    """Record a material-availability decision and move the WO into its matching state."""
-    _require_daily_workday_type(_today(), actor, "confirming Work Order material availability")
+def confirm_work_order_materials(doc_no, available, reason=None, actor=None, category=None):
+    """Record execution readiness (legacy function name retained for compatibility)."""
+    _require_daily_workday_type(_today(), actor, "confirming Work Order execution readiness")
     reason = (reason or "").strip()
+    category = (category or "Materials / Spare Parts").strip()
+    if category not in EXECUTION_READINESS_CATEGORIES:
+        raise ValueError("Select a valid execution-readiness category")
     if not available and not reason:
-        raise ValueError("Enter the reason why the required materials are unavailable")
+        raise ValueError("Enter details explaining why the Work Order is not ready")
     with tx() as conn:
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
         if not job:
@@ -1314,12 +1322,13 @@ def confirm_work_order_materials(doc_no, available, reason=None, actor=None):
             )
             log_event(
                 conn, doc_no, "WO_MATERIALS_AVAILABLE", who,
-                "Required materials confirmed available",
-                field="Material availability", old_value="Unavailable" if not old_stock_checked else "Pending",
-                new_value="Available",
+                "Execution readiness confirmed: " + category,
+                field="Execution readiness: " + category,
+                old_value="Not ready" if not old_stock_checked else "Pending",
+                new_value="Ready",
             )
             if old_status != "O":
-                log_event(conn, doc_no, "JOB_STATUS", who, "Materials available — execution started",
+                log_event(conn, doc_no, "JOB_STATUS", who, "Execution readiness confirmed — execution started",
                           field="Status", old_value=old_status, new_value="O")
                 log_event(conn, doc_no, "JOB_STARTED", who, "Materials available — execution started",
                           field="Status", old_value=old_status, new_value="O")
@@ -1331,15 +1340,17 @@ def confirm_work_order_materials(doc_no, available, reason=None, actor=None):
             )
             log_event(
                 conn, doc_no, "WO_MATERIALS_UNAVAILABLE", who, reason,
-                field="Material availability", old_value="Available" if old_stock_checked else "Not confirmed",
-                new_value="Unavailable",
+                field="Execution readiness: " + category,
+                old_value="Ready" if old_stock_checked else "Not confirmed",
+                new_value="Not ready",
             )
             if old_status != "P" or old_stock_checked:
                 log_event(conn, doc_no, "JOB_STATUS", who, reason,
                           field="Status", old_value=old_status, new_value="P")
             log_event(conn, doc_no, "JOB_PENDING", who, reason,
-                      field="Material availability", old_value="Available" if old_stock_checked else old_status,
-                      new_value="Pending — materials unavailable")
+                      field="Execution readiness: " + category,
+                      old_value="Ready" if old_stock_checked else old_status,
+                      new_value="Pending — execution not ready")
 
 
 def set_stock_checked(doc_no, flag, actor=None):
@@ -1397,7 +1408,7 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
             if not float(hours_row["total"] or 0) and not reason:
                 raise ValueError("Enter a reason when completing a Work Order without recorded work hours on the completion date")
         if new_status == "O" and job["doc_type"] == "WO" and not job["stock_checked"]:
-            raise ValueError("Execution cannot start before confirming material availability")
+            raise ValueError("Execution cannot start before confirming execution readiness")
         start = job["start_date"] or (on_date if new_status in ("O", "C") else None)
         end = on_date if new_status == "C" else None
         if new_status == "C":
