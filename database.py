@@ -1351,8 +1351,8 @@ def set_stock_checked(doc_no, flag, actor=None):
             raise ValueError("Stock confirmation applies to Work Orders only")
         if not actor or actor != job["exec_dept"]:
             raise ValueError("Only the assigned maintenance department can update the stock check")
-        if job["accepted_date"] or job["auto_closed_at"]:
-            raise ValueError("Work Order is finally closed; it cannot be modified")
+        if job["accepted_date"] or job["auto_closed_at"] or job["status"] == "C":
+            raise ValueError("Completed or finally accepted Work Orders cannot be modified")
         new_flag = 1 if flag else 0
         old_flag = int(job["stock_checked"] or 0)
         if new_flag == old_flag:
