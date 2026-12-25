@@ -2275,6 +2275,37 @@ def test_new_work_request_can_be_returned_edited_and_resubmitted_same_number(tod
     assert "WR_RESUBMITTED" in events
 
 
+
+def test_studied_work_request_can_be_returned_for_correction(today):
+    wr = db.create_wr(today, "REF", "M", "Request under study",
+                      tag_no="WR-STUDY-RETURN-01", actor="REF")
+    db.wr_review(wr, "STUDY", "PLN")
+
+    with pytest.raises(ValueError, match="reason"):
+        db.wr_review(wr, "RETURN", "PLN", "")
+    db.wr_review(wr, "RETURN", "PLN", "Clarify the required maintenance scope")
+
+    returned = db.query(
+        "SELECT status, reject_reason FROM work_requests WHERE doc_no=?", (wr,)
+    )[0]
+    assert returned["status"] == "RETURNED"
+    assert returned["reject_reason"] == "Clarify the required maintenance scope"
+
+    events = [event["event"] for event in db.timeline(wr)]
+    assert "WR_STUDY" in events
+    assert "WR_RETURNED_FOR_CORRECTION" in events
+
+    same_number = db.update_returned_wr(
+        wr, {"description": "Clarified maintenance scope"}, "REF"
+    )
+    assert same_number == wr
+    resubmitted = db.query(
+        "SELECT status, description FROM work_requests WHERE doc_no=?", (wr,)
+    )[0]
+    assert resubmitted["status"] == "NEW"
+    assert resubmitted["description"] == "Clarified maintenance scope"
+
+
 def test_returned_work_request_can_be_cancelled_only_by_requester_with_reason(today):
     wr = db.create_wr(today, "REF", "M", "Request to cancel",
                       tag_no="WR-CANCEL-01", actor="REF")
