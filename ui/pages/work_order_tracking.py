@@ -27,7 +27,9 @@ def render_work_order_tracking(
         progress=None if job["doc_type"] == "JC" else job["progress"],
         category=fmt_category(job["category"] if job["cat_set"] else None),
         exec_dept=db.dept_en(job["exec_dept"]),
-        notes=display_work_order_note(job.get("remarks") or job.get("notes") or ""),
+        notes=display_work_order_note(
+            job.get("remarks") or job.get("notes") or "", job.get("status")
+        ),
     ) for job in with_equipment(jobs)]
 
     # Keep the tracking table focused on the fields needed for daily review.
