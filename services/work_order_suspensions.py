@@ -42,7 +42,7 @@ def suspension_periods(db, start_date, end_date, dept=None):
             "SELECT doc_no, ts, event, note, actor, field, old_value, new_value, id "
             "FROM events WHERE doc_no IN (" + placeholders + ") "
             "AND event IN ('JOB_STATUS','JOB_STARTED','JOB_REOPENED','JOB_PENDING',"
-            "'JOB_COMPLETED','JOB_RETURNED','JOB_ACCEPTED') ORDER BY ts, id",
+            "'WO_MATERIALS_UNAVAILABLE','JOB_COMPLETED','JOB_RETURNED','JOB_ACCEPTED') ORDER BY ts, id",
             tuple(chunk),
         )
         for event in events:
@@ -67,7 +67,7 @@ def suspension_periods(db, start_date, end_date, dept=None):
             if not when or when > cutoff:
                 continue
             name = event.get("event")
-            if name in ("JOB_STARTED", "JOB_REOPENED", "JOB_RETURNED"):
+            if name in ("JOB_STARTED", "JOB_REOPENED"):
                 if started_at is None:
                     started_at = when
                 status_at_cutoff = "O"
@@ -75,7 +75,7 @@ def suspension_periods(db, start_date, end_date, dept=None):
                     periods.append((active_start, when, active_reason))
                     active_start = None
                     active_reason = None
-            elif name == "JOB_PENDING":
+            elif name in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE"):
                 status_at_cutoff = "P"
                 if started_at is not None:
                     if active_start is None:
