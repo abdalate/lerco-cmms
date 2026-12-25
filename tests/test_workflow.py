@@ -184,6 +184,52 @@ def test_wr_to_wo_to_acceptance(today):
         db.set_job_status(wo, "O", 10, actor="M")
 
 
+def test_maintenance_can_only_reopen_completed_wo_on_completion_day(today, monkeypatch):
+    tomorrow = today + timedelta(days=1)
+    set_normal_workday(today)
+    set_normal_workday(tomorrow)
+
+    wr = db.create_wr(
+        today, "REF", "M", "Same-day Work Order correction",
+        tag_no="WO-SAME-DAY-REOPEN-01", actor="REF",
+    )
+    wo = db.create_job(
+        "WO", today, "M", "Same-day Work Order correction",
+        wr_no=wr, actor="PLN", requesting_dept="REF",
+        tag_no="WO-SAME-DAY-REOPEN-01",
+    )
+    db.set_stock_checked(wo, True, actor="M")
+    db.set_job_status(wo, "O", 40, actor="M")
+    db.set_job_status(wo, "C", 100, remarks="Initially marked complete", actor="M")
+
+    with pytest.raises(ValueError, match="reason when reopening"):
+        db.set_job_status(wo, "O", 90, actor="M")
+
+    db.set_job_status(
+        wo, "O", 90, remarks="Correcting the completion status today", actor="M"
+    )
+    assert db.get_job(wo)["status"] == "O"
+    assert any(event["event"] == "JOB_REOPENED" for event in db.timeline(wo))
+
+    db.set_job_status(wo, "C", 100, remarks="Completed again", actor="M")
+    next_day_time = datetime.combine(tomorrow, datetime.min.time()).replace(hour=9)
+    monkeypatch.setattr(db, "NOW_FN", lambda: next_day_time)
+
+    with pytest.raises(ValueError, match="only reopen a completed Work Order on the day"):
+        db.set_job_status(
+            wo, "O", 90, remarks="Attempted next-day reopening",
+            on_date=tomorrow, actor="M",
+        )
+
+    # The requester-return workflow remains available after the completion day.
+    db.accept_job(
+        wo, "REF", False,
+        "Additional corrective work is required",
+    )
+    assert db.get_job(wo)["status"] == "O"
+    assert db.get_job(wo)["completed_at"] is None
+
+
 def test_material_availability_decision_sets_pending_or_starts_execution(today):
     wr = db.create_wr(today, "REF", "M", "Material availability decision",
                       tag_no="MATERIAL-DECISION-01", actor="REF")
