@@ -60,7 +60,7 @@ JC_CLOSE_REASONS = {"PARTS": "Spare parts needed", "WELD": "Welding / hot work n
 # إعدادات التقارير الشهرية: المفتاح → (القيمة الافتراضية, الوصف)
 SETTINGS_DEFAULT = {
     "backlog_age_days": ("14", "Open Work Order age considered overdue (days)"),
-    "suspension_alert_days": ("14", "Continuous Work Order suspension alert threshold (days)"),
+    "suspension_alert_days": ("14", "Long Work Order suspension threshold (days)"),
     "response_target_h": ("24", "Planning response target to a Work Request (hours)"),
     "shift_hours": ("5", "Productive hours per worker per day (utilization)"),
     "supervisor_admin_min_hours": ("2", "Minimum daily administrative hours per supervisor"),
@@ -74,7 +74,7 @@ SETTINGS_DEFAULT = {
 
 # Plant-wide labor controls belong to the system administrator, not Planning.
 ADMIN_ONLY_SETTING_KEYS = frozenset({
-    "shift_hours", "supervisor_admin_min_hours", "util_target",
+    "shift_hours", "supervisor_admin_min_hours", "util_target", "suspension_alert_days",
 })
 
 # Priority-based Work Request SLA defaults. Values are administrator-controlled.
@@ -5959,6 +5959,33 @@ def set_setting(key, value, actor=None):
     with tx() as conn:
         conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key)"
                      " DO UPDATE SET value=excluded.value", (key, value))
+
+
+def admin_set_suspension_alert_days(admin_token, days):
+    """Update the long-suspension threshold using a live administrator session."""
+    try:
+        value = float(days)
+    except (TypeError, ValueError):
+        raise ValueError("Enter a valid number of days") from None
+    if not math.isfinite(value) or value < 1 or value > 3650:
+        raise ValueError("The threshold must be between 1 and 3650 days")
+    normalized = f"{value:.2f}".rstrip("0").rstrip(".")
+    with tx() as conn:
+        admin = _admin_session_row(conn, admin_token)
+        if not admin:
+            raise PermissionError("A valid administrator session is required")
+        old = conn.execute("SELECT value FROM settings WHERE key='suspension_alert_days'").fetchone()
+        old_value = old["value"] if old else SETTINGS_DEFAULT["suspension_alert_days"][0]
+        if str(old_value) == normalized:
+            return
+        conn.execute(
+            "INSERT INTO settings(key,value) VALUES('suspension_alert_days',?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (normalized,)
+        )
+        conn.execute(
+            "INSERT INTO admin_audit_log(username,action,old_value,new_value) VALUES(?,?,?,?)",
+            (admin["username"], "LONG_SUSPENSION_THRESHOLD_CHANGED", str(old_value), normalized)
+        )
 
 
 def admin_set_labor_settings(admin_token, *, shift_hours, util_target,
