@@ -162,7 +162,9 @@ def render_maintenance_home(
         ) or "—"
         description = job.get("description") or ""
         priority = job.get("priority") or "—"
-        notes = display_work_order_note(job.get("remarks") or job.get("notes") or "")
+        notes = display_work_order_note(
+            job.get("remarks") or job.get("notes") or "", job.get("status")
+        )
         follow_up_rows.append({
             "doc_no": doc_no,
             "date": job.get("doc_date") or "—",
