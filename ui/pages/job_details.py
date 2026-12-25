@@ -1,5 +1,7 @@
 """Work Order and Job Card detail rendering helpers."""
 
+from services.work_order_state import active_pending_event
+
 
 def active_job_return_event(events, doc_no):
     """Return the latest requester-return event unless a later completion resolved it."""
@@ -356,10 +358,30 @@ def create_job_detail_helpers(
             st.caption(" · ".join(details))
 
 
+    def _show_active_pending_reason(job):
+        """Show only the reason for the currently active Pending period."""
+        if job.get("doc_type") != "WO" or job.get("status") != "P":
+            return
+        event = active_pending_event(db.timeline(job["doc_no"]))
+        if not event:
+            return
+        field = str(event.get("field") or "")
+        category = field.split(":", 1)[1].strip() if ":" in field else None
+        reason = (event.get("note") or "").strip() or "No Pending reason was recorded."
+        st.warning(
+            "**Work Order Pending — execution suspended**\\n\\n"
+            + (f"**Reason category:** {category}\\n\\n" if category else "")
+            + f"**Suspension reason:** {reason}"
+        )
+        if event.get("ts"):
+            st.caption(f"Pending since: {event['ts']}")
+
+
     def _job_readonly(job):
         """Display a selected Work Order or Job Card in its document-specific read-only layout."""
         if job["doc_type"] == "WO":
             _render_job_overview(job)
+            _show_active_pending_reason(job)
     
             # Non-maintenance roles review inspection requirements without the
             # maintenance status workflow; only maintenance departments receive Status.
