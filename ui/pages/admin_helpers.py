@@ -144,6 +144,25 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
             except (ValueError, PermissionError) as exc:
                 st.error(str(exc))
 
+        st.subheader("Long Work Order Suspension")
+        st.caption("A Work Order is classified as Long Suspended only when execution has started and the current suspension exceeds this threshold.")
+        current_suspension_days = float(db.get_setting("suspension_alert_days"))
+        with st.form("admin_long_suspension_form"):
+            suspension_days = st.number_input(
+                "Long Suspended threshold (days)", min_value=1.0, max_value=3650.0,
+                step=1.0, value=current_suspension_days,
+            )
+            save_suspension_days = st.form_submit_button(
+                "Save Long Suspension Threshold", type="primary"
+            )
+        if save_suspension_days:
+            try:
+                db.admin_set_suspension_alert_days(admin_token, suspension_days)
+                st.success("Long suspension threshold saved.")
+                st.rerun()
+            except (ValueError, PermissionError) as exc:
+                st.error(str(exc))
+
         st.subheader("Work Request Attention SLA")
         st.caption(
             "Default response and processing limits by priority. "
