@@ -2317,3 +2317,19 @@ def test_unclassified_date_does_not_accept_work_hours(today):
     assert capacity["capacity"] == 0
     assert capacity["contractor_capacity"] == 0
     assert capacity["supervisor_capacity"] == 0
+
+
+def test_timeline_records_authenticated_department_username(today):
+    db.set_event_actor_identity(
+        "Refinery Supervisor", "REF", username="ref.supervisor"
+    )
+    try:
+        wr = db.create_wr(
+            today, "REF", "M", "Account identity audit test",
+            tag_no="ACCOUNT-AUDIT-IDENTITY-01", actor="REF",
+        )
+        events = db.timeline(wr)
+        assert events
+        assert events[-1]["actor"] == "Refinery Supervisor [ref.supervisor] — REF"
+    finally:
+        db.set_event_actor_identity(None, None, None)
