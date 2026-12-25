@@ -262,6 +262,7 @@ def test_material_availability_decision_sets_pending_or_starts_execution(today):
     started = db.get_job(wo)
     assert started["status"] == "O"
     assert started["stock_checked"] == 1
+    assert started["remarks"] in (None, "")
     events = db.timeline(wo)
     assert any(event["event"] == "WO_MATERIALS_AVAILABLE" for event in events)
     assert any(event["event"] == "JOB_STARTED" for event in events)
