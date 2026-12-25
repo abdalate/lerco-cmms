@@ -104,16 +104,18 @@ def _continuous_pending_starts(db, jobs):
     ]
     if not candidates:
         return {}
-    placeholders = ",".join("?" for _ in candidates)
-    events = db.query(
-        f"SELECT doc_no, ts, event, field FROM events "
-        f"WHERE doc_no IN ({placeholders}) "
-        "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED') "
-        "ORDER BY ts, id",
-        tuple(candidates),
-    )
     active = {}
-    for event in events:
+    for offset in range(0, len(candidates), 400):
+        chunk = candidates[offset:offset + 400]
+        placeholders = ",".join("?" for _ in chunk)
+        events = db.query(
+            f"SELECT doc_no, ts, event, field FROM events "
+            f"WHERE doc_no IN ({placeholders}) "
+            "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED') "
+            "ORDER BY ts, id",
+            tuple(chunk),
+        )
+        for event in events:
         doc_no = event["doc_no"]
         if event["event"] in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE"):
             # Material-unavailable events are also a reliable fallback for older
@@ -185,15 +187,17 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         if row.get("status") == "P" and row.get("doc_no")
     ]
     if pending_documents:
-        placeholders = ",".join("?" for _ in pending_documents)
-        pending_events = db.query(
-            f"SELECT doc_no,ts,event,field,note,actor FROM events "
-            f"WHERE doc_no IN ({placeholders}) "
-            "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED') ORDER BY ts,id",
-            tuple(pending_documents),
-        )
         active_pending = {}
-        for event in pending_events:
+        for offset in range(0, len(pending_documents), 400):
+            chunk = pending_documents[offset:offset + 400]
+            placeholders = ",".join("?" for _ in chunk)
+            pending_events = db.query(
+                f"SELECT doc_no,ts,event,field,note,actor FROM events "
+                f"WHERE doc_no IN ({placeholders}) "
+                "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED') ORDER BY ts,id",
+                tuple(chunk),
+            )
+            for event in pending_events:
             doc_no = event.get("doc_no")
             if event.get("event") in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE"):
                 active_pending[doc_no] = event
