@@ -218,6 +218,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         )
         completed = sum(1 for row in dept_jobs if row.get("status") == "C")
         department_work_orders[dept] = {
+            "awaiting_execution_readiness": awaiting_material_confirmation,
             "awaiting_material_confirmation": awaiting_material_confirmation,
             "in_progress": in_progress,
             "suspended": suspended,
@@ -797,6 +798,9 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
     return {
         "new_work_requests": new_work_requests,
         "under_study": under_study,
+        "awaiting_execution_readiness": sum(
+            counts["awaiting_execution_readiness"] for counts in department_work_orders.values()
+        ),
         "awaiting_material_confirmation": sum(
             counts["awaiting_material_confirmation"] for counts in department_work_orders.values()
         ),
@@ -822,6 +826,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             ),
         },
         "work_order_counts": {
+            "awaiting_execution_readiness": sum(x["awaiting_execution_readiness"] for x in department_work_orders.values()),
             "awaiting_material_confirmation": sum(x["awaiting_material_confirmation"] for x in department_work_orders.values()),
             "in_progress": sum(x["in_progress"] for x in department_work_orders.values()),
             "suspended": sum(x["suspended"] for x in department_work_orders.values()),
