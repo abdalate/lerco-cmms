@@ -2,7 +2,7 @@ from services.work_order_state import active_pending_since, work_order_state
 
 
 def test_new_work_order_waits_for_material_availability_confirmation():
-    assert work_order_state({"status": "P", "stock_checked": 0})[1] == "new"
+    assert work_order_state({"status": "P", "stock_checked": 0})[1] == "awaiting_readiness"
 
 
 def test_pre_start_readiness_hold_is_not_a_suspension():
