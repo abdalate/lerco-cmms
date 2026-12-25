@@ -318,9 +318,11 @@ def _maint(D, y, m):
     if long_rows:
         sections.append(_sec(
             "Work Orders Suspended After Execution Started",
-            cols=["WO", "WR", "Start Date", "Suspension Start", "Duration (days)", "Status", "Reason"],
+            cols=["WO", "WR", "Start Date", "Suspension Start", "Suspension End",
+                  "Duration (days)", "Suspension Count", "Status", "Reason"],
             rows=[[row["doc_no"], row["wr_no"] or "—", row["start_date"],
-                   row["suspension_start"], row["duration_days"], row["status"],
+                   row["suspension_start"], row["suspension_end"] or "Still suspended",
+                   row["duration_days"], row["suspension_count"], row["status"],
                    row["reason"]] for row in long_rows],
             note="Only suspension periods after recorded execution start are included. Pre-start readiness holds are excluded."
         ))
@@ -539,10 +541,10 @@ def maintenance_period_report(start_date, end_date, dept=None):
         sections.append(_sec(
             "Long Suspended Work Orders — Execution Started",
             cols=["WO", "WR", "Executing Department", "Start Date", "Suspension Start",
-                  "Suspension End", "Duration (days)", "Reason", "Status"],
+                  "Suspension End", "Duration (days)", "Suspension Count", "Reason", "Status"],
             rows=[[row["doc_no"], row["wr_no"] or "—", db.dept_en(row["exec_dept"]),
                    row["start_date"], row["suspension_start"], row["suspension_end"] or "Still suspended",
-                   row["duration_days"], row["reason"], row["status"]] for row in long_rows],
+                   row["duration_days"], row["suspension_count"], row["reason"], row["status"]] for row in long_rows],
             note="Includes suspension periods overlapping the selected reporting dates. Work Orders not yet started are excluded."
         ))
 
@@ -693,10 +695,11 @@ def _plan(y, m):
         sections.append(_sec(
             "Long Suspended Work Orders — Management Overview",
             cols=["WO", "WR", "Executing Department", "Start Date", "Suspension Start",
-                  "Duration (days)", "Reason", "Status"],
+                  "Suspension End", "Duration (days)", "Suspension Count", "Reason", "Status"],
             rows=[[row["doc_no"], row["wr_no"] or "—", db.dept_en(row["exec_dept"]),
-                   row["start_date"], row["suspension_start"], row["duration_days"],
-                   row["reason"], row["status"]] for row in long_suspended_rows],
+                   row["start_date"], row["suspension_start"],
+                   row["suspension_end"] or "Still suspended", row["duration_days"],
+                   row["suspension_count"], row["reason"], row["status"]] for row in long_suspended_rows],
             note="Only periods after execution started are counted; pre-start readiness holds are excluded."
         ))
 
