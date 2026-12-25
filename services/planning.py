@@ -116,14 +116,12 @@ def _continuous_pending_starts(db, jobs):
             tuple(chunk),
         )
         for event in events:
-        doc_no = event["doc_no"]
-        if event["event"] in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE"):
-            # Material-unavailable events are also a reliable fallback for older
-            # records where the generic JOB_PENDING event is absent.
-            if doc_no not in active:
-                active[doc_no] = event.get("ts")
-        elif event["event"] in ("JOB_STARTED", "JOB_REOPENED"):
-            active.pop(doc_no, None)
+            doc_no = event["doc_no"]
+            if event["event"] in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE"):
+                if doc_no not in active:
+                    active[doc_no] = event.get("ts")
+            elif event["event"] in ("JOB_STARTED", "JOB_REOPENED"):
+                active.pop(doc_no, None)
     return active
 
 
@@ -198,11 +196,11 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
                 tuple(chunk),
             )
             for event in pending_events:
-            doc_no = event.get("doc_no")
-            if event.get("event") in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE"):
-                active_pending[doc_no] = event
-            elif event.get("event") in ("JOB_STARTED", "JOB_REOPENED"):
-                active_pending.pop(doc_no, None)
+                doc_no = event.get("doc_no")
+                if event.get("event") in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE"):
+                    active_pending[doc_no] = event
+                elif event.get("event") in ("JOB_STARTED", "JOB_REOPENED"):
+                    active_pending.pop(doc_no, None)
         pending_event_details = active_pending
 
     department_work_orders = {}
