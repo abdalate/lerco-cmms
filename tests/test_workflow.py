@@ -1154,6 +1154,9 @@ def test_legacy_automatic_pending_note_is_shortened_for_display_and_keeps_date_i
         "on normal workday 2026-12-22."
     )
     assert display_work_order_note(legacy) == "No work hours recorded"
+    assert display_work_order_note(legacy, "O") == ""
+    assert display_work_order_note("No work hours recorded", "O") == ""
+    assert display_work_order_note(legacy, "P") == "No work hours recorded"
     assert display_work_order_event_note(legacy) == (
         "Automatically moved to Pending — no work hours recorded on 2026-12-22."
     )
