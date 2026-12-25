@@ -687,6 +687,19 @@ def _plan(y, m):
             (f"Older than {age_lim:g} days", aged),
             ("Planned work — PM+PD share of Work Order hours (%)", planned if planned is not None else "—")]),
     ]
+    suspended_rows = suspension_periods(db, s, e)
+    long_suspended_rows = [row for row in suspended_rows if row["long_suspended"]]
+    if long_suspended_rows:
+        sections.append(_sec(
+            "Long Suspended Work Orders — Management Overview",
+            cols=["WO", "WR", "Executing Department", "Start Date", "Suspension Start",
+                  "Duration (days)", "Reason", "Status"],
+            rows=[[row["doc_no"], row["wr_no"] or "—", db.dept_en(row["exec_dept"]),
+                   row["start_date"], row["suspension_start"], row["duration_days"],
+                   row["reason"], row["status"]] for row in long_suspended_rows],
+            note="Only periods after execution started are counted; pre-start readiness holds are excluded."
+        ))
+
     if jc:
         sections.append(_sec(
             "Job Cards (issued directly by Production — outside Planning workflow)",
