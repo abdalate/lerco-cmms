@@ -93,8 +93,8 @@ def render_work_order_tracking(
                             if pending_field.startswith("Execution readiness:") else None
                         )
                         st.warning(
-                            "**Current Pending / Suspension Reason**\\n\\n"
-                            + (f"**Category:** {pending_category}\\n\\n" if pending_category else "")
+                            "**Current Pending / Suspension Reason**\n\n"
+                            + (f"**Category:** {pending_category}\n\n" if pending_category else "")
                             + (pending_event.get("note") or "No reason was recorded.")
                         )
                         if pending_event.get("ts"):
