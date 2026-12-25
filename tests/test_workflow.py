@@ -661,7 +661,7 @@ def test_daily_report_replays_requester_return_and_recompletion(today, monkeypat
     db.set_stock_checked(wo, True, actor="M")
 
     for work_day in (day_two, day_three):
-        db.set_daily_workday_type(work_day, "NORMAL", "M", "M")
+        set_normal_workday(work_day)
 
     def set_clock(work_day, hour=9):
         fixed_now = datetime.combine(work_day, datetime.min.time()).replace(hour=hour)
