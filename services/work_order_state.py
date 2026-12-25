@@ -3,9 +3,17 @@
 import re
 
 
-def display_work_order_note(note):
-    """Shorten the legacy automatic no-hours note in current WO remarks."""
+def display_work_order_note(note, status=None):
+    """Format current WO notes and hide stale automatic holds after resumption."""
     value = str(note or "").strip()
+    if str(status or "").upper() == "O" and (
+        value == "No work hours recorded"
+        or re.match(
+            r"^Automatically moved to Pending:\\s*no work hours were recorded "
+            r"on normal workday \\d{4}-\\d{2}-\\d{2}\\.?$", value, re.IGNORECASE
+        )
+    ):
+        return ""
     match = re.match(
         r"^Automatically moved to Pending:\s*no work hours were recorded "
         r"on normal workday (\d{4}-\d{2}-\d{2})\.?$", value, re.IGNORECASE
