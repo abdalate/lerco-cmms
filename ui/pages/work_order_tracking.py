@@ -1,6 +1,6 @@
 """Work order and job card tracking page."""
 
-from services.work_order_state import active_pending_event
+from services.work_order_state import active_pending_event, display_work_order_note
 
 
 def render_work_order_tracking(
@@ -25,7 +25,7 @@ def render_work_order_tracking(
         progress=None if job["doc_type"] == "JC" else job["progress"],
         category=fmt_category(job["category"] if job["cat_set"] else None),
         exec_dept=db.dept_en(job["exec_dept"]),
-        notes=job.get("remarks") or job.get("notes") or "",
+        notes=display_work_order_note(job.get("remarks") or job.get("notes") or ""),
     ) for job in with_equipment(jobs)]
 
     # Keep the tracking table focused on the fields needed for daily review.
