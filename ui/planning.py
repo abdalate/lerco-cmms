@@ -4,6 +4,7 @@ from datetime import date
 import pandas as pd
 
 from ui.theme import apply_planning_theme
+from services.work_order_state import active_pending_event
 
 _PRIORITY_CELL = {
     "Emergency": ("#FF4C4C", "#FFFFFF", "#8F1D1D"),
@@ -138,6 +139,9 @@ def _render_selected_details(st, db, selected):
         st.warning("The selected document could not be loaded.")
         return
     record = dict(record_rows[0])
+    history = db.timeline(doc_no) if kind in ("WO", "SR", "TIR") else db.query(
+        "SELECT ts,event,note,actor,field,new_value FROM events WHERE doc_no=? ORDER BY ts,id", (doc_no,)
+    )
     left, right = st.columns(2, gap="large")
 
     def field(label, value):
@@ -165,10 +169,19 @@ def _render_selected_details(st, db, selected):
         field("Status", selected.get("status") or record.get("status"))
         field("Priority", selected.get("priority") or record.get("priority"))
         field("Last Update", record.get("updated_at") or record.get("completed_at") or record.get("doc_date"))
+        if kind == "WO" and record.get("status") == "P":
+            pending_event = active_pending_event(history)
+            if pending_event:
+                pending_field = str(pending_event.get("field") or "")
+                pending_category = (
+                    pending_field.split(":", 1)[1].strip()
+                    if ":" in pending_field else None
+                )
+                if pending_category:
+                    field("Pending Reason Category", pending_category)
+                field("Current Pending Reason", pending_event.get("note"))
+                field("Pending Since", pending_event.get("ts"))
         st.markdown("**Timeline**")
-        history = db.timeline(doc_no) if kind in ("WO", "SR", "TIR") else db.query(
-            "SELECT ts,event,note,actor FROM events WHERE doc_no=? ORDER BY ts,id", (doc_no,)
-        )
         if history:
             for event in history[-12:]:
                 label = str(event.get("event") or "Update").replace("_", " ").title()
