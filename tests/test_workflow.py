@@ -268,6 +268,27 @@ def test_material_availability_decision_sets_pending_or_starts_execution(today):
     assert any(event["event"] == "JOB_STARTED" for event in events)
 
 
+def test_pending_reason_is_cleared_from_current_work_order_when_resumed(today):
+    set_normal_workday(today)
+    wr = db.create_wr(today, "REF", "M", "Pending reason lifecycle",
+                      tag_no="PENDING-REASON-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Pending reason lifecycle",
+                       wr_no=wr, actor="PLN", requesting_dept="REF",
+                       tag_no="PENDING-REASON-01")
+    db.confirm_work_order_materials(wo, True, actor="M")
+    reason = "Waiting for operating unit isolation"
+    db.set_job_status(wo, "P", progress=25, remarks=reason, actor="M")
+    assert db.get_job(wo)["remarks"] == reason
+
+    db.set_job_status(wo, "O", progress=25, remarks=reason, actor="M")
+    resumed = db.get_job(wo)
+    assert resumed["status"] == "O"
+    assert resumed["remarks"] in (None, "")
+    events = db.timeline(wo)
+    assert any(event["event"] == "JOB_PENDING" and event["note"] == reason for event in events)
+    assert any(event["event"] == "JOB_STARTED" for event in events)
+
+
 def test_execution_readiness_categories_are_validated_and_logged(today):
     wr = db.create_wr(today, "REF", "M", "Readiness category",
                       tag_no="READINESS-CATEGORY-01", actor="REF")
