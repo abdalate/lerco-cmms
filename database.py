@@ -19,11 +19,12 @@ from datetime import date, datetime, timedelta
 _EVENT_ACTOR_IDENTITY = ContextVar("lerco_event_actor_identity", default=None)
 
 
-def set_event_actor_identity(display_name=None, dept=None):
-    """Set the authenticated display identity used when writing timeline events."""
+def set_event_actor_identity(display_name=None, dept=None, username=None):
+    """Set the authenticated account identity used when writing timeline events."""
     name = " ".join((display_name or "").split())
     code = (dept or "").strip()
-    _EVENT_ACTOR_IDENTITY.set((name, code) if name and code else None)
+    account = (username or "").strip().lower()
+    _EVENT_ACTOR_IDENTITY.set((name, account, code) if name and code else None)
 
 
 DB_PATH = os.environ.get(
@@ -870,9 +871,10 @@ def log_event(conn, doc_no, event, actor=None, note=None, field=None,
               old_value=None, new_value=None):
     identity = _EVENT_ACTOR_IDENTITY.get()
     if identity:
-        display_name, dept = identity
+        display_name, username, dept = identity
+        account_label = f"{display_name} [{username}]" if username else display_name
         if actor is None or actor in (display_name, dept):
-            actor = f"{display_name} — {dept}"
+            actor = f"{account_label} — {dept}"
     # Self-heal older Streamlit-cached sessions whose init_db() ran before this migration.
     # SQLite permits these additive ALTER TABLE operations inside the caller's transaction.
     _migrate_event_details(conn)
