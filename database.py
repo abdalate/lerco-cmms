@@ -1457,14 +1457,14 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
                       old_value=old if old != new_status else old_remarks,
                       new_value=new_status if old != new_status else reason)
         elif new_status == "O" and old != "O":
-            if old == "P":
-                # The previous Pending reason is retained in JOB_PENDING history;
-                # do not carry it forward as the current execution note.
-                start_note = reason or f"{prog}%"
-                log_event(conn, doc_no, "JOB_STARTED", who, start_note,
+            if old == "C":
+                log_event(conn, doc_no, "JOB_REOPENED", who, reason or None,
                           field="Status", old_value=old, new_value=new_status)
             else:
-                log_event(conn, doc_no, "JOB_REOPENED", who, reason or None,
+                # Starting from a newly issued or Pending WO is a start, not a reopen.
+                # The previous Pending reason remains in JOB_PENDING history.
+                start_note = reason or f"{prog}%"
+                log_event(conn, doc_no, "JOB_STARTED", who, start_note,
                           field="Status", old_value=old, new_value=new_status)
         # A reason entered as part of a status transition belongs to that transition.
         # Otherwise, record an independent remarks edit (including clearing the field).
@@ -3209,16 +3209,20 @@ def _reconcile_workday_type_correction(work_date, old_type, new_type, admin_user
         return
 
     if new_type == "NON_WORKING":
-        auto_reason = (
+        legacy_auto_reason = (
             f"Automatically moved to Pending: no work hours were recorded "
             f"on normal workday {day}."
         )
+        auto_event_note = (
+            f"Automatically moved to Pending — no work hours recorded on {day}."
+        )
+        auto_reasons = (legacy_auto_reason, auto_event_note)
         candidates = query(
             "SELECT j.doc_no,j.progress,j.remarks FROM jobs j "
             "WHERE j.doc_type='WO' AND j.status='P' "
             "AND EXISTS (SELECT 1 FROM events e WHERE e.doc_no=j.doc_no "
-            "AND e.event='JOB_PENDING' AND e.actor='SYSTEM' AND e.note=?)",
-            (auto_reason,),
+            "AND e.event='JOB_PENDING' AND e.actor='SYSTEM' AND e.note IN (?,?))",
+            auto_reasons,
         )
         restored = 0
         with tx() as conn:
@@ -3232,7 +3236,7 @@ def _reconcile_workday_type_correction(work_date, old_type, new_type, admin_user
                 ).fetchone()
                 if (
                     not flow or flow["event"] != "JOB_PENDING"
-                    or flow["actor"] != "SYSTEM" or flow["note"] != auto_reason
+                    or flow["actor"] != "SYSTEM" or flow["note"] not in auto_reasons
                 ):
                     continue
 
@@ -3253,10 +3257,13 @@ def _reconcile_workday_type_correction(work_date, old_type, new_type, admin_user
                         progress = 0
 
                 remarks = (job["remarks"] or "").strip()
-                if remarks == auto_reason:
+                if remarks in auto_reasons or remarks == "No work hours recorded":
                     remarks = ""
-                elif remarks.endswith(" | " + auto_reason):
-                    remarks = remarks[:-(len(auto_reason) + 3)].rstrip()
+                else:
+                    for auto_reason in auto_reasons:
+                        if remarks.endswith(" | " + auto_reason):
+                            remarks = remarks[:-(len(auto_reason) + 3)].rstrip()
+                            break
 
                 changed = conn.execute(
                     "UPDATE jobs SET status='O',progress=?,remarks=?,"
