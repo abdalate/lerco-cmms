@@ -20,6 +20,7 @@ import json
 from datetime import date, datetime, timedelta
 
 import database as db
+from services.work_order_suspensions import suspension_periods
 
 # index weights (% of the index) per department kind
 WEIGHTS = {
@@ -312,6 +313,18 @@ def _maint(D, y, m):
             ("Jobs returned by requester (rework)", rw),
             ("Spare parts issued / returned", f"{sp['q'] or 0:g} / {sp['r'] or 0:g}")]),
     ]
+    suspension_rows = suspension_periods(db, s, e, D)
+    long_rows = [row for row in suspension_rows if row["long_suspended"]]
+    if long_rows:
+        sections.append(_sec(
+            "Work Orders Suspended After Execution Started",
+            cols=["WO", "WR", "Start Date", "Suspension Start", "Duration (days)", "Status", "Reason"],
+            rows=[[row["doc_no"], row["wr_no"] or "—", row["start_date"],
+                   row["suspension_start"], row["duration_days"], row["status"],
+                   row["reason"]] for row in long_rows],
+            note="Only suspension periods after recorded execution start are included. Pre-start readiness holds are excluded."
+        ))
+
     if rep:
         sections.append(_sec("Repeated failures (3 or more corrective jobs in the month)",
                              cols=["Equipment", "Jobs"], rows=[[r["eq"], r["n"]] for r in rep]))
@@ -520,6 +533,19 @@ def maintenance_period_report(start_date, end_date, dept=None):
                      rows=table["rows"] if table else None,
                      note=("Ordinary capacity and utilization include explicitly classified Normal days only. "
                            "Non-working and unclassified dates are excluded; overtime remains a separate field."))]
+    suspension_rows = suspension_periods(db, start, end, dept)
+    long_rows = [row for row in suspension_rows if row["long_suspended"]]
+    if long_rows:
+        sections.append(_sec(
+            "Long Suspended Work Orders — Execution Started",
+            cols=["WO", "WR", "Executing Department", "Start Date", "Suspension Start",
+                  "Suspension End", "Duration (days)", "Reason", "Status"],
+            rows=[[row["doc_no"], row["wr_no"] or "—", db.dept_en(row["exec_dept"]),
+                   row["start_date"], row["suspension_start"], row["suspension_end"] or "Still suspended",
+                   row["duration_days"], row["reason"], row["status"]] for row in long_rows],
+            note="Includes suspension periods overlapping the selected reporting dates. Work Orders not yet started are excluded."
+        ))
+
     return {
         "dept": dept or "ALL-MAINT", "label": label, "title": title,
         "start_date": start, "end_date": end,
