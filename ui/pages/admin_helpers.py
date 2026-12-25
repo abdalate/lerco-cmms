@@ -145,7 +145,7 @@ def create_admin_helpers(st, pd, db, ROLES, MAINT):
                 st.error(str(exc))
 
         st.subheader("Long Work Order Suspension")
-        st.caption("A Work Order is classified as Long Suspended only when execution has started and the current suspension exceeds this threshold.")
+        st.caption("A Work Order is classified as Long Suspended when execution has started and its suspension reaches this threshold.")
         current_suspension_days = float(db.get_setting("suspension_alert_days"))
         with st.form("admin_long_suspension_form"):
             suspension_days = st.number_input(
