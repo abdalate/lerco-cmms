@@ -254,7 +254,7 @@ def test_material_availability_decision_sets_pending_or_starts_execution(today):
     )
     assert any(
         event["event"] == "JOB_PENDING"
-        and event["field"] == "Material availability"
+        and event["field"] == "Execution readiness: Materials / Spare Parts"
         for event in events
     )
 
@@ -265,6 +265,30 @@ def test_material_availability_decision_sets_pending_or_starts_execution(today):
     events = db.timeline(wo)
     assert any(event["event"] == "WO_MATERIALS_AVAILABLE" for event in events)
     assert any(event["event"] == "JOB_STARTED" for event in events)
+
+
+def test_execution_readiness_categories_are_validated_and_logged(today):
+    wr = db.create_wr(today, "REF", "M", "Readiness category", actor="REF")
+    wo = db.create_job("WO", today, "M", "Readiness category",
+                       wr_no=wr, actor="PLN", requesting_dept="REF")
+    with pytest.raises(ValueError, match="valid execution-readiness category"):
+        db.confirm_work_order_materials(
+            wo, False, reason="Crane is not available", actor="M", category="Invalid"
+        )
+
+    reason = "Required lifting equipment has not been mobilized"
+    db.confirm_work_order_materials(
+        wo, False, reason=reason, actor="M", category="Tools / Equipment"
+    )
+    pending = db.get_job(wo)
+    assert pending["status"] == "P"
+    assert pending["stock_checked"] == 0
+    assert pending["remarks"] == reason
+    events = db.timeline(wo)
+    blocked = next(event for event in events if event["event"] == "WO_MATERIALS_UNAVAILABLE")
+    assert blocked["field"] == "Execution readiness: Tools / Equipment"
+    assert blocked["new_value"] == "Not ready"
+    assert blocked["note"] == reason
 
 
 def test_planning_needs_attention_shows_material_pending_reason(today):
@@ -285,7 +309,7 @@ def test_planning_needs_attention_shows_material_pending_reason(today):
     )
     alert = next(item for item in model["needs_attention"]
                  if item.get("reference") == wo)
-    assert "materials unavailable" in alert["reason"].lower()
+    assert "execution not ready" in alert["reason"].lower()
     assert alert["notes"] == reason
     assert alert["duration_days"] is not None
 
