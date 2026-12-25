@@ -1,4 +1,5 @@
 from services.work_order_state import active_pending_since, work_order_state
+from services.work_order_suspensions import suspension_periods
 
 
 def test_new_work_order_waits_for_material_availability_confirmation():
@@ -52,3 +53,71 @@ def test_work_order_completed_acceptance_and_closed_states():
     assert work_order_state({"status": "C"})[1] == "awaiting_acceptance"
     assert work_order_state({"status": "C", "accepted_date": "2026-12-04"}) == (None, None)
     assert work_order_state({"status": "C", "close_reason": "review"})[1] == "needs_planning_review"
+
+
+
+class _SuspensionDb:
+    def __init__(self, jobs, events, threshold=14):
+        self.jobs = jobs
+        self.events = events
+        self.threshold = threshold
+
+    def query(self, sql, params=()):
+        if "SELECT * FROM jobs" in sql:
+            return self.jobs
+        if "FROM events" in sql:
+            allowed = set(params)
+            return [event for event in self.events if event["doc_no"] in allowed]
+        raise AssertionError(f"Unexpected query: {sql}")
+
+    def get_setting(self, key):
+        assert key == "suspension_alert_days"
+        return str(self.threshold)
+
+
+def test_pre_start_readiness_pending_is_not_a_suspension():
+    from datetime import date, timedelta
+
+    today = date.today()
+    start = today - timedelta(days=30)
+    events = [
+        {"doc_no": "WO-1", "ts": f"{start} 08:00:00", "event": "JOB_PENDING",
+         "note": "No permit", "actor": "M", "field": "Execution readiness: Permits / Safety", "id": 1},
+    ]
+    fake = _SuspensionDb([{
+        "doc_no": "WO-1", "doc_type": "WO", "doc_date": start.isoformat(),
+        "exec_dept": "M", "wr_no": "WR-1", "description": "Test", "status": "P",
+    }], events, threshold=1)
+    assert suspension_periods(fake, start, today) == []
+
+
+def test_suspension_periods_replay_history_as_of_month_end_and_keep_repeats():
+    from datetime import date, timedelta
+
+    end = date.today() - timedelta(days=1)
+    start = end - timedelta(days=30)
+    events = [
+        {"doc_no": "WO-2", "ts": f"{start} 08:00:00", "event": "JOB_STARTED",
+         "note": "Execution started", "actor": "M", "id": 1},
+        {"doc_no": "WO-2", "ts": f"{start + timedelta(days=2)} 08:00:00", "event": "JOB_PENDING",
+         "note": "First interruption", "actor": "M", "id": 2},
+        {"doc_no": "WO-2", "ts": f"{start + timedelta(days=4)} 08:00:00", "event": "JOB_STARTED",
+         "note": "Resumed", "actor": "M", "id": 3},
+        {"doc_no": "WO-2", "ts": f"{start + timedelta(days=10)} 08:00:00", "event": "JOB_PENDING",
+         "note": "Second interruption", "actor": "M", "id": 4},
+        {"doc_no": "WO-2", "ts": f"{end + timedelta(days=2)} 08:00:00", "event": "JOB_STARTED",
+         "note": "Resumed after report period", "actor": "M", "id": 5},
+    ]
+    fake = _SuspensionDb([{
+        "doc_no": "WO-2", "doc_type": "WO", "doc_date": start.isoformat(),
+        "exec_dept": "M", "wr_no": "WR-2", "description": "Historical test", "status": "O",
+    }], events, threshold=5)
+    rows = suspension_periods(fake, start, end)
+    assert len(rows) == 1
+    assert rows[0]["suspension_start"] == f"{start + timedelta(days=10)} 08:00"
+    assert rows[0]["duration_days"] >= 19
+    assert rows[0]["suspension_count"] == 2
+    # The later resume is outside the report range; historical state remains Pending.
+    assert rows[0]["status"] == "P"
+    assert rows[0]["reason"] == "Second interruption"
+    assert rows[0]["suspension_end"] is None
