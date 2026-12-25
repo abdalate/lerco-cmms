@@ -1303,9 +1303,9 @@ def confirm_work_order_materials(doc_no, available, reason=None, actor=None, cat
         if not job:
             raise ValueError("Work Order does not exist")
         if job["doc_type"] != "WO":
-            raise ValueError("Material availability confirmation applies to Work Orders only")
+            raise ValueError("Execution readiness confirmation applies to Work Orders only")
         if not actor or actor != job["exec_dept"]:
-            raise ValueError("Only the assigned maintenance department can confirm material availability")
+            raise ValueError("Only the assigned maintenance department can confirm execution readiness")
         if job["accepted_date"] or job["auto_closed_at"] or job["status"] == "C":
             raise ValueError("Completed or finally accepted Work Orders cannot be modified")
         old_status = job["status"]
