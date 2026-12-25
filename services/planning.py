@@ -109,9 +109,9 @@ def _continuous_pending_starts(db, jobs):
         chunk = numbers[offset:offset + 400]
         placeholders = ",".join("?" for _ in chunk)
         events = db.query(
-            f"SELECT doc_no, ts, event FROM events "
+            f"SELECT doc_no, ts, event, new_value FROM events "
             f"WHERE doc_no IN ({placeholders}) "
-            "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED') "
+            "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED','JOB_STATUS') "
             "ORDER BY ts, id",
             tuple(chunk),
         )
@@ -123,12 +123,16 @@ def _continuous_pending_starts(db, jobs):
         history = events_by_doc.get(doc_no, [])
         has_start_event = any(
             event.get("event") in ("JOB_STARTED", "JOB_REOPENED")
+            or (event.get("event") == "JOB_STATUS" and event.get("new_value") == "O")
             for event in history
         )
         started = bool(row.get("start_date")) and not has_start_event
         for event in history:
             name = event.get("event")
-            if name in ("JOB_STARTED", "JOB_REOPENED"):
+            if (
+                name in ("JOB_STARTED", "JOB_REOPENED")
+                or (name == "JOB_STATUS" and event.get("new_value") == "O")
+            ):
                 started = True
                 active.pop(doc_no, None)
             elif name in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE") and started:
