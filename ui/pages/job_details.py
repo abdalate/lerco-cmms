@@ -497,6 +497,7 @@ def create_job_detail_helpers(
             return
         if job["doc_type"] == "WO":
             _render_job_overview(job)
+            _show_active_pending_reason(job)
             _show_active_job_return_reason(job)
         else:
             _render_job_card_overview(job)
