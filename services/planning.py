@@ -90,38 +90,50 @@ def _work_request_cancel_attention(event, today):
 
 
 def _continuous_pending_starts(db, jobs):
-    """Return the start timestamp of each currently pending WO suspension.
+    """Return the active suspension start for each currently pending WO.
 
-    Only a WO with a recorded execution start can have a suspension clock.
-    Pre-start readiness holds are deliberately excluded. Editing a reason does
-    not reset the clock; JOB_STARTED/JOB_REOPENED ends the active period.
+    Timeline events establish whether execution had actually started. A
+    pre-start readiness hold is ignored; legacy rows with a start_date but no
+    start event are supported as already-started work.
     """
-    candidates = [
-        row["doc_no"] for row in jobs
-        if row.get("doc_type") == "WO"
-        and row.get("status") == "P"
-        and row.get("start_date")
-    ]
+    candidates = {
+        row["doc_no"]: row for row in jobs
+        if row.get("doc_type") == "WO" and row.get("status") == "P"
+        and row.get("doc_no")
+    }
     if not candidates:
         return {}
-    active = {}
-    for offset in range(0, len(candidates), 400):
-        chunk = candidates[offset:offset + 400]
+    events_by_doc = {}
+    numbers = list(candidates)
+    for offset in range(0, len(numbers), 400):
+        chunk = numbers[offset:offset + 400]
         placeholders = ",".join("?" for _ in chunk)
         events = db.query(
-            f"SELECT doc_no, ts, event, field FROM events "
+            f"SELECT doc_no, ts, event FROM events "
             f"WHERE doc_no IN ({placeholders}) "
             "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED') "
             "ORDER BY ts, id",
             tuple(chunk),
         )
         for event in events:
-            doc_no = event["doc_no"]
-            if event["event"] in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE"):
+            events_by_doc.setdefault(event["doc_no"], []).append(event)
+
+    active = {}
+    for doc_no, row in candidates.items():
+        history = events_by_doc.get(doc_no, [])
+        has_start_event = any(
+            event.get("event") in ("JOB_STARTED", "JOB_REOPENED")
+            for event in history
+        )
+        started = bool(row.get("start_date")) and not has_start_event
+        for event in history:
+            name = event.get("event")
+            if name in ("JOB_STARTED", "JOB_REOPENED"):
+                started = True
+                active.pop(doc_no, None)
+            elif name in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE") and started:
                 if doc_no not in active:
                     active[doc_no] = event.get("ts")
-            elif event["event"] in ("JOB_STARTED", "JOB_REOPENED"):
-                active.pop(doc_no, None)
     return active
 
 
