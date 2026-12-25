@@ -504,7 +504,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             else "other"
         ) if pending_detail else None
         pending_reason = (
-            pending_detail.get("note") if pending_reason_type == "materials_unavailable"
+            pending_detail.get("note") if pending_reason_type == "readiness_blocked"
             else row.get("remarks") or row.get("notes") or "—"
         )
         open_work_orders.append({
