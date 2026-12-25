@@ -188,15 +188,10 @@ def render_maintenance_home(
         elif _work_order_state(job)[1] == "awaiting_readiness":
             attention_status = "New — Awaiting Execution Readiness"
             state_start = _event_date(history, "WO_ISSUED") or job.get("doc_date")
-        elif (
-            _work_order_state(job)[1] == "suspended"
-            and active_pending_event
-            and (
-                active_pending_event.get("field") == "Material availability"
-                or str(active_pending_event.get("field") or "").startswith("Execution readiness:")
-            )
-        ):
-            attention_status = "Execution Readiness Blocked — Suspended"
+        elif _work_order_state(job)[1] == "suspended" and active_pending_event:
+            # A WO that has already started can be suspended for any reason,
+            # not only an initial execution-readiness blocker.
+            attention_status = "Execution Suspended"
             state_start = active_pending_event.get("ts")
             attention_notes = active_pending_event.get("note") or notes
 
