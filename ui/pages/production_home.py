@@ -449,7 +449,10 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
                 stamp = event.get("ts") or "—"
                 label = str(event.get("event") or "Update").replace("_", " ").title()
                 note = (event.get("note") or "").strip()
+                actor = (event.get("actor") or "").strip()
                 st.markdown(f"- **{stamp}** — {label}" + (f": {note}" if note else ""))
+                if actor:
+                    st.caption(f"Recorded by: {actor}")
         else:
             st.caption("No timeline entries recorded.")
 
