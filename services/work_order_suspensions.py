@@ -67,7 +67,10 @@ def suspension_periods(db, start_date, end_date, dept=None):
             if not when or when > cutoff:
                 continue
             name = event.get("event")
-            if name in ("JOB_STARTED", "JOB_REOPENED"):
+            if (
+                name in ("JOB_STARTED", "JOB_REOPENED")
+                or (name == "JOB_STATUS" and event.get("new_value") == "O")
+            ):
                 if started_at is None:
                     started_at = when
                 status_at_cutoff = "O"
@@ -93,7 +96,7 @@ def suspension_periods(db, start_date, end_date, dept=None):
                 status_at_cutoff = "C"
             elif name == "JOB_STATUS":
                 new_status = event.get("new_value")
-                if new_status in ("P", "O", "C"):
+                if new_status in ("P", "C"):
                     status_at_cutoff = new_status
 
         if active_start is not None:
