@@ -5,8 +5,19 @@ def test_new_work_order_waits_for_material_availability_confirmation():
     assert work_order_state({"status": "P", "stock_checked": 0})[1] == "new"
 
 
-def test_material_unavailable_pending_is_a_suspended_work_order():
-    row = {"status": "P", "stock_checked": 0}
+def test_pre_start_readiness_hold_is_not_a_suspension():
+    row = {"status": "P", "stock_checked": 0, "start_date": None}
+    events = [{
+        "event": "JOB_PENDING",
+        "field": "Material availability",
+        "note": "Required gasket is not available",
+        "ts": "2026-12-01 08:00",
+    }]
+    assert work_order_state(row, active_pending_since(events))[1] == "awaiting_readiness"
+
+
+def test_post_start_pending_is_a_suspended_work_order():
+    row = {"status": "P", "stock_checked": 1, "start_date": "2026-11-30"}
     events = [{
         "event": "JOB_PENDING",
         "field": "Material availability",
@@ -32,7 +43,7 @@ def test_automatic_pending_and_material_pending_share_pending_state():
     material_events = [
         {"event": "JOB_PENDING", "field": "Material availability", "ts": "2026-12-01 08:00"}
     ]
-    row = {"status": "P", "stock_checked": 1}
+    row = {"status": "P", "stock_checked": 1, "start_date": "2026-11-30"}
     assert work_order_state(row, active_pending_since(automatic_events))[1] == "suspended"
     assert work_order_state(row, active_pending_since(material_events))[1] == "suspended"
 
