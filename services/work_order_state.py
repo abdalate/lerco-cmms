@@ -9,8 +9,8 @@ def display_work_order_note(note, status=None):
     if str(status or "").upper() == "O" and (
         value == "No work hours recorded"
         or re.match(
-            r"^Automatically moved to Pending:\\s*no work hours were recorded "
-            r"on normal workday \\d{4}-\\d{2}-\\d{2}\\.?$", value, re.IGNORECASE
+            r"^Automatically moved to Pending:\s*no work hours were recorded "
+            r"on normal workday \d{4}-\d{2}-\d{2}\.?$", value, re.IGNORECASE
         )
     ):
         return ""
