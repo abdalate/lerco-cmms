@@ -1,6 +1,8 @@
 """Work order and job card tracking page."""
 
-from services.work_order_state import active_pending_event, display_work_order_note
+from services.work_order_state import (
+    active_pending_event, display_work_order_event_note, display_work_order_note,
+)
 
 
 def render_work_order_tracking(
@@ -95,7 +97,7 @@ def render_work_order_tracking(
                         st.warning(
                             "**Current Pending / Suspension Reason**\n\n"
                             + (f"**Category:** {pending_category}\n\n" if pending_category else "")
-                            + (pending_event.get("note") or "No reason was recorded.")
+                            + (display_work_order_event_note(pending_event.get("note")) or "No reason was recorded.")
                         )
                         if pending_event.get("ts"):
                             st.caption(f"Pending since: {pending_event['ts']}")
