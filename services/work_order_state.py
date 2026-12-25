@@ -19,6 +19,20 @@ def work_order_state(row, pending_since=None):
     return "Pending", "suspended"
 
 
+def active_pending_event(events):
+    """Return the latest reason for the current Pending state, or None after resume."""
+    active = None
+    for event in events or []:
+        name = event.get("event")
+        if name in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE"):
+            active = event
+        elif name in ("JOB_STARTED", "JOB_REOPENED") or (
+            name == "JOB_STATUS" and event.get("new_value") == "O"
+        ):
+            active = None
+    return active
+
+
 def active_pending_since(events):
     """Return the start of the current pending period from ordered document events."""
     pending_since = None
