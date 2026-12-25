@@ -39,6 +39,9 @@ def test_active_pending_event_tracks_latest_reason_and_clears_after_resume():
     assert active_pending_event(events + [
         {"event": "JOB_STARTED", "note": "Execution resumed", "ts": "2026-12-03 08:00"}
     ]) is None
+    assert active_pending_event(events + [
+        {"event": "JOB_STATUS", "new_value": "O", "ts": "2026-12-03 08:00"}
+    ]) is None
 
 
 def test_pending_period_ends_when_materials_are_confirmed_and_work_starts():
