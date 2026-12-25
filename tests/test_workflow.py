@@ -1133,6 +1133,35 @@ def test_service_request_completion_checks_hours_on_completion_date_only(today):
 
 
 
+def test_work_order_start_from_new_records_job_started_with_transition_reason(today):
+    wr = db.create_wr(today, "REF", "M", "Timeline initial start", tag_no="TL-WO-START-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "Timeline initial start", wr_no=wr,
+                       actor="PLN", requesting_dept="REF", tag_no="TL-WO-START-01")
+    db.set_stock_checked(wo, True, "M")
+    db.set_job_status(wo, "O", 25, remarks="Permit released", actor="M")
+    events = db.timeline(wo)
+    started = [event for event in events if event["event"] == "JOB_STARTED"]
+    assert started and "Permit released" in started[-1]["note"]
+    assert not [event for event in events if event["event"] == "JOB_REOPENED"]
+    assert not [event for event in events if event["event"] == "JOB_STATUS"]
+
+
+def test_legacy_automatic_pending_note_is_shortened_for_display_and_keeps_date_in_timeline():
+    from services.work_order_state import display_work_order_event_note, display_work_order_note
+
+    legacy = (
+        "Automatically moved to Pending: no work hours were recorded "
+        "on normal workday 2026-12-22."
+    )
+    assert display_work_order_note(legacy) == "No work hours recorded"
+    assert display_work_order_event_note(legacy) == (
+        "Automatically moved to Pending — no work hours recorded on 2026-12-22."
+    )
+    assert display_work_order_note("Waiting for operating unit isolation") == (
+        "Waiting for operating unit isolation"
+    )
+
+
 def test_work_order_remarks_and_status_transitions_are_logged_without_duplicates(today):
     wr = db.create_wr(today, "REF", "M", "Timeline transitions", tag_no="TL-WO-01", actor="REF")
     wo = db.create_job("WO", today, "M", "Timeline transitions", wr_no=wr,
