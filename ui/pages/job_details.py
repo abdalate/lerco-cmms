@@ -491,7 +491,12 @@ def create_job_detail_helpers(
             _job_tir(job)
             if job["doc_type"] == "WO":
                 if not job.get("stock_checked"):
-                    st.info("Confirm execution readiness before starting this Work Order.")
+                    already_started = bool(job.get("start_date"))
+                    st.info(
+                        "Confirm execution readiness again before resuming this Work Order."
+                        if already_started else
+                        "Confirm execution readiness before starting this Work Order."
+                    )
                     readiness_category = st.selectbox(
                         "Readiness requirement / obstacle category",
                         db.EXECUTION_READINESS_CATEGORIES,
@@ -504,13 +509,20 @@ def create_job_detail_helpers(
                     )
                     ready_col, blocked_col = st.columns(2)
                     with ready_col:
-                        if st.button("Execution Ready — Start Work", type="primary",
-                                     key=f"execution_ready_{no}"):
+                        if st.button(
+                            "Execution Ready — Resume Work" if already_started
+                            else "Execution Ready — Start Work",
+                            type="primary", key=f"execution_ready_{no}",
+                        ):
                             try:
                                 db.confirm_work_order_materials(
                                     no, True, actor=ROLE, category=readiness_category
                                 )
-                                st.session_state["_flash"] = "Execution readiness confirmed — Work Order started"
+                                st.session_state["_flash"] = (
+                                    "Execution readiness confirmed — Work Order resumed"
+                                    if already_started else
+                                    "Execution readiness confirmed — Work Order started"
+                                )
                                 rerun_current_page()
                             except ValueError as e:
                                 st.error(str(e))
