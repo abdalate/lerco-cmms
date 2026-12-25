@@ -1,5 +1,6 @@
 from services.work_order_state import active_pending_since, work_order_state
 from services.work_order_suspensions import suspension_periods
+from services.planning import _continuous_pending_starts
 
 
 def test_new_work_order_waits_for_execution_readiness_confirmation():
@@ -73,6 +74,41 @@ class _SuspensionDb:
     def get_setting(self, key):
         assert key == "suspension_alert_days"
         return str(self.threshold)
+
+
+def test_planning_suspension_clock_starts_only_after_execution_and_resets_on_resume():
+    from datetime import date, timedelta
+
+    today = date.today()
+    day1 = today - timedelta(days=12)
+    day2 = today - timedelta(days=8)
+    day3 = today - timedelta(days=4)
+    events = [
+        {"doc_no": "WO-3", "ts": f"{day1} 08:00:00", "event": "JOB_PENDING"},
+        {"doc_no": "WO-3", "ts": f"{day1} 09:00:00", "event": "JOB_STARTED"},
+        {"doc_no": "WO-3", "ts": f"{day2} 08:00:00", "event": "JOB_PENDING"},
+        {"doc_no": "WO-3", "ts": f"{day2} 10:00:00", "event": "JOB_STARTED"},
+        {"doc_no": "WO-3", "ts": f"{day3} 08:00:00", "event": "JOB_PENDING"},
+    ]
+    fake = _SuspensionDb([], events)
+    job = {
+        "doc_no": "WO-3", "doc_type": "WO", "status": "P",
+        "start_date": day1.isoformat(),
+    }
+    assert _continuous_pending_starts(fake, [job]) == {
+        "WO-3": f"{day3} 08:00:00"
+    }
+
+
+def test_planning_does_not_count_pre_start_pending_even_if_old_reason_event_exists():
+    from datetime import date, timedelta
+
+    day = date.today() - timedelta(days=30)
+    fake = _SuspensionDb([], [{
+        "doc_no": "WO-4", "ts": f"{day} 08:00:00", "event": "JOB_PENDING",
+    }])
+    job = {"doc_no": "WO-4", "doc_type": "WO", "status": "P", "start_date": None}
+    assert _continuous_pending_starts(fake, [job]) == {}
 
 
 def test_pre_start_readiness_pending_is_not_a_suspension():
