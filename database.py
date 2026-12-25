@@ -1297,7 +1297,7 @@ def confirm_work_order_materials(doc_no, available, reason=None, actor=None, cat
     if category not in EXECUTION_READINESS_CATEGORIES:
         raise ValueError("Select a valid execution-readiness category")
     if not available and not reason:
-        raise ValueError("Enter details explaining why the Work Order is not ready")
+        raise ValueError("A reason with details is required to explain why the Work Order is not ready")
     with tx() as conn:
         job = conn.execute("SELECT * FROM jobs WHERE doc_no=?", (doc_no,)).fetchone()
         if not job:
