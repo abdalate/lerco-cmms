@@ -422,7 +422,9 @@ def create_job_detail_helpers(
                 st.write(job.get("close_note"))
             if job.get("remarks"):
                 st.caption("Notes")
-                st.write(display_work_order_note(job.get("remarks")))
+                current_note = display_work_order_note(job.get("remarks"), job.get("status"))
+                if current_note:
+                    st.write(current_note)
     
         with hours_tab:
             rows = db.query(
