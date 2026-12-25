@@ -105,9 +105,10 @@ def suspension_periods(db, start_date, end_date, dept=None):
         for began, ended, reason_event in periods:
             if began > cutoff or ended < range_start:
                 continue
-            duration = max(0, int((ended - began).total_seconds() // 86400))
-            if duration < threshold:
+            duration_exact = max(0.0, (ended - began).total_seconds() / 86400)
+            if duration_exact < threshold:
                 continue
+            duration = round(duration_exact, 1)
             relevant.append({
                 "doc_no": job["doc_no"],
                 "exec_dept": job.get("exec_dept"),
@@ -118,7 +119,7 @@ def suspension_periods(db, start_date, end_date, dept=None):
                 "suspension_end": ended.strftime("%Y-%m-%d %H:%M") if ended < cutoff else None,
                 "duration_days": duration,
                 "long_suspended": True,
-                "reason": (reason_event or {}).get("note") or "No suspension reason recorded",
+                "reason": (reason_event or {}).get("note") or job.get("remarks") or "No suspension reason recorded",
                 "actor": (reason_event or {}).get("actor") or "",
                 "status": status_at_cutoff,
             })
