@@ -350,7 +350,7 @@ def render_work_request_review(
                     st.caption("This Work Request is closed and cannot receive additional documents.")
                 else:
                     done_st = w.get("doc_status") in ("CONVERTED", "SERVICE") or bool(jobs or srs or tirs)
-                    if w.get("doc_status") == "NEW" and not (jobs or srs or tirs):
+                    if w.get("doc_status") in ("NEW", "STUDY") and not (jobs or srs or tirs):
                         if st.button("Return to Requester for Correction", type="secondary",
                                      key="wr_return_" + w["doc_no"]):
                             dlg_reject(w["doc_no"])
