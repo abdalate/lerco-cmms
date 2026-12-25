@@ -491,30 +491,38 @@ def create_job_detail_helpers(
             _job_tir(job)
             if job["doc_type"] == "WO":
                 if not job.get("stock_checked"):
-                    st.info("Confirm material availability before starting this Work Order.")
-                    material_reason = st.text_area(
-                        "Reason materials are unavailable (required for Pending)",
-                        value=job.get("remarks") or "",
-                        key=f"material_reason_{no}",
+                    st.info("Confirm execution readiness before starting this Work Order.")
+                    readiness_category = st.selectbox(
+                        "Readiness requirement / obstacle category",
+                        db.EXECUTION_READINESS_CATEGORIES,
+                        key=f"readiness_category_{no}",
                     )
-                    available_col, unavailable_col = st.columns(2)
-                    with available_col:
-                        if st.button("Materials Available — Start Work", type="primary",
-                                     key=f"materials_available_{no}"):
+                    readiness_reason = st.text_area(
+                        "Details explaining why execution is not ready (required for Pending)",
+                        value=job.get("remarks") or "",
+                        key=f"readiness_reason_{no}",
+                    )
+                    ready_col, blocked_col = st.columns(2)
+                    with ready_col:
+                        if st.button("Execution Ready — Start Work", type="primary",
+                                     key=f"execution_ready_{no}"):
                             try:
-                                db.confirm_work_order_materials(no, True, actor=ROLE)
-                                st.session_state["_flash"] = "Materials confirmed — Work Order started"
+                                db.confirm_work_order_materials(
+                                    no, True, actor=ROLE, category=readiness_category
+                                )
+                                st.session_state["_flash"] = "Execution readiness confirmed — Work Order started"
                                 rerun_current_page()
                             except ValueError as e:
                                 st.error(str(e))
-                    with unavailable_col:
-                        if st.button("Materials Unavailable — Set Pending",
-                                     key=f"materials_unavailable_{no}"):
+                    with blocked_col:
+                        if st.button("Not Ready — Set Pending",
+                                     key=f"execution_not_ready_{no}"):
                             try:
                                 db.confirm_work_order_materials(
-                                    no, False, reason=material_reason, actor=ROLE
+                                    no, False, reason=readiness_reason, actor=ROLE,
+                                    category=readiness_category,
                                 )
-                                st.session_state["_flash"] = "Work Order set to Pending"
+                                st.session_state["_flash"] = "Work Order set to Pending — execution not ready"
                                 rerun_current_page()
                             except ValueError as e:
                                 st.error(str(e))
