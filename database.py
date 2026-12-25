@@ -1405,6 +1405,16 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
         else:
             prog = job["progress"] or 0
         reopen = 1 if (old == "C" and new_status != "C") else 0
+        if reopen:
+            completed_on = (job["completed_at"] or job["end_date"] or "")[:10]
+            today = NOW_FN().date().isoformat()
+            if completed_on != today:
+                raise ValueError(
+                    "Maintenance can only reopen a completed Work Order on the day it was completed; "
+                    "after that, the requesting department must return it"
+                )
+            if not reason:
+                raise ValueError("Enter a reason when reopening a completed Work Order")
         completed_at = (NOW_FN().isoformat(timespec="seconds")
                         if new_status == "C" and old != "C" else job["completed_at"])
         if reopen:
