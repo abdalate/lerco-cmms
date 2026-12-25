@@ -2,7 +2,7 @@ from services.work_order_state import active_pending_since, work_order_state
 from services.work_order_suspensions import suspension_periods
 
 
-def test_new_work_order_waits_for_material_availability_confirmation():
+def test_new_work_order_waits_for_execution_readiness_confirmation():
     assert work_order_state({"status": "P", "stock_checked": 0})[1] == "awaiting_readiness"
 
 
@@ -10,7 +10,7 @@ def test_pre_start_readiness_hold_is_not_a_suspension():
     row = {"status": "P", "stock_checked": 0, "start_date": None}
     events = [{
         "event": "JOB_PENDING",
-        "field": "Material availability",
+        "field": "Execution readiness: Materials / Spare Parts",
         "note": "Required gasket is not available",
         "ts": "2026-12-01 08:00",
     }]
