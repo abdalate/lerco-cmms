@@ -39,7 +39,7 @@ def suspension_periods(db, start_date, end_date, dept=None):
     results = []
     for job in jobs:
         history = by_doc.get(job["doc_no"], [])
-        started = bool(job.get("start_date"))
+        started = False
         active = None
         periods = []
         for event in history:
