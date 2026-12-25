@@ -268,9 +268,11 @@ def test_material_availability_decision_sets_pending_or_starts_execution(today):
 
 
 def test_execution_readiness_categories_are_validated_and_logged(today):
-    wr = db.create_wr(today, "REF", "M", "Readiness category", actor="REF")
+    wr = db.create_wr(today, "REF", "M", "Readiness category",
+                      tag_no="READINESS-CATEGORY-01", actor="REF")
     wo = db.create_job("WO", today, "M", "Readiness category",
-                       wr_no=wr, actor="PLN", requesting_dept="REF")
+                       wr_no=wr, actor="PLN", requesting_dept="REF",
+                       tag_no="READINESS-CATEGORY-01")
     with pytest.raises(ValueError, match="valid execution-readiness category"):
         db.confirm_work_order_materials(
             wo, False, reason="Crane is not available", actor="M", category="Invalid"
