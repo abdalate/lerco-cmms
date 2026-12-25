@@ -33,17 +33,20 @@ def suspension_periods(db, start_date, end_date, dept=None):
         return []
 
     numbers = [job["doc_no"] for job in jobs]
-    placeholders = ",".join("?" for _ in numbers)
-    events = db.query(
-        "SELECT doc_no, ts, event, note, actor, field, old_value, new_value, id "
-        "FROM events WHERE doc_no IN (" + placeholders + ") "
-        "AND event IN ('JOB_STATUS','JOB_STARTED','JOB_REOPENED','JOB_PENDING',"
-        "'JOB_COMPLETED','JOB_RETURNED','JOB_ACCEPTED') ORDER BY ts, id",
-        tuple(numbers),
-    )
     events_by_doc = {}
-    for event in events:
-        events_by_doc.setdefault(event["doc_no"], []).append(event)
+    # Keep each event query below SQLite's bound-parameter limit.
+    for offset in range(0, len(numbers), 400):
+        chunk = numbers[offset:offset + 400]
+        placeholders = ",".join("?" for _ in chunk)
+        events = db.query(
+            "SELECT doc_no, ts, event, note, actor, field, old_value, new_value, id "
+            "FROM events WHERE doc_no IN (" + placeholders + ") "
+            "AND event IN ('JOB_STATUS','JOB_STARTED','JOB_REOPENED','JOB_PENDING',"
+            "'JOB_COMPLETED','JOB_RETURNED','JOB_ACCEPTED') ORDER BY ts, id",
+            tuple(chunk),
+        )
+        for event in events:
+            events_by_doc.setdefault(event["doc_no"], []).append(event)
 
     try:
         threshold = max(1.0, float(db.get_setting("suspension_alert_days") or 14))
