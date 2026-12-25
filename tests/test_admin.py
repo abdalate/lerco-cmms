@@ -37,11 +37,13 @@ def test_long_suspension_threshold_is_admin_controlled_and_audited():
     with pytest.raises(ValueError):
         db.admin_set_suspension_alert_days(token, float("inf"))
 
+    original = db.get_setting("suspension_alert_days")
     db.admin_set_suspension_alert_days(token, 21.5)
     assert float(db.get_setting("suspension_alert_days")) == 21.5
     audit = db.admin_audit_log()
     assert audit[0]["action"] == "LONG_SUSPENSION_THRESHOLD_CHANGED"
     assert audit[0]["new_value"] == "21.5"
+    db.admin_set_suspension_alert_days(token, original)
 
     db.admin_logout(token)
     with pytest.raises(PermissionError):
