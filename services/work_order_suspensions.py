@@ -92,6 +92,8 @@ def suspension_periods(db, start_date, end_date, dept=None):
                     periods.append((active_start, when, active_reason))
                     active_start = None
                     active_reason = None
+            elif name == "JOB_RETURNED":
+                status_at_cutoff = "O"
             elif name == "JOB_ACCEPTED":
                 status_at_cutoff = "C"
             elif name == "JOB_STATUS":
