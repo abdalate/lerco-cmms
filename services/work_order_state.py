@@ -1,5 +1,31 @@
 """Shared work-order state classification used by department and Planning Home views."""
 
+import re
+
+
+def display_work_order_note(note):
+    """Shorten the legacy automatic no-hours note in current WO remarks."""
+    value = str(note or "").strip()
+    match = re.match(
+        r"^Automatically moved to Pending:\s*no work hours were recorded "
+        r"on normal workday (\d{4}-\d{2}-\d{2})\.?$", value, re.IGNORECASE
+    )
+    if match:
+        return "No work hours recorded"
+    return value
+
+
+def display_work_order_event_note(note):
+    """Keep the workday date in Timeline while using a concise event description."""
+    value = str(note or "").strip()
+    match = re.match(
+        r"^Automatically moved to Pending:\s*no work hours were recorded "
+        r"on normal workday (\d{4}-\d{2}-\d{2})\.?$", value, re.IGNORECASE
+    )
+    if match:
+        return f"Automatically moved to Pending — no work hours recorded on {match.group(1)}."
+    return value
+
 
 def work_order_state(row, pending_since=None):
     """Return (display label, state key) for the current work-order state."""
