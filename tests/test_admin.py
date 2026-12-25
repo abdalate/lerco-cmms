@@ -22,6 +22,32 @@ def test_admin_bootstrap_login_and_approved_audit():
         db.set_department_approved("M", 15, token)
 
 
+def test_long_suspension_threshold_is_admin_controlled_and_audited():
+    try:
+        db.create_admin_account("admin", "CorrectHorseBattery12")
+    except ValueError:
+        pass
+    token = db.admin_login("admin", "CorrectHorseBattery12")
+    assert token
+
+    with pytest.raises(PermissionError):
+        db.admin_set_suspension_alert_days(None, 21)
+    with pytest.raises(ValueError):
+        db.admin_set_suspension_alert_days(token, 0)
+    with pytest.raises(ValueError):
+        db.admin_set_suspension_alert_days(token, float("inf"))
+
+    db.admin_set_suspension_alert_days(token, 21.5)
+    assert float(db.get_setting("suspension_alert_days")) == 21.5
+    audit = db.admin_audit_log()
+    assert audit[0]["action"] == "LONG_SUSPENSION_THRESHOLD_CHANGED"
+    assert audit[0]["new_value"] == "21.5"
+
+    db.admin_logout(token)
+    with pytest.raises(PermissionError):
+        db.admin_set_suspension_alert_days(token, 14)
+
+
 def test_department_daily_entry_cannot_change_approved():
     try:
         db.create_admin_account("admin", "CorrectHorseBattery12")
