@@ -1,3 +1,5 @@
+from services.work_order_state import display_work_order_note
+
 """Work Order and Job Card detail rendering helpers."""
 
 
@@ -420,7 +422,7 @@ def create_job_detail_helpers(
                 st.write(job.get("close_note"))
             if job.get("remarks"):
                 st.caption("Notes")
-                st.write(job.get("remarks"))
+                st.write(display_work_order_note(job.get("remarks")))
     
         with hours_tab:
             rows = db.query(
