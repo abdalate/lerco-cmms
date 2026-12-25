@@ -92,14 +92,15 @@ def _work_request_cancel_attention(event, today):
 def _continuous_pending_starts(db, jobs):
     """Return the start timestamp of each currently pending WO suspension.
 
-    A JOB_PENDING event starts the clock, including a material-unavailable decision
-    made before execution starts. Editing an existing reason does not reset it;
-    JOB_STARTED/JOB_REOPENED ends the period.
+    Only a WO with a recorded execution start can have a suspension clock.
+    Pre-start readiness holds are deliberately excluded. Editing a reason does
+    not reset the clock; JOB_STARTED/JOB_REOPENED ends the active period.
     """
     candidates = [
         row["doc_no"] for row in jobs
         if row.get("doc_type") == "WO"
         and row.get("status") == "P"
+        and row.get("start_date")
     ]
     if not candidates:
         return {}
