@@ -180,13 +180,17 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
     pending_starts = _continuous_pending_starts(db, all_jobs)
     suspended_now = set(pending_starts)
     pending_event_details = {}
-    if suspended_now:
-        placeholders = ",".join("?" for _ in suspended_now)
+    pending_documents = [
+        row["doc_no"] for row in all_jobs
+        if row.get("status") == "P" and row.get("doc_no")
+    ]
+    if pending_documents:
+        placeholders = ",".join("?" for _ in pending_documents)
         pending_events = db.query(
             f"SELECT doc_no,ts,event,field,note,actor FROM events "
             f"WHERE doc_no IN ({placeholders}) "
             "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED') ORDER BY ts,id",
-            tuple(suspended_now),
+            tuple(pending_documents),
         )
         active_pending = {}
         for event in pending_events:
@@ -507,6 +511,10 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             pending_detail.get("note") if pending_reason_type == "readiness_blocked"
             else row.get("remarks") or row.get("notes") or "—"
         )
+        pending_category = (
+            pending_field.split(":", 1)[1].strip()
+            if pending_field.startswith("Execution readiness:") else None
+        )
         open_work_orders.append({
             "type": "Work Order",
             "reference": row.get("doc_no", ""),
@@ -527,6 +535,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "pending_since": pending_since,
             "pending_reason": pending_reason or "—",
             "pending_reason_type": pending_reason_type,
+            "pending_category": pending_category,
             "completed_date": row.get("end_date") or row.get("completed_at"),
         })
 
@@ -666,14 +675,25 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
     )
     for row in open_work_orders:
         if row.get("status_key") == "awaiting_readiness":
+            blocked = row.get("pending_reason_type") == "readiness_blocked"
             needs_attention.append({
                 "reference": row.get("reference", ""),
                 "type": "Work Order",
                 "responsible_party": row.get("executing_department") or "—",
-                "reason": "New Work Order — awaiting execution readiness confirmation",
+                "reason": (
+                    "Execution not ready — Work Order is Pending"
+                    if blocked else
+                    "New Work Order — awaiting execution readiness confirmation"
+                ),
                 "duration_days": row.get("age_days"),
                 "priority": row.get("priority") or "—",
-                "notes": "Awaiting confirmation of materials, tools, manpower, permits, operating conditions, or external support.",
+                "notes": (
+                    " — ".join(value for value in (
+                        row.get("pending_category"), row.get("pending_reason")
+                    ) if value)
+                    if blocked else
+                    "Awaiting confirmation of materials, tools, manpower, permits, operating conditions, or external support."
+                ),
                 "date": row.get("date") or "",
             })
         elif row.get("pending_reason_type") == "readiness_blocked":
