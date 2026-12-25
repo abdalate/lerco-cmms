@@ -2,7 +2,10 @@
 
 from datetime import date, datetime
 
-from services.work_order_state import active_pending_since, work_order_state
+from services.work_order_state import (
+    active_pending_since, display_work_order_event_note,
+    display_work_order_note, work_order_state,
+)
 
 
 _PRIORITY_ORDER = {"Emergency": 0, "Urgent": 1, "Shutdown": 2, "Normal": 3, "—": 4, "": 5}
@@ -159,7 +162,7 @@ def render_maintenance_home(
         ) or "—"
         description = job.get("description") or ""
         priority = job.get("priority") or "—"
-        notes = job.get("remarks") or job.get("notes") or ""
+        notes = display_work_order_note(job.get("remarks") or job.get("notes") or "")
         follow_up_rows.append({
             "doc_no": doc_no,
             "date": job.get("doc_date") or "—",
@@ -184,7 +187,7 @@ def render_maintenance_home(
         elif latest and latest.get("event") == "JOB_RETURNED":
             attention_status = "Returned by Requester"
             state_start = latest.get("ts")
-            attention_notes = latest.get("note") or notes
+            attention_notes = display_work_order_event_note(latest.get("note") or notes)
         elif _work_order_state(job)[1] == "awaiting_readiness":
             attention_status = "New — Awaiting Execution Readiness"
             state_start = _event_date(history, "WO_ISSUED") or job.get("doc_date")
@@ -193,7 +196,7 @@ def render_maintenance_home(
             # not only an initial execution-readiness blocker.
             attention_status = "Execution Suspended"
             state_start = active_pending_event.get("ts")
-            attention_notes = active_pending_event.get("note") or notes
+            attention_notes = display_work_order_event_note(active_pending_event.get("note") or notes)
 
         if attention_status:
             attention_rows.append({
