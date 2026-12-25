@@ -173,7 +173,10 @@ def _render_selected_details(st, db, selected):
             for event in history[-12:]:
                 label = str(event.get("event") or "Update").replace("_", " ").title()
                 note = (event.get("note") or "").strip()
+                actor = (event.get("actor") or "").strip()
                 st.markdown(f"- **{event.get('ts') or '—'}** — {label}" + (f": {note}" if note else ""))
+                if actor:
+                    st.caption(f"Recorded by: {actor}")
         else:
             st.caption("No timeline entries recorded.")
         st.markdown("**Linked Documents**")
