@@ -1460,7 +1460,7 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
             if old == "P":
                 # The previous Pending reason is retained in JOB_PENDING history;
                 # do not carry it forward as the current execution note.
-                start_note = f"{prog}%"
+                start_note = reason or f"{prog}%"
                 log_event(conn, doc_no, "JOB_STARTED", who, start_note,
                           field="Status", old_value=old, new_value=new_status)
             else:
