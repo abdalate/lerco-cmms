@@ -1317,7 +1317,7 @@ def confirm_work_order_materials(doc_no, available, reason=None, actor=None, cat
             on_date = _today().isoformat()
             conn.execute(
                 "UPDATE jobs SET stock_checked=1,status='O',start_date=COALESCE(start_date,?),"
-                " updated_at=datetime('now') WHERE doc_no=?",
+                " remarks=NULL, updated_at=datetime('now') WHERE doc_no=?",
                 (on_date, doc_no),
             )
             log_event(
@@ -1434,11 +1434,11 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
             completed_at = None
         conn.execute(
             "UPDATE jobs SET status=?, start_date=?, end_date=?, completed_at=?, progress=?,"
-            " remarks=COALESCE(?,remarks),"
+            " remarks=CASE WHEN ?='O' AND status='P' THEN NULL ELSE COALESCE(?,remarks) END,"
             " accepted_date=CASE WHEN ?=1 THEN NULL ELSE accepted_date END,"
             " accepted_by=CASE WHEN ?=1 THEN NULL ELSE accepted_by END,"
             " updated_at=datetime('now') WHERE doc_no=?",
-            (new_status, start, end, completed_at, prog, remarks, reopen, reopen, doc_no))
+            (new_status, start, end, completed_at, prog, new_status, remarks, reopen, reopen, doc_no))
         who = actor or job["exec_dept"]
         old_remarks = job["remarks"] or ""
         remarks_changed = remarks is not None and reason != old_remarks
@@ -1458,9 +1458,9 @@ def set_job_status(doc_no, new_status, progress=None, remarks=None, on_date=None
                       new_value=new_status if old != new_status else reason)
         elif new_status == "O" and old != "O":
             if old == "P":
+                # The previous Pending reason is retained in JOB_PENDING history;
+                # do not carry it forward as the current execution note.
                 start_note = f"{prog}%"
-                if reason:
-                    start_note = f"{reason} — {start_note}"
                 log_event(conn, doc_no, "JOB_STARTED", who, start_note,
                           field="Status", old_value=old, new_value=new_status)
             else:
