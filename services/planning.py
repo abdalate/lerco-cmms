@@ -496,9 +496,11 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             row.get("tag_no"), row.get("equipment_name"), row.get("location")
         ) or "—"
         pending_detail = pending_event_details.get(row.get("doc_no"), {})
+        pending_field = str(pending_detail.get("field") or "")
         pending_reason_type = (
-            "materials_unavailable"
-            if pending_detail.get("field") == "Material availability"
+            "readiness_blocked"
+            if pending_field == "Material availability"
+            or pending_field.startswith("Execution readiness:")
             else "other"
         ) if pending_detail else None
         pending_reason = (
@@ -663,23 +665,23 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         + list(cancelled_attention)
     )
     for row in open_work_orders:
-        if row.get("status_key") == "new":
+        if row.get("status_key") == "awaiting_readiness":
             needs_attention.append({
                 "reference": row.get("reference", ""),
                 "type": "Work Order",
                 "responsible_party": row.get("executing_department") or "—",
-                "reason": "New Work Order — awaiting material confirmation",
+                "reason": "New Work Order — awaiting execution readiness confirmation",
                 "duration_days": row.get("age_days"),
                 "priority": row.get("priority") or "—",
-                "notes": "Awaiting supervisor confirmation of material availability",
+                "notes": "Awaiting confirmation of materials, tools, manpower, permits, operating conditions, or external support.",
                 "date": row.get("date") or "",
             })
-        elif row.get("pending_reason_type") == "materials_unavailable":
+        elif row.get("pending_reason_type") == "readiness_blocked":
             needs_attention.append({
                 "reference": row.get("reference", ""),
                 "type": "Work Order",
                 "responsible_party": row.get("executing_department") or "—",
-                "reason": "Required materials unavailable — Work Order is Pending",
+                "reason": "Execution not ready — Work Order is Pending",
                 "duration_days": row.get("pending_days"),
                 "priority": row.get("priority") or "—",
                 "notes": row.get("pending_reason") or "—",
