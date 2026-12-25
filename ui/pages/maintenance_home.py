@@ -141,8 +141,8 @@ def render_maintenance_home(
             current_status = {
                 "awaiting_acceptance": "Awaiting Requester Acceptance",
                 "in_progress": "In Progress",
-                "suspended": "Pending",
-                "new": "New",
+                "suspended": "Suspended",
+                "awaiting_readiness": "Awaiting Execution Readiness",
                 "needs_planning_review": "Closed — Needs Planning Review",
             }.get(state_key, "Ready for Execution")
         elif doc_type == "JC":
@@ -185,15 +185,18 @@ def render_maintenance_home(
             attention_status = "Returned by Requester"
             state_start = latest.get("ts")
             attention_notes = latest.get("note") or notes
-        elif _work_order_state(job)[1] == "new":
-            attention_status = "New — Awaiting Material Confirmation"
+        elif _work_order_state(job)[1] == "awaiting_readiness":
+            attention_status = "New — Awaiting Execution Readiness"
             state_start = _event_date(history, "WO_ISSUED") or job.get("doc_date")
         elif (
             _work_order_state(job)[1] == "suspended"
             and active_pending_event
-            and active_pending_event.get("field") == "Material availability"
+            and (
+                active_pending_event.get("field") == "Material availability"
+                or str(active_pending_event.get("field") or "").startswith("Execution readiness:")
+            )
         ):
-            attention_status = "Materials Unavailable — Pending"
+            attention_status = "Execution Readiness Blocked — Suspended"
             state_start = active_pending_event.get("ts")
             attention_notes = active_pending_event.get("note") or notes
 
