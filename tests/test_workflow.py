@@ -299,6 +299,8 @@ def test_planning_needs_attention_shows_material_pending_reason(today):
                        tag_no="PLANNING-MATERIAL-01")
     reason = "Special bearing is not available"
     db.confirm_work_order_materials(wo, False, reason=reason, actor="M")
+    from services.planning import _continuous_pending_starts
+    assert _continuous_pending_starts(db, [db.get_job(wo)]) == {}
 
     model = build_planning_view_model(
         cdb=lambda name: db.planning_overview(),
@@ -310,8 +312,10 @@ def test_planning_needs_attention_shows_material_pending_reason(today):
     alert = next(item for item in model["needs_attention"]
                  if item.get("reference") == wo)
     assert "execution not ready" in alert["reason"].lower()
-    assert alert["notes"] == reason
+    assert "Materials / Spare Parts" in alert["notes"]
+    assert reason in alert["notes"]
     assert alert["duration_days"] is not None
+    assert model["long_suspended"] == 0
 
 
 def test_unaccepted_work_order_is_not_automatically_closed(today):
