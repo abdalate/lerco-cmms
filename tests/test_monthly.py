@@ -45,6 +45,12 @@ def test_long_suspension_details_appear_in_monthly_and_period_reports(monkeypatc
     assert section["table"]["rows"][0][7] == 2
     assert section["table"]["rows"][0][-2] == "Permit not issued"
 
+    consolidated = monthly.maintenance_period_report(today, today, None)
+    section = next(item for item in consolidated["sections"]
+                   if item["title"] == "Long Suspended Work Orders — Execution Started")
+    assert section["table"]["rows"][0][0] == sample["doc_no"]
+    assert section["table"]["rows"][0][2] == db.dept_en("M")
+
 
 def test_maintenance_counts_job_cards_as_done_only_after_production_closes(today):
     jc = db.create_job("JC", today, "I", "calibration", requesting_dept="REF",
