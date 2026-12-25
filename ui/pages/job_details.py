@@ -369,7 +369,7 @@ def create_job_detail_helpers(
         category = field.split(":", 1)[1].strip() if ":" in field else None
         reason = (event.get("note") or "").strip() or "No Pending reason was recorded."
         st.warning(
-            "**Work Order Pending — execution suspended**\\n\\n"
+            "**Work Order Pending — execution suspended**\n\n"
             + (f"**Reason category:** {category}\\n\\n" if category else "")
             + f"**Suspension reason:** {reason}"
         )
