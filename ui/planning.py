@@ -4,7 +4,7 @@ from datetime import date
 import pandas as pd
 
 from ui.theme import apply_planning_theme
-from services.work_order_state import active_pending_event
+from services.work_order_state import active_pending_event, display_work_order_event_note, display_work_order_note
 
 _PRIORITY_CELL = {
     "Emergency": ("#FF4C4C", "#FFFFFF", "#8F1D1D"),
@@ -162,7 +162,7 @@ def _render_selected_details(st, db, selected):
               if record.get("requesting_dept") else None)
         field("Executing Department", db.dept_en(record.get("exec_dept"))
               if record.get("exec_dept") else None)
-        field("Description", record.get("description") or record.get("notes") or record.get("need"))
+        field("Description", record.get("description") or display_work_order_note(record.get("notes")) or record.get("need"))
 
     with right:
         st.markdown("**Current Status**")
@@ -179,13 +179,13 @@ def _render_selected_details(st, db, selected):
                 )
                 if pending_category:
                     field("Pending Reason Category", pending_category)
-                field("Current Pending Reason", pending_event.get("note"))
+                field("Current Pending Reason", display_work_order_event_note(pending_event.get("note")) if pending_event.get("actor") == "SYSTEM" else pending_event.get("note"))
                 field("Pending Since", pending_event.get("ts"))
         st.markdown("**Timeline**")
         if history:
             for event in history[-12:]:
                 label = str(event.get("event") or "Update").replace("_", " ").title()
-                note = (event.get("note") or "").strip()
+                note = display_work_order_event_note(event.get("note")) if event.get("actor") == "SYSTEM" else (event.get("note") or "").strip()
                 actor = (event.get("actor") or "").strip()
                 st.markdown(f"- **{event.get('ts') or '—'}** — {label}" + (f": {note}" if note else ""))
                 if actor:
