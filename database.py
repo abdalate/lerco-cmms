@@ -1330,7 +1330,7 @@ def confirm_work_order_materials(doc_no, available, reason=None, actor=None, cat
             if old_status != "O":
                 log_event(conn, doc_no, "JOB_STATUS", who, "Execution readiness confirmed — execution started",
                           field="Status", old_value=old_status, new_value="O")
-                log_event(conn, doc_no, "JOB_STARTED", who, "Materials available — execution started",
+                log_event(conn, doc_no, "JOB_STARTED", who, "Execution readiness confirmed — execution started",
                           field="Status", old_value=old_status, new_value="O")
         else:
             conn.execute(
