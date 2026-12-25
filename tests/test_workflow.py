@@ -889,6 +889,13 @@ def test_job_card_closure_is_not_a_maintenance_action(today):
     db.set_stock_checked(wo, True, "M")
     assert db.get_job(wo)["stock_checked"] == 1
 
+    db.set_job_status(
+        wo, "C", 100, remarks="No work required after field inspection", actor="M"
+    )
+    with pytest.raises(ValueError, match="Completed or finally accepted"):
+        db.set_stock_checked(wo, False, "M")
+    assert db.get_job(wo)["stock_checked"] == 1
+
 
 def test_labor_changes_require_assigned_maintenance_department(today):
     # Keep the Job Card on its issue date; isolate only the Work Order labor date.
