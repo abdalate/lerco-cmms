@@ -1,5 +1,7 @@
 """Work order and job card tracking page."""
 
+from services.work_order_state import active_pending_event
+
 
 def render_work_order_tracking(
     *, st, db, role, maintenance_departments, fmt_status, fmt_category,
@@ -82,6 +84,21 @@ def render_work_order_tracking(
             if not job:
                 st.warning("The selected record could not be loaded.")
             elif job.get("doc_type") == "WO":
+                if job.get("status") == "P":
+                    pending_event = active_pending_event(db.timeline(job["doc_no"]))
+                    if pending_event:
+                        pending_field = str(pending_event.get("field") or "")
+                        pending_category = (
+                            pending_field.split(":", 1)[1].strip()
+                            if pending_field.startswith("Execution readiness:") else None
+                        )
+                        st.warning(
+                            "**Current Pending / Suspension Reason**\\n\\n"
+                            + (f"**Category:** {pending_category}\\n\\n" if pending_category else "")
+                            + (pending_event.get("note") or "No reason was recorded.")
+                        )
+                        if pending_event.get("ts"):
+                            st.caption(f"Pending since: {pending_event['ts']}")
                 if role == "PLN":
                     job_readonly(job)
                 else:
