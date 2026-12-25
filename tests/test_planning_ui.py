@@ -107,11 +107,11 @@ def test_open_work_order_statuses_follow_material_availability_and_pending_state
         "status": "P", "stock_checked": False,
     }) == ("Awaiting Execution Readiness", "awaiting_readiness")
     assert _work_order_followup_state({
-        "status": "P", "stock_checked": True,
+        "status": "P", "stock_checked": True, "start_date": "2026-11-30",
     }) == ("Pending", "suspended")
     assert _work_order_followup_state({
-        "status": "P", "stock_checked": True,
-    }, pending_since="2026-12-01 08:00") == ("Pending", "suspended")
+        "status": "P", "stock_checked": True, "start_date": "2026-11-30",
+    }, pending_since="2026-12-01 08:00") == ("Suspended", "suspended")
     assert _work_order_followup_state({
         "status": "O",
     }) == ("In Progress", "in_progress")
