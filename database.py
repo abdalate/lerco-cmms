@@ -4458,18 +4458,52 @@ def _wr_docs(upto=None, today=None):
         row["closed_today"] = bool(d) and row.get("done_date") == d
         out.setdefault(wr_no, []).append(row)
 
-    for j in query("SELECT * FROM jobs WHERE wr_no IS NOT NULL AND doc_type='WO'"
-                   + cond + " ORDER BY doc_no", par):
+    work_orders = query(
+        "SELECT * FROM jobs WHERE wr_no IS NOT NULL AND doc_type='WO'"
+        + cond + " ORDER BY doc_no", par
+    )
+    pending_wo_numbers = [
+        row.get("doc_no") for row in work_orders
+        if row.get("status") == "P" and row.get("doc_no")
+    ]
+    wo_events_by_doc = {}
+    for offset in range(0, len(pending_wo_numbers), 400):
+        chunk = pending_wo_numbers[offset:offset + 400]
+        marks = ",".join("?" for _ in chunk)
+        for event in query(
+            f"SELECT doc_no,ts,event,new_value FROM events WHERE doc_no IN ({marks}) "
+            "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED',"
+            "'JOB_REOPENED','JOB_STATUS') ORDER BY ts,id",
+            tuple(chunk),
+        ):
+            wo_events_by_doc.setdefault(event.get("doc_no"), []).append(event)
+    try:
+        suspension_threshold_days = float(get_setting("suspension_alert_days") or 14)
+    except (TypeError, ValueError):
+        suspension_threshold_days = 14.0
+    from services.work_order_state import (
+        active_pending_event, active_pending_since, work_order_state,
+    )
+    from datetime import datetime as _datetime
+
+    for j in work_orders:
+        history = wo_events_by_doc.get(j.get("doc_no"), [])
+        status_label, status_key = work_order_state(
+            j, active_pending_since(history), active_pending_event(history),
+            long_suspended_after_days=suspension_threshold_days,
+            as_of=_datetime.now(),
+        )
         add(j["wr_no"], {
             "kind": "WO", "doc_no": j["doc_no"], "description": j["description"],
             "notes": j.get("notes") or j.get("remarks") or "",
             "dept": j["exec_dept"], "party": dept_en(j["exec_dept"]), "status": j["status"],
+            "status_label": status_label, "status_key": status_key,
             "close_reason": j.get("close_reason"),
             "progress": 100 if j["status"] == "C" else (j["progress"] or 0),
             "est_hours": j["est_hours"], "start_date": j["start_date"],
             "end_date": j["end_date"], "mh_today": job_hrs.get(j["doc_no"], 0) or 0,
             "remarks": j["remarks"] or "",
-            "closed": j["status"] == "C" and bool(j["accepted_date"]),
+            "closed": status_key == "closed",
             "accepted_date": j.get("accepted_date"), "auto_closed_at": j.get("auto_closed_at"),
             "done_date": j["end_date"] if j["status"] == "C" else None})
     for s in query("SELECT * FROM service_requests WHERE wr_no IS NOT NULL"
@@ -4505,7 +4539,10 @@ def _wr_entry(w, ch):
     sts = [c["status"] for c in ch]
     if not ch:
         overall = "P"
-    elif all(s_ == "C" for s_ in sts):
+    elif all(
+        child.get("status") == "C" and child.get("closed", True)
+        for child in ch
+    ):
         overall = "C"
     elif any(s_ in ("O", "C") for s_ in sts):
         overall = "O"
