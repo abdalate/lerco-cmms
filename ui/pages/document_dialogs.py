@@ -34,7 +34,7 @@ def create_document_dialogs(
             base = {"tag_no": parent["tag_no"], "name": parent["equipment_name"],
                     "location": parent["location"]}
         elif from_tir:
-            st.info(f"Work Request to carry out the recommendations of Inspection Report {from_tir['doc_no']} — "
+            st.info(f"Work Request to carry out the recommendations of Inspection Report {from_tir.get('report_no') or from_tir['doc_no']} — "
                     "Planning reviews it and issues the Work Order / Service Request.")
             eq = {}
             base = {"tag_no": from_tir.get("tag_no"), "name": from_tir.get("equipment_name"),
@@ -45,7 +45,7 @@ def create_document_dialogs(
             eq = {}
             base = {}
         with st.form(f"wr_form_{eq.get('id', 0)}_{(parent or {}).get('doc_no', '')}_{'external' if external else 'standard'}"
-                     f"_{(from_tir or {}).get('doc_no', '')}", border=False):
+                     f"_{(from_tir or {}).get('doc_no', '')}_{(from_tir or {}).get('report_no', '')}", border=False):
             c1, c2, c3 = st.columns(3)
             d = c1.date_input("Issue Date", value=date.today(), disabled=True)
             requesting_entity = None
@@ -66,7 +66,7 @@ def create_document_dialogs(
             tag, ename, eloc = equip_inputs(base, 'equip_wr')
             desc = st.text_area(
                 "Work or assistance description", height=80,
-                value=(f"Per Inspection Report {from_tir['doc_no']}:\n"
+                value=(f"Per Inspection Report {from_tir.get('report_no') or from_tir['doc_no']}:\n"
                        + (from_tir.get("recommendations") or "")) if from_tir else "",
             )
             k1, k2, k3 = st.columns(3)
