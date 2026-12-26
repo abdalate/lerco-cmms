@@ -3830,8 +3830,9 @@ def daily_report(dept, report_date):
     rows = query(
         """
         SELECT j.doc_no, j.doc_type, j.tag_no, j.equipment_name, j.location,
-               j.description, j.status, j.close_reason, j.auto_closed_at, j.completed_at,
-               j.start_date, j.end_date, j.progress, j.category, j.cat_set,
+               j.description, j.status, j.close_reason, j.accepted_date,
+               j.auto_closed_at, j.completed_at, j.start_date, j.end_date,
+               j.progress, j.category, j.cat_set,
                COALESCE(j.close_note, j.remarks) AS remarks,
                COALESCE(l.spv,0) AS spv, COALESCE(l.tech,0) AS tech,
                COALESCE(l.ot,0) AS ot, COALESCE(l.cont,0) AS cont,
@@ -3849,10 +3850,11 @@ def daily_report(dept, report_date):
     if doc_nos:
         marks = ",".join("?" for _ in doc_nos)
         events = query(
-            f"SELECT doc_no, ts, event, old_value, new_value FROM events "
+            f"SELECT doc_no, ts, event, old_value, new_value, field, note FROM events "
             f"WHERE doc_no IN ({marks}) AND substr(ts,1,10)<=? "
-            "AND event IN ('JOB_STATUS','JOB_PROGRESS','JOB_RETURNED','JC_CLOSED_BY_PRODUCTION',"
-            "'JC_CLOSED_PLN','JC_AUTO_CLOSED') ORDER BY ts, id",
+            "AND event IN ('JOB_STATUS','JOB_PROGRESS','JOB_RETURNED','JOB_PENDING',"
+            "'WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED','JOB_ACCEPTED',"
+            "'JC_CLOSED_BY_PRODUCTION','JC_CLOSED_PLN','JC_AUTO_CLOSED') ORDER BY ts, id",
             (*doc_nos, d),
         )
         for event in events:
@@ -3868,26 +3870,59 @@ def daily_report(dept, report_date):
         status = "O" if r["doc_type"] == "JC" else "P"
         progress = 0
         completion = None
+        accepted_event_found = False
+        accepted_at = None
         for event in events:
-            if event["event"] == "JOB_STATUS":
+            event_name = event["event"]
+            if event_name == "JOB_STATUS":
                 next_status = event.get("new_value") or status
                 status = next_status
                 if status == "C":
                     completion = event["ts"][:10]
+                    progress = 100
                 else:
                     completion = None
-            elif event["event"] == "JOB_PROGRESS":
+                    if accepted_event_found:
+                        accepted_at = None
+            elif event_name == "JOB_ACCEPTED":
+                accepted_event_found = True
+                accepted_at = event.get("ts")
+            elif event_name == "JOB_REOPENED" and accepted_event_found:
+                accepted_at = None
+            elif event_name == "JOB_PROGRESS":
                 try:
                     progress = int(str(event.get("new_value") or "0").rstrip("%"))
                 except (TypeError, ValueError):
                     progress = 0
-            elif event["event"] == "JOB_RETURNED":
+            elif event_name == "JOB_RETURNED":
                 status = "O"
                 progress = min(progress, 90)
                 completion = None
-            elif event["event"] in ("JC_CLOSED_BY_PRODUCTION", "JC_CLOSED_PLN", "JC_AUTO_CLOSED"):
+                if accepted_event_found:
+                    accepted_at = None
+            elif event_name in ("JC_CLOSED_BY_PRODUCTION", "JC_CLOSED_PLN", "JC_AUTO_CLOSED"):
                 status = "C"
                 completion = event["ts"][:10]
+
+        if r["doc_type"] == "WO":
+            if accepted_event_found:
+                r["accepted_date"] = str(accepted_at)[:10] if accepted_at else None
+                r["auto_closed_at"] = None
+            else:
+                stored_acceptance = r.get("accepted_date")
+                stored_auto_close = r.get("auto_closed_at")
+                r["accepted_date"] = (
+                    stored_acceptance
+                    if stored_acceptance and str(stored_acceptance)[:10] <= d
+                    else None
+                )
+                r["auto_closed_at"] = (
+                    stored_auto_close
+                    if stored_auto_close and str(stored_auto_close)[:10] <= d
+                    else None
+                )
+            if status != "C":
+                r["close_reason"] = None
 
         if r["doc_type"] == "JC":
             progress = None
@@ -3907,6 +3942,24 @@ def daily_report(dept, report_date):
         # WO history starts Pending; JC history starts Open. Never use today's
         # mutable row as history except for legacy JC closures lacking an event.
         r["status"] = status or ("O" if r["doc_type"] == "JC" else "P")
+        if r["doc_type"] == "WO":
+            from datetime import datetime as _datetime
+            from services.work_order_state import (
+                active_pending_event, active_pending_since, work_order_state,
+            )
+            history = events
+            try:
+                threshold_days = float(get_setting("suspension_alert_days") or 14)
+            except (TypeError, ValueError):
+                threshold_days = 14.0
+            report_cutoff = _datetime.combine(
+                date.fromisoformat(d), _datetime.max.time()
+            )
+            r["status_label"] = work_order_state(
+                r, active_pending_since(history), active_pending_event(history),
+                long_suspended_after_days=threshold_days,
+                as_of=report_cutoff,
+            )[0]
         r["progress"] = (None if r["doc_type"] == "JC"
                          else 100 if r["status"] == "C" else progress)
         r["end_date"] = completion if r["status"] == "C" else None
