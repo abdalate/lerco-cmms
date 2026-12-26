@@ -5178,6 +5178,8 @@ def save_tir_form(doc_no, form_data, actor=None, report_id=None):
         selected["form"] = new_data
         store["version"] = 2
         store["reports"] = reports
+        old_status = t["status"]
+        status_changed = old_status != "O"
         conn.execute(
             "UPDATE inspection_reports SET form_json=?, status='O' WHERE doc_no=?",
             (json.dumps(store, ensure_ascii=False, default=str), doc_no)
@@ -5185,8 +5187,9 @@ def save_tir_form(doc_no, form_data, actor=None, report_id=None):
         log_event(conn, doc_no, "TIR_FORM_SAVED", actor,
                   f"{selected.get('report_no')}: draft saved; changed fields: "
                   + (", ".join(changed_fields) if changed_fields else "none"),
-                  field=selected.get("report_no"), old_value="Previous draft",
-                  new_value="Draft updated")
+                  field="Status" if status_changed else selected.get("report_no"),
+                  old_value=old_status if status_changed else "Previous draft",
+                  new_value="O" if status_changed else "Draft updated")
 
 
 
