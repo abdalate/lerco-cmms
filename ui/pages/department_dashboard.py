@@ -72,6 +72,8 @@ def render_department_dashboard(
     wo_progress = wo_status_counts.get("In Progress", 0)
     wo_suspended = wo_status_counts.get("Suspended", 0)
     wo_long_suspended = wo_status_counts.get("Long Suspended", 0)
+    wo_awaiting_acceptance = wo_status_counts.get("Awaiting Acceptance", 0)
+    wo_closed = wo_status_counts.get("Closed", 0)
     wo_open = sum(1 for key in wo_state_keys.values() if key != "closed")
     wo_completion = (wo_completed / wo_total * 100) if wo_total else 0.0
     jc_today = db.query(
@@ -95,13 +97,11 @@ def render_department_dashboard(
     st.subheader("Work Orders")
     render_kpi_cards(st, [
         ("Total Work Orders", wo_total, "Work orders assigned to this department", "", "work"),
-        ("Open Work Orders", wo_open, "Work orders not yet closed, including those awaiting requester acceptance", "", "clock"),
-        ("Execution Complete", wo_completed, "Work orders completed by Maintenance, whether awaiting acceptance or closed", "", "check"),
-        ("New", wo_new, "Newly issued work orders awaiting readiness review", "", "clock"),
-        ("Pending", wo_pending, "Work orders with an unresolved readiness obstacle before execution", "", "clock"),
+        ("Awaiting Readiness", wo_new + wo_pending, "New orders and orders with unresolved pre-start readiness obstacles", "", "clock"),
         ("In Progress", wo_progress, "Work orders currently being executed", "blue", "work"),
-        ("Suspended / Long Suspended", wo_suspended + wo_long_suspended, "Started work orders that are currently suspended", "gold", "clock"),
-        ("Work Order Completion Rate", f"{wo_completion:.1f}%", "Completed work orders as a share of total", "", "check"),
+        ("Suspended / Long Suspended", wo_suspended + wo_long_suspended, "Started work orders currently suspended; their exact state appears in the table", "gold", "clock"),
+        ("Awaiting Acceptance", wo_awaiting_acceptance, "Execution completed and awaiting requester acceptance", "", "clock"),
+        ("Closed", wo_closed, "Work orders accepted by the requester", "", "check"),
     ])
     if wo_total:
         st.progress(wo_completion / 100)
