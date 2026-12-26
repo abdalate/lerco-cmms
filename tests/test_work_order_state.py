@@ -183,6 +183,29 @@ def test_planning_suspension_clock_starts_only_after_execution_and_resets_on_res
     }
 
 
+def test_legacy_pre_start_pending_event_is_not_a_suspension_after_start_date():
+    from datetime import datetime
+
+    row = {"status": "P", "start_date": "2026-12-05"}
+    old_event = {"event": "JOB_PENDING", "ts": "2026-12-01 08:00:00"}
+
+    assert work_order_state(
+        row, pending_since=old_event["ts"], pending_event=old_event,
+        long_suspended_after_days=1,
+        as_of=datetime(2026, 12, 10, 8, 0),
+    ) == ("In Progress", "in_progress")
+
+    later_event = {
+        "event": "JOB_PENDING", "ts": "2026-12-06 08:00:00",
+        "note": "Work stopped after execution began",
+    }
+    assert work_order_state(
+        row, pending_since=old_event["ts"], pending_event=later_event,
+        long_suspended_after_days=14,
+        as_of=datetime(2026, 12, 10, 8, 0),
+    ) == ("Suspended", "suspended")
+
+
 def test_planning_does_not_count_pre_start_pending_even_if_old_reason_event_exists():
     from datetime import date, timedelta
 
@@ -192,6 +215,25 @@ def test_planning_does_not_count_pre_start_pending_even_if_old_reason_event_exis
     }])
     job = {"doc_no": "WO-4", "doc_type": "WO", "status": "P", "start_date": None}
     assert _continuous_pending_starts(fake, [job]) == {}
+
+
+def test_legacy_pre_start_pending_does_not_start_suspension_clock():
+    from datetime import date
+
+    start = date(2026, 12, 5)
+    events = [
+        {"doc_no": "WO-LEGACY", "ts": "2026-12-01 08:00:00", "event": "JOB_PENDING"},
+        {"doc_no": "WO-LEGACY", "ts": "2026-12-06 08:00:00", "event": "JOB_PENDING"},
+    ]
+    fake = _SuspensionDb([], events)
+    job = {
+        "doc_no": "WO-LEGACY", "doc_type": "WO", "status": "P",
+        "start_date": start.isoformat(),
+    }
+
+    assert _continuous_pending_starts(fake, [job]) == {
+        "WO-LEGACY": "2026-12-06 08:00:00"
+    }
 
 
 def test_pre_start_readiness_pending_is_not_a_suspension():
