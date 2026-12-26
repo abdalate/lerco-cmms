@@ -58,6 +58,11 @@ def create_job_detail_helpers(
                 ):
                     continue
                 form = report.get("form") or {}
+                if not form and report.get("legacy"):
+                    form = {
+                        "summary": tir.get("findings") or "",
+                        "recommendations": tir.get("recommendations") or "",
+                    }
                 if not form:
                     continue
                 requirement = requirements.get(report.get("requirement_id"), {})
