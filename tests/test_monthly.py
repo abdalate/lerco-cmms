@@ -37,6 +37,7 @@ def test_long_suspension_details_appear_in_monthly_and_period_reports(monkeypatc
     assert section["table"]["rows"][0][0] == sample["doc_no"]
     assert section["table"]["rows"][0][7] == 2
     assert "Permit not issued" in section["table"]["rows"][0]
+    assert section["table"]["rows"][0][-1] == "Long Suspended"
 
     period = monthly.maintenance_period_report(today, today, "M")
     section = next(item for item in period["sections"]
@@ -44,6 +45,7 @@ def test_long_suspension_details_appear_in_monthly_and_period_reports(monkeypatc
     assert section["table"]["rows"][0][0] == sample["doc_no"]
     assert section["table"]["rows"][0][7] == 2
     assert section["table"]["rows"][0][-2] == "Permit not issued"
+    assert section["table"]["rows"][0][-1] == "Long Suspended"
 
     consolidated = monthly.maintenance_period_report(today, today, None)
     section = next(item for item in consolidated["sections"]
