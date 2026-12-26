@@ -7,7 +7,9 @@ def render_inspection_dashboard(*, st, pd, db, render_kpi_cards, render_bar_char
     """Render Inspection workload indicators, stage/type charts and preparation requirements."""
     rows = db.list_tirs()
     today = date.today().isoformat()
-    open_rows = [r for r in rows if r["status"] != "C"]
+    # A submitted report still awaits Planning review and dispatch.
+    # The inspection workflow closes only after it is sent to the requester.
+    open_rows = [r for r in rows if not r.get("sent_at")]
     overdue = [r for r in open_rows if r.get("due_date") and r["due_date"] < today]
     stages = {}
     types = {}
