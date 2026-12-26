@@ -108,6 +108,7 @@ def test_independent_reports_and_single_request_dispatch(today):
     assert after_first_send["sent_at"] is None
     assert after_first_send["stage"] == "INSP"
     assert len(db.tir_sent_for_wr(wr)) == 1
+    assert not db.wr_ready_for_requester_close(wr)
 
     wr2 = db.create_wr(today, "REF", "M", "Follow-up for first inspection report",
                        tag_no="V-1", actor="REF")
@@ -123,6 +124,7 @@ def test_independent_reports_and_single_request_dispatch(today):
     completed = db.get_tir(t)
     assert completed["stage"] == "SENT"
     assert completed["sent_at"]
+    assert db.wr_ready_for_requester_close(wr)
     sent = db.tir_sent_for_wr(wr)
     assert {x["report_no"] for x in sent} == {
         first["report_no"], second["report_no"]
