@@ -101,8 +101,6 @@ def _display_doc_status(kind, item, history, today, threshold_days=14, as_of=Non
             return "In Progress", None
         if state_key == "suspended":
             return state_label, pending.get("ts") if pending else pending_since
-        if state_key == "needs_planning_review":
-            return "Needs Planning Review", item.get("completed_at") or item.get("end_date")
         if state_key in ("awaiting_acceptance", "closed"):
             completed = (
                 item.get("completed_at") or item.get("end_date")
@@ -254,15 +252,14 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
         doc_no = item.get("doc_no")
         history = events_by_doc.get(doc_no, [])
 
-        # Completed WOs remain in requester follow-up until accepted; Planning-review
-        # closure reasons are kept distinct from ordinary requester acceptance.
+        # Completed WOs remain in requester follow-up until accepted.
         if kind == "WO":
             _, wo_state_key = work_order_state(
                 item, active_pending_since(history), active_pending_event(history),
                 long_suspended_after_days=threshold_days,
                 as_of=datetime.now(),
             )
-            if wo_state_key in ("awaiting_acceptance", "needs_planning_review"):
+            if wo_state_key == "awaiting_acceptance":
                 completion_event = (
                     next((event.get("ts") for event in reversed(history)
                           if event.get("event") in ("JOB_COMPLETED", "JOB_STATUS")
@@ -275,10 +272,7 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
                 )
                 attention_by_doc[("WO", doc_no)] = {
                     "doc_no": doc_no or "—",
-                    "status": (
-                        "Needs Planning Review" if wo_state_key == "needs_planning_review"
-                        else "Awaiting Acceptance"
-                    ),
+                    "status": "Awaiting Acceptance",
                     "age_days": _age(completion_date, today),
                 }
         elif kind == "SR" and item.get("status") == "C" and not item.get("accepted_date"):
@@ -309,7 +303,6 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
             "In Progress": "in_progress",
             "Suspended": "suspended",
             "Long Suspended": "long_suspended",
-            "Needs Planning Review": "returned",
             "Completed Today": "completed_today",
             "Returned": "returned",
         }[status]] += 1
@@ -327,11 +320,6 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
             attention_by_doc[(kind, doc_no)] = {
                 "doc_no": doc_no or "—", "status": "Long Suspended",
                 "age_days": _age(pending_start, today),
-            }
-        elif status == "Needs Planning Review" and kind == "WO":
-            attention_by_doc[(kind, doc_no)] = {
-                "doc_no": doc_no or "—", "status": "Needs Planning Review",
-                "age_days": _age(status_date, today),
             }
     cancelled_wr_numbers = [
         wr.get("doc_no") for wr in wrs
