@@ -64,6 +64,11 @@ def test_pending_period_ends_when_materials_are_confirmed_and_work_starts():
         {"event": "JOB_STARTED", "ts": "2026-12-03 08:00"},
     ]
     assert active_pending_since(events) is None
+    status_events = [
+        {"event": "JOB_PENDING", "ts": "2026-12-01 08:00"},
+        {"event": "JOB_STATUS", "new_value": "O", "ts": "2026-12-03 08:00"},
+    ]
+    assert active_pending_since(status_events) is None
     assert work_order_state({"status": "O", "stock_checked": 1})[1] == "in_progress"
 
 
@@ -124,6 +129,36 @@ class _SuspensionDb:
     def get_setting(self, key):
         assert key == "suspension_alert_days"
         return str(self.threshold)
+
+
+def test_long_suspension_report_keeps_awaiting_acceptance_at_historical_cutoff():
+    from datetime import date, timedelta
+
+    end = date.today() - timedelta(days=1)
+    started = end - timedelta(days=20)
+    completed = started + timedelta(days=9)
+    accepted_later = end + timedelta(days=2)
+    events = [
+        {"doc_no": "WO-5", "ts": f"{started} 08:00:00", "event": "JOB_STARTED",
+         "note": "Execution started", "id": 1},
+        {"doc_no": "WO-5", "ts": f"{started + timedelta(days=2)} 08:00:00",
+         "event": "JOB_PENDING", "note": "Waiting for external support", "id": 2},
+        {"doc_no": "WO-5", "ts": f"{completed} 08:00:00", "event": "JOB_STATUS",
+         "new_value": "C", "id": 3},
+        {"doc_no": "WO-5", "ts": f"{completed} 08:00:01", "event": "JOB_COMPLETED",
+         "new_value": "C", "id": 4},
+        {"doc_no": "WO-5", "ts": f"{accepted_later} 08:00:00", "event": "JOB_ACCEPTED",
+         "id": 5},
+    ]
+    fake = _SuspensionDb([{
+        "doc_no": "WO-5", "doc_type": "WO", "doc_date": started.isoformat(),
+        "exec_dept": "M", "wr_no": "WR-5", "description": "Historical acceptance",
+        "status": "C", "accepted_date": accepted_later.isoformat(),
+    }], events, threshold=5)
+
+    rows = suspension_periods(fake, started, end)
+    assert len(rows) == 1
+    assert rows[0]["status_label"] == "Awaiting Acceptance"
 
 
 def test_planning_suspension_clock_starts_only_after_execution_and_resets_on_resume():
