@@ -828,7 +828,7 @@ def test_daily_report_distinguishes_awaiting_acceptance_from_closed(today, monke
     }[wo]
 
     assert historical["status_label"] == "Awaiting Acceptance"
-    assert closed["status_label"] == "Closed"
+    assert closed["status_label"] == "Complete"
 
 
 def test_daily_report_available_hours_breakdown(today):
