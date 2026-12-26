@@ -92,7 +92,7 @@ def _suspension_status_label(row):
         if row.get("close_reason"):
             return "Needs Planning Review"
         if row.get("accepted_date") or row.get("auto_closed_at"):
-            return "Closed"
+            return "Complete"
         return "Awaiting Acceptance"
     return status or "—"
 
@@ -345,7 +345,7 @@ def _maint(D, y, m):
                    row["reason"]] for row in long_rows],
             note=("Only suspension periods after recorded execution start are included; pre-start readiness holds are excluded. "
                   "Status: Suspended = paused; Long Suspended = pause exceeded the configured threshold; "
-                  "Awaiting Acceptance = completed pending requester acceptance; Needs Planning Review = planning action required; Closed = accepted." )
+                  "Awaiting Acceptance = completed pending requester acceptance; Needs Planning Review = planning action required; Complete = accepted." )
         ))
 
     if rep:
@@ -568,7 +568,7 @@ def maintenance_period_report(start_date, end_date, dept=None):
                    row["duration_days"], row["suspension_count"], row["reason"], _suspension_status_label(row)] for row in long_rows],
             note=("Includes suspension periods overlapping the selected reporting dates; Work Orders not yet started are excluded. "
                   "Status: Suspended = paused; Long Suspended = pause exceeded the configured threshold; "
-                  "Awaiting Acceptance = completed pending requester acceptance; Needs Planning Review = planning action required; Closed = accepted.")
+                  "Awaiting Acceptance = completed pending requester acceptance; Needs Planning Review = planning action required; Complete = accepted.")
         ))
 
     return {
@@ -725,7 +725,7 @@ def _plan(y, m):
                    row["suspension_count"], row["reason"], _suspension_status_label(row)] for row in long_suspended_rows],
             note=("Only periods after execution started are counted; pre-start readiness holds are excluded. "
                   "Status: Suspended = paused; Long Suspended = pause exceeded the configured threshold; "
-                  "Awaiting Acceptance = completed pending requester acceptance; Needs Planning Review = planning action required; Closed = accepted.")
+                  "Awaiting Acceptance = completed pending requester acceptance; Needs Planning Review = planning action required; Complete = accepted.")
         ))
 
     if jc:
