@@ -322,9 +322,11 @@ def _maint(D, y, m):
                   "Duration (days)", "Suspension Count", "Status", "Reason"],
             rows=[[row["doc_no"], row["wr_no"] or "—", row["start_date"],
                    row["suspension_start"], row["suspension_end"] or "Still suspended",
-                   row["duration_days"], row["suspension_count"], row["status"],
+                   row["duration_days"], row["suspension_count"], row["status_label"],
                    row["reason"]] for row in long_rows],
-            note="Only suspension periods after recorded execution start are included. Pre-start readiness holds are excluded."
+            note=("Only suspension periods after recorded execution start are included; pre-start readiness holds are excluded. "
+                  "Status: Suspended = paused; Long Suspended = pause exceeded the configured threshold; "
+                  "Awaiting Acceptance = completed pending requester acceptance; Closed = accepted." )
         ))
 
     if rep:
@@ -544,8 +546,10 @@ def maintenance_period_report(start_date, end_date, dept=None):
                   "Suspension End", "Duration (days)", "Suspension Count", "Reason", "Status"],
             rows=[[row["doc_no"], row["wr_no"] or "—", db.dept_en(row["exec_dept"]),
                    row["start_date"], row["suspension_start"], row["suspension_end"] or "Still suspended",
-                   row["duration_days"], row["suspension_count"], row["reason"], row["status"]] for row in long_rows],
-            note="Includes suspension periods overlapping the selected reporting dates. Work Orders not yet started are excluded."
+                   row["duration_days"], row["suspension_count"], row["reason"], row["status_label"]] for row in long_rows],
+            note=("Includes suspension periods overlapping the selected reporting dates; Work Orders not yet started are excluded. "
+                  "Status: Suspended = paused; Long Suspended = pause exceeded the configured threshold; "
+                  "Awaiting Acceptance = completed pending requester acceptance; Closed = accepted.")
         ))
 
     return {
@@ -699,8 +703,10 @@ def _plan(y, m):
             rows=[[row["doc_no"], row["wr_no"] or "—", db.dept_en(row["exec_dept"]),
                    row["start_date"], row["suspension_start"],
                    row["suspension_end"] or "Still suspended", row["duration_days"],
-                   row["suspension_count"], row["reason"], row["status"]] for row in long_suspended_rows],
-            note="Only periods after execution started are counted; pre-start readiness holds are excluded."
+                   row["suspension_count"], row["reason"], row["status_label"]] for row in long_suspended_rows],
+            note=("Only periods after execution started are counted; pre-start readiness holds are excluded. "
+                  "Status: Suspended = paused; Long Suspended = pause exceeded the configured threshold; "
+                  "Awaiting Acceptance = completed pending requester acceptance; Closed = accepted.")
         ))
 
     if jc:
