@@ -57,8 +57,6 @@ def work_order_state(
     """
     status = str(row.get("status") or "").upper()
     if status == "C":
-        if row.get("close_reason"):
-            return "Needs Planning Review", "needs_planning_review"
         if row.get("accepted_date") or row.get("auto_closed_at"):
             return "Complete", "closed"
         return "Awaiting Acceptance", "awaiting_acceptance"
