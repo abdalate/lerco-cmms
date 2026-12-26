@@ -5716,6 +5716,7 @@ def tir_sent_for_wr(wr_no):
                 "report_sent_at": report.get("sent_at"),
                 "report_sent_by": report.get("sent_by"),
                 "report_sent_with_recs": bool(report.get("sent_with_recs")),
+                "legacy": bool(report.get("legacy")),
                 "operation": INSP_TYPES.get(requirement.get("type"), requirement.get("type") or "Legacy report"),
                 "operation_detail": requirement.get("detail") or "",
             })
