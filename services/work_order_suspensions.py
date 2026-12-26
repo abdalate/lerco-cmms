@@ -137,7 +137,7 @@ def suspension_periods(db, start_date, end_date, dept=None):
             current_state_label = "Needs Planning Review"
         elif status_at_cutoff == "C":
             current_state_label = (
-                "Closed" if accepted_in_history or accepted_by_cutoff
+                "Closed" if accepted_by_cutoff
                 else "Awaiting Acceptance"
             )
         elif status_at_cutoff == "O":
