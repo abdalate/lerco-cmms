@@ -782,6 +782,51 @@ def test_daily_report_replays_requester_return_and_recompletion(today, monkeypat
     assert (third_day["status"], third_day["progress"], third_day["tech"]) == ("C", 100, 3)
 
 
+def test_daily_report_distinguishes_awaiting_acceptance_from_closed(today, monkeypatch):
+    day_one = today + timedelta(days=9000)
+    day_two = day_one + timedelta(days=1)
+    day_three = day_one + timedelta(days=2)
+    for work_day in (day_one, day_two, day_three):
+        set_normal_workday(work_day)
+
+    def set_clock(work_day, hour=9):
+        fixed_now = datetime.combine(work_day, datetime.min.time()).replace(hour=hour)
+        monkeypatch.setattr(db, "NOW_FN", lambda value=fixed_now: value)
+
+    wr = db.create_wr(
+        day_one, "REF", "M", "Daily report acceptance state",
+        tag_no="DAILY-ACCEPT-STATE-01", actor="REF",
+    )
+    wo = db.create_job(
+        "WO", day_one, "M", "Daily report acceptance state",
+        wr_no=wr, actor="PLN", requesting_dept="REF",
+        tag_no="DAILY-ACCEPT-STATE-01",
+    )
+
+    set_clock(day_one)
+    db.set_stock_checked(wo, True, actor="M")
+    db.set_job_status(wo, "O", 0, on_date=day_one, actor="M")
+
+    set_clock(day_two)
+    db.set_job_status(wo, "C", 100, on_date=day_two, actor="M")
+    awaiting = {
+        row["doc_no"]: row for row in db.daily_report("M", day_two)
+    }[wo]
+    assert awaiting["status_label"] == "Awaiting Acceptance"
+
+    set_clock(day_three)
+    db.accept_job(wo, "REF", True)
+    historical = {
+        row["doc_no"]: row for row in db.daily_report("M", day_two)
+    }[wo]
+    closed = {
+        row["doc_no"]: row for row in db.daily_report("M", day_three)
+    }[wo]
+
+    assert historical["status_label"] == "Awaiting Acceptance"
+    assert closed["status_label"] == "Closed"
+
+
 def test_daily_report_available_hours_breakdown(today):
     work_day = today + timedelta(days=100)
     set_normal_workday(work_day)
