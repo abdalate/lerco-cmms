@@ -16,6 +16,9 @@ def test_pre_start_readiness_decision_is_pending_not_new():
         "ts": "2026-12-01 08:00",
     }
     assert work_order_state(row, pending_event=event) == ("Pending", "readiness_blocked")
+    assert work_order_state(
+        row, pending_since="2026-12-01 08:00"
+    ) == ("Pending", "readiness_blocked")
 
 
 def test_pre_start_readiness_hold_is_not_a_suspension():
