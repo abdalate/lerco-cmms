@@ -80,9 +80,30 @@ def test_automatic_pending_and_material_pending_share_pending_state():
 
 
 def test_work_order_completed_acceptance_and_closed_states():
-    assert work_order_state({"status": "C"})[1] == "awaiting_acceptance"
-    assert work_order_state({"status": "C", "accepted_date": "2026-12-04"}) == (None, None)
-    assert work_order_state({"status": "C", "close_reason": "review"})[1] == "needs_planning_review"
+    assert work_order_state({"status": "C"}) == ("Awaiting Acceptance", "awaiting_acceptance")
+    assert work_order_state(
+        {"status": "C", "accepted_date": "2026-12-04"}
+    ) == ("Closed", "closed")
+    assert work_order_state(
+        {"status": "C", "auto_closed_at": "2026-12-04"}
+    ) == ("Closed", "closed")
+    assert work_order_state(
+        {"status": "C", "close_reason": "review"}
+    ) == ("Needs Planning Review", "needs_planning_review")
+
+
+def test_active_suspension_becomes_long_suspended_at_configured_threshold():
+    from datetime import datetime
+
+    row = {"status": "P", "start_date": "2026-11-01"}
+    pending_since = "2026-12-01 08:00:00"
+    cutoff = datetime(2026, 12, 15, 8, 0)
+    assert work_order_state(
+        row, pending_since=pending_since, long_suspended_after_days=14, as_of=cutoff
+    ) == ("Long Suspended", "suspended")
+    assert work_order_state(
+        row, pending_since=pending_since, long_suspended_after_days=15, as_of=cutoff
+    ) == ("Suspended", "suspended")
 
 
 
