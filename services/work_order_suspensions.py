@@ -48,8 +48,30 @@ def suspension_periods(db, start_date, end_date, dept=None):
         for event in events:
             events_by_doc.setdefault(event["doc_no"], []).append(event)
 
+    # Reconstruct the threshold that was effective at the report cutoff.
+    # Audit rows store both old_value and new_value, so a later change must not
+    # retroactively alter the classification of an earlier reporting period.
+    audit_rows = db.query(
+        "SELECT created_at, old_value, new_value FROM admin_audit_log "
+        "WHERE action='LONG_SUSPENSION_THRESHOLD_CHANGED' "
+        "ORDER BY created_at, id"
+    )
+    effective_threshold = None
+    first_change_after_cutoff = None
+    for audit in audit_rows:
+        changed_at = _as_datetime(audit.get("created_at"))
+        if not changed_at:
+            continue
+        if changed_at <= cutoff:
+            effective_threshold = audit.get("new_value")
+        elif first_change_after_cutoff is None:
+            first_change_after_cutoff = audit.get("old_value")
+    if effective_threshold is None and first_change_after_cutoff is not None:
+        effective_threshold = first_change_after_cutoff
+    if effective_threshold is None:
+        effective_threshold = db.get_setting("suspension_alert_days") or 14
     try:
-        threshold = max(1.0, float(db.get_setting("suspension_alert_days") or 14))
+        threshold = max(1.0, float(effective_threshold))
     except (TypeError, ValueError):
         threshold = 14.0
 
