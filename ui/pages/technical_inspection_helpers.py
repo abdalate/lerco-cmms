@@ -83,8 +83,8 @@ def create_technical_inspection_helpers(*, st, tir_form, db, priority_badge, fmt
                 ("Planning Note", tir.get("requesting_note")),
                 ("Notes", tir.get("notes")),
                 ("Study Completed At", tir.get("studied_at")),
-                ("Report Submitted At", tir.get("submitted_at")),
-                ("Sent to Requester At", tir.get("sent_at")),
+                ("All Reports Submitted At", tir.get("submitted_at")),
+                ("All Reports Sent At", tir.get("sent_at")),
                 ("Sent By", tir.get("sent_by")),
             ]
             for start_index in range(0, len(full_details), 2):
