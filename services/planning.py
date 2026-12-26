@@ -206,16 +206,18 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             chunk = pending_documents[offset:offset + 400]
             placeholders = ",".join("?" for _ in chunk)
             pending_events = db.query(
-                f"SELECT doc_no,ts,event,field,note,actor FROM events "
+                f"SELECT doc_no,ts,event,field,note,actor,new_value FROM events "
                 f"WHERE doc_no IN ({placeholders}) "
-                "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED') ORDER BY ts,id",
+                "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED','JOB_STATUS') ORDER BY ts,id",
                 tuple(chunk),
             )
             for event in pending_events:
                 doc_no = event.get("doc_no")
                 if event.get("event") in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE"):
                     active_pending[doc_no] = event
-                elif event.get("event") in ("JOB_STARTED", "JOB_REOPENED"):
+                elif event.get("event") in ("JOB_STARTED", "JOB_REOPENED") or (
+                    event.get("event") == "JOB_STATUS" and event.get("new_value") == "O"
+                ):
                     active_pending.pop(doc_no, None)
         pending_event_details = active_pending
 
@@ -497,7 +499,8 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "executing_department": db.dept_en(row.get("exec_dept")) or "—",
             "description": row.get("description") or "",
             "priority": fmt_prio(row.get("priority")) or "—",
-            "status": "Suspended",
+            "status": "Long Suspended",
+            "status_key": "suspended",
             "action_required": f"Follow up — {pending_days} days suspended",
             "notes": row.get("remarks") or row.get("notes") or "",
             "equipment": db.equipment_label(
@@ -517,7 +520,8 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         pending_since = pending_starts.get(row["doc_no"])
         pending_detail = pending_event_details.get(row.get("doc_no"))
         current_status, status_key = work_order_state(
-            row, pending_since, pending_detail
+            row, pending_since, pending_detail,
+            long_suspended_after_days=threshold_days, as_of=now,
         )
         if current_status is None:
             continue
@@ -856,7 +860,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "readiness_blocked": sum(x["readiness_blocked"] for x in department_work_orders.values()),
             "in_progress": sum(x["in_progress"] for x in department_work_orders.values()),
             "suspended": sum(x["suspended"] for x in department_work_orders.values()),
-            "suspended_14_days": long_suspended,
+            "long_suspended": long_suspended,
             "open_total": len(open_work_orders),
         },
         "service_request_counts": {
