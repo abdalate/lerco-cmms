@@ -4836,6 +4836,9 @@ def _apply_daily_historical_state(docs, report_day, events):
                         if all_sent else None
                     )
                     row["end_date"] = row["done_date"]
+                    row["closed_today"] = bool(
+                        all_sent and row["done_date"] == report_day
+                    )
                 else:
                     sent_date = row.get("done_date")
                     row["closed"] = bool(
@@ -5106,6 +5109,9 @@ def submit_tir(doc_no, findings, recommendations=None, wps_spec=None,
         store, reports, selected = _tir_report_rows_for_update(t, report_id)
         if selected.get("status") == "SUBMITTED":
             raise ValueError("This Inspection Report has already been submitted and cannot be modified")
+        preparation_rows = tir_reqs(dict(t))
+        if any(not item.get("done") for item in preparation_rows):
+            raise ValueError("Inspection reports cannot be submitted until all preparation requirements are completed and accepted")
         stamp = _stamp()
         selected["form"] = form_data or selected.get("form") or {}
         selected["status"] = "SUBMITTED"
