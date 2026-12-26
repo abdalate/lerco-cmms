@@ -29,6 +29,10 @@ def _planning_document_status_display(row):
         return "Planning Action Required"
     if status in ("Awaiting Requester Acceptance", "Completed — Awaiting Requester Acceptance"):
         return "Awaiting Acceptance"
+    if row.get("type") == "Work Order" and status.startswith(
+        "New Work Order — awaiting execution readiness confirmation"
+    ):
+        return "Awaiting Execution Readiness"
     if "Pending" in status or "Suspended" in status:
         return "Suspended"
     if status in ("New", "Not Started"):
@@ -36,6 +40,40 @@ def _planning_document_status_display(row):
     if "Progress" in status:
         return "In Progress"
     return status or "Open"
+
+
+def _planning_home_attention_sort_key(row):
+    """Prioritize new readiness hand-offs in Planning's compact attention table."""
+    status_rank = {
+        "Awaiting Acceptance": 0,
+        "Awaiting Execution Readiness": 1,
+        "New Work Request": 2,
+        "Under Review": 3,
+    }
+    priority_rank = {"Emergency": 0, "Urgent": 1, "Shutdown": 2, "Normal": 3}
+    return (
+        status_rank.get(row.get("status_display"), 4),
+        priority_rank.get(row.get("priority"), 4),
+        -(row.get("duration_days") or 0),
+        row.get("reference") or "",
+    )
+
+
+def _planning_home_document_sort_key(row):
+    """Keep newly issued WOs awaiting readiness near the top of execution follow-up."""
+    priority_rank = {"Emergency": 0, "Urgent": 1, "Shutdown": 2, "Normal": 3}
+    status_rank = {
+        "Awaiting Execution Readiness": 0,
+        "In Progress": 1,
+        "Suspended": 2,
+        "Awaiting Acceptance": 3,
+    }
+    return (
+        priority_rank.get(row.get("priority"), 4),
+        status_rank.get(row.get("status_display"), 4),
+        -(row.get("age_days") or 0),
+        row.get("reference") or "",
+    )
 
 
 def _filter_status_rows(rows, active_filter, predicates):
@@ -258,6 +296,7 @@ def render_planning_home(*, st, pd=None, db=None, view_model, render_details=Non
     for row in documents:
         row["kind"] = {"Work Order": "WO", "Service Request": "SR", "Inspection": "TIR"}.get(row.get("type"), "WO")
         row["status_display"] = _planning_document_status_display(row)
+    documents.sort(key=_planning_home_document_sort_key)
 
     # Add the two WR states that require immediate Planning review to the attention queue.
     existing = {(r.get("type"), r.get("reference")) for r in attention}
@@ -282,11 +321,7 @@ def render_planning_home(*, st, pd=None, db=None, view_model, render_details=Non
         row["status_display"] = _planning_document_status_display({
             **row, "status": row.get("reason") or row.get("status") or "Follow-up"
         })
-    attention.sort(key=lambda r: (
-        {"Awaiting Acceptance": 1, "New Work Request": 2,
-         "Under Review": 3}.get(r.get("status_display"), 4),
-        -(r.get("duration_days") or 0), r.get("reference") or ""
-    ))
+    attention.sort(key=_planning_home_attention_sort_key)
 
     counts = view_model.get("work_request_counts") or {}
     exec_count = len(documents)
