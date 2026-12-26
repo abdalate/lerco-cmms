@@ -34,6 +34,8 @@ def _planning_document_status_display(row):
         or status.startswith("New Work Order — awaiting execution readiness confirmation")
     ):
         return "New"
+    if "Long Suspended" in status:
+        return "Long Suspended"
     if "Suspended" in status:
         return "Suspended"
     if "Pending" in status:
@@ -70,7 +72,8 @@ def _planning_home_document_sort_key(row):
         "Pending": 1,
         "In Progress": 2,
         "Suspended": 3,
-        "Awaiting Acceptance": 4,
+        "Long Suspended": 4,
+        "Awaiting Acceptance": 5,
     }
     return (
         priority_rank.get(row.get("priority"), 4),
@@ -330,15 +333,17 @@ def render_planning_home(*, st, pd=None, db=None, view_model, render_details=Non
     counts = view_model.get("work_request_counts") or {}
     exec_count = len(documents)
     suspended_count = sum(1 for r in documents if r.get("status_display") == "Suspended")
+    long_suspended_count = sum(1 for r in documents if r.get("status_display") == "Long Suspended")
     metric_values = [
         ("New Work Requests", counts.get("new", 0)),
         ("Under Review", counts.get("under_review", 0)),
         ("Open Execution Documents", exec_count),
         ("Suspended", suspended_count),
+        ("Long Suspended", long_suspended_count),
         ("Awaiting Acceptance", counts.get("awaiting_acceptance", 0)),
         ("Returned", counts.get("returned", 0)),
     ]
-    metric_cols = st.columns(6, gap="small")
+    metric_cols = st.columns(7, gap="small")
     for col, (label, value) in zip(metric_cols, metric_values):
         with col:
             st.metric(label, value)
