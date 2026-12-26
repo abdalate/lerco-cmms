@@ -332,18 +332,19 @@ def render_planning_home(*, st, pd=None, db=None, view_model, render_details=Non
 
     counts = view_model.get("work_request_counts") or {}
     exec_count = len(documents)
-    suspended_count = sum(1 for r in documents if r.get("status_display") == "Suspended")
-    long_suspended_count = sum(1 for r in documents if r.get("status_display") == "Long Suspended")
+    suspended_count = sum(
+        1 for r in documents
+        if r.get("status_display") in ("Suspended", "Long Suspended")
+    )
     metric_values = [
         ("New Work Requests", counts.get("new", 0)),
         ("Under Review", counts.get("under_review", 0)),
         ("Open Execution Documents", exec_count),
-        ("Suspended", suspended_count),
-        ("Long Suspended", long_suspended_count),
+        ("Suspended / Long Suspended", suspended_count),
         ("Awaiting Acceptance", counts.get("awaiting_acceptance", 0)),
         ("Returned", counts.get("returned", 0)),
     ]
-    metric_cols = st.columns(7, gap="small")
+    metric_cols = st.columns(6, gap="small")
     for col, (label, value) in zip(metric_cols, metric_values):
         with col:
             st.metric(label, value)
