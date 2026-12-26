@@ -108,7 +108,9 @@ def test_planning_daily_projection_reconstructs_tir_status_and_progress():
         {"doc_no": "TIR-1", "ts": "2026-02-02 09:00:00", "event": "TIR_FORM_SAVED",
          "field": "Status", "old_value": "P", "new_value": "O"},
         {"doc_no": "TIR-1", "ts": "2026-02-03 09:00:00", "event": "TIR_SUBMITTED",
-         "old_value": "O", "new_value": "C"},
+         "old_value": "DRAFT", "new_value": "SUBMITTED"},
+        {"doc_no": "TIR-1", "ts": "2026-02-04 09:00:00", "event": "TIR_SENT",
+         "old_value": "SUBMITTED", "new_value": "SENT"},
     ]
 
     # Each projection must start from the same unmodified current-state fixture.
@@ -117,13 +119,21 @@ def test_planning_daily_projection_reconstructs_tir_status_and_progress():
     during = _apply_daily_historical_state(
         deepcopy(docs), "2026-02-02", _events_through(events, "2026-02-02")
     )
-    complete = _apply_daily_historical_state(
+    submitted = _apply_daily_historical_state(
         deepcopy(docs), "2026-02-03", _events_through(events, "2026-02-03")
+    )
+    sent = _apply_daily_historical_state(
+        deepcopy(docs), "2026-02-04", _events_through(events, "2026-02-04")
     )
 
     assert (before["WR-1"][0]["status"], before["WR-1"][0]["progress"]) == ("P", 0)
     assert (during["WR-1"][0]["status"], during["WR-1"][0]["progress"]) == ("O", 50)
-    assert (complete["WR-1"][0]["status"], complete["WR-1"][0]["progress"]) == ("C", 100)
+    assert (submitted["WR-1"][0]["status"], submitted["WR-1"][0]["progress"]) == ("C", 90)
+    assert submitted["WR-1"][0]["end_date"] is None
+    assert submitted["WR-1"][0]["closed"] is False
+    assert (sent["WR-1"][0]["status"], sent["WR-1"][0]["progress"]) == ("C", 100)
+    assert sent["WR-1"][0]["end_date"] == "2026-02-04"
+    assert sent["WR-1"][0]["closed"] is True
 
 
 def test_work_request_history_replays_review_conversion_service_and_rejection():
