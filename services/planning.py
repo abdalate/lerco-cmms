@@ -725,7 +725,11 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
                 "reason": "Execution not ready — Work Order is Pending",
                 "duration_days": row.get("pending_days"),
                 "priority": row.get("priority") or "—",
-                "notes": row.get("pending_reason") or "—",
+                "notes": " — ".join(
+                    value for value in (
+                        row.get("pending_category"), row.get("pending_reason")
+                    ) if value
+                ) or "—",
                 "date": row.get("date") or "",
             })
         elif row.get("status_key") == "needs_planning_review":
