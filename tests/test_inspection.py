@@ -110,6 +110,46 @@ def test_independent_reports_and_single_request_dispatch(today):
     db.link_wr_to_tir(wr2, t, "REF", report_no=first["report_no"])
 
 
+def test_legacy_single_report_remains_readable_and_dispatchable(today):
+    wr, tir = _new_tir(today, types=("VISUAL",))
+    legacy_form = {
+        "paper_ref": "OLD-17", "summary": "Legacy inspection findings",
+        "verdict": "SATISFACTORY", "recommendations": "",
+    }
+    with db.tx() as conn:
+        conn.execute(
+            "UPDATE inspection_reports SET status='C', submitted_at=?, sent_at=?, "
+            "sent_by='PLN', sent_with_recs=0, form_json=? WHERE doc_no=?",
+            (f"{today.isoformat()} 10:00:00", f"{today.isoformat()} 11:00:00",
+             __import__("json").dumps(legacy_form), tir),
+        )
+
+    loaded = db.get_tir(tir)
+    assert len(loaded["reports"]) == 1
+    assert loaded["reports"][0]["legacy"] is True
+    assert loaded["reports"][0]["form"]["paper_ref"] == "OLD-17"
+    assert loaded["stage"] == "SENT"
+    sent = db.tir_sent_for_wr(wr)
+    assert len(sent) == 1
+    assert sent[0]["report_form"]["paper_ref"] == "OLD-17"
+
+
+def test_started_inspection_operation_cannot_be_redefined(today):
+    _, tir = _new_tir(today, types=("VISUAL",))
+    db.tir_study(tir, [], "INSP")
+    report = db.get_tir(tir)["reports"][0]
+    db.save_tir_form(
+        tir, {"summary": "Draft started"}, "INSP", report_id=report["report_no"]
+    )
+    with pytest.raises(ValueError, match="cannot be modified"):
+        db.tir_study(
+            tir, [], "INSP",
+            inspection_requirements=[
+                {"id": "I1", "type": "UT", "detail": "Different operation"}
+            ],
+        )
+
+
 def test_validation_requires_verdict_and_inspector():
     errs, _ = tf.validate({"summary": "x"})
     assert any("verdict" in e.lower() for e in errs) and any("inspector" in e.lower() for e in errs)
