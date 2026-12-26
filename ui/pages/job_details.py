@@ -1,4 +1,8 @@
-from services.work_order_state import active_pending_event, display_work_order_note
+from datetime import datetime
+
+from services.work_order_state import (
+    active_pending_event, active_pending_since, display_work_order_note, work_order_state,
+)
 
 """Work Order and Job Card detail rendering helpers."""
 
@@ -138,9 +142,16 @@ def create_job_detail_helpers(
             0, min(100, int(job.get("progress") or 0))
         )
         status = fmt_status(job.get("status")) or "—"
-        if job.get("doc_type") == "WO" and job.get("status") == "P" and not job.get("start_date"):
-            if not active_pending_event(db.timeline(job.get("doc_no"))):
-                status = "New"
+        if job.get("doc_type") == "WO":
+            history = db.timeline(job.get("doc_no"))
+            try:
+                threshold_days = float(db.get_setting("suspension_alert_days") or 14)
+            except (TypeError, ValueError):
+                threshold_days = 14.0
+            status = work_order_state(
+                job, active_pending_since(history), active_pending_event(history),
+                long_suspended_after_days=threshold_days, as_of=datetime.now(),
+            )[0]
         with st.container(border=True):
             st.markdown("**Current Status**")
             status_col, progress_col, priority_col = st.columns(3)
