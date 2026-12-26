@@ -58,7 +58,10 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
                 "No.": parent["doc_no"], "Inspection Operation": "Inspection Request",
                 "Equipment": parent.get("equip") or "",
                 "Work Request": parent.get("wr_no") or "",
-                "Issue Date": parent.get("doc_date") or "",
+                "Activity Date": (
+                    parent.get("doc_date") if event == "Request Issued"
+                    else parent.get("studied_at") or parent.get("doc_date")
+                ) or "",
                 "Stage": parent.get("stage_ar") or "", "Activities": []})
             item["Activities"].append(event)
     for event, subset, date_key in (
@@ -78,12 +81,15 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
                 ),
                 "Equipment": parent.get("equip") or "",
                 "Work Request": parent.get("wr_no") or "",
-                "Issue Date": report.get(date_key) or "",
+                "Activity Date": report.get(date_key) or "",
                 "Stage": "Submitted" if event == "Report Submitted" else "Sent",
                 "Activities": []})
+            if event == "Report Sent":
+                item["Stage"] = "Sent"
+                item["Activity Date"] = report.get(date_key) or item["Activity Date"]
             item["Activities"].append(event)
     report_rows = [dict(x, Activities="; ".join(x["Activities"])) for x in activity.values()]
-    activity_columns = ["No.", "Inspection Operation", "Equipment", "Work Request", "Issue Date", "Stage", "Activities"]
+    activity_columns = ["No.", "Inspection Operation", "Equipment", "Work Request", "Activity Date", "Stage", "Activities"]
     df_activity = pd.DataFrame(report_rows, columns=activity_columns)
     st.subheader(f"Inspection activity on {day}")
     if report_rows:
