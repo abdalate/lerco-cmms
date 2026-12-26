@@ -207,7 +207,7 @@ def _render_selected_details(st, db, selected):
 
     with right:
         st.markdown("**Current Status**")
-        field("Status", selected.get("status") or record.get("status"))
+        field("Status", selected.get("status_display") or selected.get("status") or record.get("status"))
         field("Priority", selected.get("priority") or record.get("priority"))
         field("Last Update", record.get("updated_at") or record.get("completed_at") or record.get("doc_date"))
         if kind == "WO" and record.get("status") == "P":
