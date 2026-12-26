@@ -5117,13 +5117,27 @@ def submit_tir(doc_no, findings, recommendations=None, wps_spec=None,
         store["reports"] = reports
         all_submitted = bool(reports) and all(x.get("status") == "SUBMITTED" for x in reports)
         aggregate_findings = "\n\n".join(
-            f"[{x.get('report_no')}] " + str((x.get("form") or {}).get("summary") or "")
+            f"[{x.get('report_no')}] " + str(
+                (x.get("form") or {}).get("summary")
+                or (findings.strip() if x.get("report_no") == selected.get("report_no") else "")
+            )
             for x in reports if x.get("status") == "SUBMITTED"
+            and (
+                (x.get("form") or {}).get("summary")
+                or x.get("report_no") == selected.get("report_no")
+            )
         )
         aggregate_recommendations = "\n\n".join(
-            f"[{x.get('report_no')}] " + str((x.get("form") or {}).get("recommendations") or "")
+            f"[{x.get('report_no')}] " + str(
+                (x.get("form") or {}).get("recommendations")
+                or (recommendations.strip() if x.get("report_no") == selected.get("report_no")
+                    and recommendations else "")
+            )
             for x in reports if x.get("status") == "SUBMITTED"
-            and (x.get("form") or {}).get("recommendations")
+            and (
+                (x.get("form") or {}).get("recommendations")
+                or (x.get("report_no") == selected.get("report_no") and recommendations)
+            )
         )
         conn.execute(
             "UPDATE inspection_reports SET findings=?, recommendations=?, wps_spec=?, coating_system=?,"
