@@ -4666,7 +4666,10 @@ def _apply_daily_historical_state(docs, report_day, events):
                 accepted_by_day = bool(
                     accepted and str(accepted)[:10] <= report_day
                 )
-                row["closed"] = row["status"] == "C" and accepted_by_day
+                row["closed"] = (
+                    row["status"] == "C" and accepted_by_day
+                    and not row.get("close_reason")
+                )
                 # Mutable acceptance fields are clipped to the report cutoff;
                 # otherwise a later acceptance would rewrite a historical report.
                 row["accepted_date"] = (
@@ -4770,8 +4773,9 @@ def _apply_daily_work_request_history(work_requests, events):
 
 
 def planning_daily_report(report_date):
-    """الصف الرئيسي: عمل رئيسي (إن وُجد) ← طلب العمل ← أوامر العمل وطلبات الخدمة والتفتيش.
-    المستندات التي اكتملت قبل تاريخ التقرير لا تظهر (وتُحتسب في النسب والحالة)."""
+    """الصف الرئيسي: عمل رئيسي (إن وُجد) ← طلب العمل ← مستندات التنفيذ.
+    المستندات المغلقة نهائياً قبل تاريخ التقرير تُخفى؛ أما WO المكتمل بانتظار قبول الجهة الطالبة فيبقى ظاهراً.""");
+
     d = _iso(report_date)
     docs = _wr_docs(upto=d, today=d)
     doc_nos = [row["doc_no"] for rows in docs.values() for row in rows]
@@ -4813,7 +4817,7 @@ def planning_daily_report(report_date):
         )
 
     def wr_hidden(e):
-        """إخفاء الطلب المغلق قبل يوم التقرير، أو المرفوض، أو المكتمل سابقاً."""
+        """Hide rejected requests and converted requests whose documents were all finally closed before the report day."""
         if e["wr_status"] == "REJECTED":
             return True
         if e["wr_status"] == "CLOSED":
@@ -4822,7 +4826,7 @@ def planning_daily_report(report_date):
                 and all(done_before(c) for c in e["children"]))
 
     def show(e):
-        """نسخة للعرض: تُخفى المستندات المكتملة سابقاً مع بقاء النسبة والحالة محسوبتين بالكل."""
+        """Hide previously closed children while retaining completed, not-yet-accepted Work Orders."""
         v = dict(e)
         v["children"] = [c for c in e["children"] if not done_before(c)]
         return v
