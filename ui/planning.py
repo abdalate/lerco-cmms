@@ -38,8 +38,6 @@ def _planning_document_status_display(row):
         return "Suspended"
     if "Pending" in status:
         return "Pending"
-    if row.get("type") == "Work Order" and status == "New":
-        return "New"
     if status == "Not Started":
         return "Not Started"
     if "Progress" in status:
@@ -48,7 +46,7 @@ def _planning_document_status_display(row):
 
 
 def _planning_home_attention_sort_key(row):
-    """Prioritize new readiness hand-offs in Planning's compact attention table."""
+    """Prioritize newly issued Work Orders and other key actions in Planning's attention table."""
     status_rank = {
         "Awaiting Acceptance": 0,
         "New": 1,
@@ -65,7 +63,7 @@ def _planning_home_attention_sort_key(row):
 
 
 def _planning_home_document_sort_key(row):
-    """Keep newly issued WOs awaiting readiness near the top of execution follow-up."""
+    """Keep newly issued Work Orders near the top of execution follow-up."""
     priority_rank = {"Emergency": 0, "Urgent": 1, "Shutdown": 2, "Normal": 3}
     status_rank = {
         "New": 0,
