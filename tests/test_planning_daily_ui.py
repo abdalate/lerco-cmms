@@ -97,6 +97,34 @@ def test_planning_hierarchy_shows_hours_only_on_execution_documents():
     assert sum(value or 0 for value in hours) == 8
 
 
+def test_planning_hierarchy_marks_parent_awaiting_acceptance():
+    from types import SimpleNamespace
+    from ui.pages.work_hierarchy import create_work_hierarchy_helpers
+
+    group = _sample_group_with_one_work_order()
+    request = group["wrs"][0]
+    request["status"] = "C"
+    child = request["children"][0]
+    child.update({
+        "status": "C",
+        "status_label": "Awaiting Acceptance",
+        "closed": False,
+    })
+    fake_db = SimpleNamespace(
+        WR_STATUS={"CONVERTED": "Converted"},
+        dept_en=lambda code: {"REF": "Refining", "M": "Mechanical"}.get(code, code),
+    )
+
+    rows = create_work_hierarchy_helpers(
+        db=fake_db, fmt_status=lambda status: {
+            "C": "Completed", "O": "In Progress",
+        }.get(status, status)
+    )([group])
+
+    assert rows[1]["Status"] == "Awaiting Acceptance"
+    assert rows[2]["Status"] == "Awaiting Acceptance"
+
+
 def test_planning_daily_excel_does_not_repeat_parent_work_hours():
     from io import BytesIO
     from openpyxl import load_workbook
