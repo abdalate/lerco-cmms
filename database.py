@@ -4008,9 +4008,6 @@ def job_stage(j, open_sr=0):
             return 6, "Closed by Production"
         return 4, "Open"
     if j["status"] == "C":
-        if j.get("close_reason"):
-            return 6, ("Closed automatically — not completed" if j["close_reason"] == "AUTO"
-                       else "Closed — needs Planning (" + JC_CLOSE_REASONS.get(j["close_reason"], "") + ")")
         if j.get("auto_closed_at"):
             return 6, "Closed administratively — requester did not confirm acceptance"
         if j.get("accepted_date"):
@@ -4783,10 +4780,7 @@ def _apply_daily_historical_state(docs, report_day, events):
                 accepted_by_day = bool(
                     accepted and str(accepted)[:10] <= report_day
                 )
-                row["closed"] = (
-                    row["status"] == "C" and accepted_by_day
-                    and not row.get("close_reason")
-                )
+                row["closed"] = row["status"] == "C" and accepted_by_day
                 from services.work_order_state import (
                     active_pending_event, active_pending_since, work_order_state,
                 )
