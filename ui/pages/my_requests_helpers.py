@@ -114,6 +114,8 @@ def create_my_request_helpers(*, st, db, fmt_status, fmt_cat, NEED_LABELS, dlg_w
                     recommendation_text = form.get("recommendations") or (
                         f"Action required: {action_labels.get(action, action)}"
                         if action != "NONE" else ""
+                    ) or (
+                        report.get("recommendations") or "" if report.get("legacy") else ""
                     )
                     st.markdown("**Recommendations / Required Action**")
                     st.write(recommendation_text or "No recommendations recorded.")
