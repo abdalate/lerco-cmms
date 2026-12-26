@@ -106,8 +106,17 @@ def create_my_request_helpers(*, st, db, fmt_status, fmt_cat, NEED_LABELS, dlg_w
                     st.write(form.get("summary") or report.get("findings") or "—")
                     st.markdown("**Verdict**")
                     st.write(form.get("verdict") or "—")
-                    st.markdown("**Recommendations**")
-                    st.write(form.get("recommendations") or "No recommendations recorded.")
+                    action_labels = {
+                        "BOXUP": "Box-up the vessel", "REPAIR": "Repair per recommendations",
+                        "REINSPECT": "Re-inspect", "OTHER": "Other (see recommendations)",
+                    }
+                    action = form.get("action_required") or "NONE"
+                    recommendation_text = form.get("recommendations") or (
+                        f"Action required: {action_labels.get(action, action)}"
+                        if action != "NONE" else ""
+                    )
+                    st.markdown("**Recommendations / Required Action**")
+                    st.write(recommendation_text or "No recommendations recorded.")
                     if report.get("report_sent_with_recs"):
                         st.info("This report was sent with recommendations.")
                         if dlg_wr and st.button(
@@ -121,7 +130,7 @@ def create_my_request_helpers(*, st, db, fmt_status, fmt_cat, NEED_LABELS, dlg_w
                                 "tag_no": report.get("tag_no"),
                                 "equipment_name": report.get("equipment_name"),
                                 "location": report.get("location"),
-                                "recommendations": form.get("recommendations") or "",
+                                "recommendations": recommendation_text,
                             })
                     else:
                         st.caption("This report was sent without recommendations.")
