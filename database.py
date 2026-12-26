@@ -5606,20 +5606,44 @@ def tir_send(doc_no, actor=None, note=None, has_recs=False, report_id=None):
 
 
 def tir_sent_for_wr(wr_no):
-    """تقارير التفتيش التي أرسلها التخطيط للجهة الطالبة على طلب عمل."""
-    return [t for t in tir_children(wr_no) if t.get("sent_at")]
+    """Return each independently dispatched report for a Work Request."""
+    out = []
+    for tir in tir_children(wr_no):
+        requirements = {x.get("id"): x for x in tir.get("inspection_requirements", [])}
+        for report in tir.get("reports", []):
+            if not report.get("sent_at"):
+                continue
+            requirement = requirements.get(report.get("requirement_id"), {})
+            out.append({
+                **tir,
+                "report_no": report.get("report_no"),
+                "report_form": report.get("form") or {},
+                "report_sent_at": report.get("sent_at"),
+                "report_sent_by": report.get("sent_by"),
+                "report_sent_with_recs": bool(report.get("sent_with_recs")),
+                "operation": INSP_TYPES.get(requirement.get("type"), requirement.get("type") or "Legacy report"),
+                "operation_detail": requirement.get("detail") or "",
+            })
+    return out
 
-
-def link_wr_to_tir(wr_no, tir_no, actor=None):
-    """طلب عمل جديد من الجهة الطالبة لتنفيذ توصيات تقرير تفتيش أُرسل إليها."""
+def link_wr_to_tir(wr_no, tir_no, actor=None, report_no=None):
+    """Link a follow-up WR to the parent Inspection Request and optional sent report."""
     _require_daily_workday_type(_today(), actor, "linking Work Requests to Inspection reports")
     with tx() as conn:
-        t = conn.execute("SELECT sent_at, sent_with_recs, wr_no FROM inspection_reports WHERE doc_no=?",
-                         (tir_no,)).fetchone()
-        if not t or not t["sent_at"] or not t["sent_with_recs"]:
-            raise ValueError("The inspection report was not sent with recommendations")
-        source = conn.execute("SELECT requesting_dept FROM work_requests WHERE doc_no=?",
-                              (t["wr_no"],)).fetchone()
+        t = conn.execute("SELECT * FROM inspection_reports WHERE doc_no=?", (tir_no,)).fetchone()
+        if not t:
+            raise ValueError("Inspection Request does not exist")
+        if report_no:
+            report = next(
+                (x for x in tir_reports(dict(t)) if x.get("report_no") == report_no), None
+            )
+            if not report or not report.get("sent_at") or not report.get("sent_with_recs"):
+                raise ValueError("The selected Inspection Report was not sent with recommendations")
+        elif not t["sent_at"] or not t["sent_with_recs"]:
+            raise ValueError("The inspection reports were not all sent with recommendations")
+        source = conn.execute(
+            "SELECT requesting_dept FROM work_requests WHERE doc_no=?", (t["wr_no"],)
+        ).fetchone()
         w = conn.execute(
             "SELECT requesting_dept, src_tir, status, accepted_date FROM work_requests WHERE doc_no=?",
             (wr_no,),
@@ -5633,7 +5657,8 @@ def link_wr_to_tir(wr_no, tir_no, actor=None):
         if w["status"] in ("REJECTED", "CLOSED") or w["accepted_date"]:
             raise ValueError("Closed Work Requests cannot be changed or linked to an inspection report")
         conn.execute("UPDATE work_requests SET src_tir=? WHERE doc_no=?", (tir_no, wr_no))
-        log_event(conn, wr_no, "WR_FROM_TIR", actor, tir_no)
+        log_event(conn, wr_no, "WR_FROM_TIR", actor, tir_no,
+                  field="Inspection Report", new_value=report_no or tir_no)
 
 
 TIR_VIEWS = {"ACT": "Needs my action", "WAIT": "In progress", "DONE": "Closed"}
