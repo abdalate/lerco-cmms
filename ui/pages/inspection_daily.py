@@ -35,27 +35,55 @@ def render_inspection_daily(*, st, pd, db, render_kpi_cards, style_priority_df):
     rows = db.list_tirs()
     issued = [r for r in rows if (r.get("doc_date") or "")[:10] == day]
     studied = [r for r in rows if (r.get("studied_at") or "")[:10] == day]
-    submitted = [r for r in rows if (r.get("submitted_at") or "")[:10] == day]
-    sent = [r for r in rows if (r.get("sent_at") or "")[:10] == day]
-    
+    submitted = [
+        (parent, report) for parent in rows for report in parent.get("reports", [])
+        if (report.get("submitted_at") or "")[:10] == day
+    ]
+    sent = [
+        (parent, report) for parent in rows for report in parent.get("reports", [])
+        if (report.get("sent_at") or "")[:10] == day
+    ]
+
     render_kpi_cards(st, [
         ("Requests Issued", len(issued), "Inspection requests issued on the selected date", "", "request"),
         ("Requests Studied", len(studied), "Requests studied on the selected date", "", "clock"),
-        ("Reports Submitted", len(submitted), "Inspection reports submitted on the selected date", "", "check"),
-        ("Reports Sent to Requester", len(sent), "Reports transmitted to requesting departments", "", "request"),
+        ("Reports Submitted", len(submitted), "Independent inspection reports submitted on the selected date", "", "check"),
+        ("Reports Sent to Requester", len(sent), "Independent reports transmitted to requesting departments", "", "request"),
     ])
-    
+
     activity = {}
-    for event, subset in (("Request Issued", issued), ("Request Studied", studied),
-                          ("Report Submitted", submitted), ("Report Sent", sent)):
-        for r in subset:
-            item = activity.setdefault(r["doc_no"], {
-                "No.": r["doc_no"], "Equipment": r.get("equip") or "",
-                "Work Request": r.get("wr_no") or "", "Issue Date": r.get("doc_date") or "",
-                "Stage": r.get("stage_ar") or "", "Activities": []})
+    for event, subset in (("Request Issued", issued), ("Request Studied", studied)):
+        for parent in subset:
+            item = activity.setdefault(parent["doc_no"], {
+                "No.": parent["doc_no"], "Inspection Operation": "Inspection Request",
+                "Equipment": parent.get("equip") or "",
+                "Work Request": parent.get("wr_no") or "",
+                "Issue Date": parent.get("doc_date") or "",
+                "Stage": parent.get("stage_ar") or "", "Activities": []})
+            item["Activities"].append(event)
+    for event, subset, date_key in (
+        ("Report Submitted", submitted, "submitted_at"),
+        ("Report Sent", sent, "sent_at"),
+    ):
+        for parent, report in subset:
+            requirement = next(
+                (x for x in parent.get("inspection_requirements", [])
+                 if x.get("id") == report.get("requirement_id")), {}
+            )
+            operation = db.INSP_TYPES.get(requirement.get("type"), requirement.get("type") or "Inspection")
+            item = activity.setdefault(report.get("report_no"), {
+                "No.": report.get("report_no") or parent["doc_no"],
+                "Inspection Operation": operation + (
+                    f" — {requirement['detail']}" if requirement.get("detail") else ""
+                ),
+                "Equipment": parent.get("equip") or "",
+                "Work Request": parent.get("wr_no") or "",
+                "Issue Date": report.get(date_key) or "",
+                "Stage": "Submitted" if event == "Report Submitted" else "Sent",
+                "Activities": []})
             item["Activities"].append(event)
     report_rows = [dict(x, Activities="; ".join(x["Activities"])) for x in activity.values()]
-    activity_columns = ["No.", "Equipment", "Work Request", "Issue Date", "Stage", "Activities"]
+    activity_columns = ["No.", "Inspection Operation", "Equipment", "Work Request", "Issue Date", "Stage", "Activities"]
     df_activity = pd.DataFrame(report_rows, columns=activity_columns)
     st.subheader(f"Inspection activity on {day}")
     if report_rows:
