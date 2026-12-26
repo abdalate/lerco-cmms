@@ -1338,12 +1338,6 @@ def confirm_work_order_materials(doc_no, available, reason=None, actor=None, cat
                 " updated_at=datetime('now') WHERE doc_no=?",
                 (reason, doc_no),
             )
-            log_event(
-                conn, doc_no, "WO_MATERIALS_UNAVAILABLE", who, reason,
-                field="Execution readiness: " + category,
-                old_value="Ready" if old_stock_checked else "Not confirmed",
-                new_value="Not ready",
-            )
             if old_status != "P" or old_stock_checked:
                 log_event(conn, doc_no, "JOB_STATUS", who, reason,
                           field="Status", old_value=old_status, new_value="P")
