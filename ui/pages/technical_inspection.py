@@ -20,7 +20,7 @@ def render_technical_inspection(
     page_role = role if role in ("PLN", "INSP") else "PLN"
     rows = db.list_tirs()
     for row in rows:
-        row["view"] = db.tir_view(row["stage"], page_role)
+        row["view"] = db.tir_view(row["stage"], page_role, row)
     counts = {key: sum(1 for row in rows if row["view"] == key) for key in db.TIR_VIEWS}
     default = "ACT" if counts["ACT"] else "WAIT"
     selected_view = st.segmented_control(
