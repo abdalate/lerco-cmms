@@ -58,6 +58,12 @@ def test_independent_reports_and_single_request_dispatch(today):
         preparation_sr, "C",
         remarks="Scaffold installed; no separate labor entry", actor="PLN",
     )
+    first_report_no = db.get_tir(t)["reports"][0]["report_no"]
+    with pytest.raises(ValueError, match="preparation requirements"):
+        db.submit_tir(
+            t, "Premature inspection report", actor="INSP",
+            form_data={"summary": "Premature"}, report_id=first_report_no,
+        )
     db.accept_sr(preparation_sr, actor="INSP", accept=True,
                  note="Preparation accepted for inspection")
 
