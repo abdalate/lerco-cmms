@@ -137,13 +137,14 @@ def test_age_days_uses_calendar_dates_and_never_returns_negative_values():
     assert _age_days(None, date(2026, 12, 15)) is None
 
 
-def test_work_order_closed_with_planning_reason_is_not_waiting_for_acceptance():
+def test_work_order_closed_with_legacy_planning_reason_awaits_requester_acceptance():
     from services.planning import _work_order_followup_state
 
+    # Legacy planning close reasons do not create a separate WO state.
     assert _work_order_followup_state({
         "status": "C",
         "close_reason": "PLANNING",
-    }) == ("Needs Planning Review", "needs_planning_review")
+    }) == ("Awaiting Acceptance", "awaiting_acceptance")
 
 def test_requester_return_follow_up_clears_after_labor_is_recorded():
     from services.planning import _latest_unresolved_return
