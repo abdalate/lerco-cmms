@@ -14,10 +14,18 @@ def render_inspection_dashboard(*, st, pd, db, render_kpi_cards, render_bar_char
     stages = {}
     types = {}
     req_total = req_waiting = req_done = 0
+    operation_total = 0
+    report_rows = [report for row in rows for report in row.get("reports", [])]
+    reports_waiting_dispatch = sum(
+        1 for report in report_rows
+        if report.get("status") == "SUBMITTED" and not report.get("sent_at")
+    )
     for r in rows:
         stages[r["stage_ar"]] = stages.get(r["stage_ar"], 0) + 1
-        for typ in r.get("types", []):
-            label = db.INSP_TYPES.get(typ, typ)
+        for operation in r.get("inspection_requirements", []):
+            operation_total += 1
+            typ = operation.get("type")
+            label = db.INSP_TYPES.get(typ, typ or "—")
             types[label] = types.get(label, 0) + 1
         for req in r.get("reqs", []):
             req_total += 1
@@ -32,8 +40,9 @@ def render_inspection_dashboard(*, st, pd, db, render_kpi_cards, render_bar_char
         ("Total Requests", len(rows), "All inspection requests recorded", "", "request"),
         ("Open Requests", len(open_rows), "Requests not yet closed", "", "clock"),
         ("Overdue Requests", len(overdue), "Open requests past their required date", "", "alert"),
-        ("Requirements", req_total, "Preparation requirements recorded in requests", "", "equipment"),
-        ("Requirements Awaiting Planning Document", req_waiting, "Requirements without a linked planning document", "", "clock"),
+        ("Inspection Operations", operation_total, "Actual inspection operations defined by Inspection", "", "equipment"),
+        ("Reports Awaiting Dispatch", reports_waiting_dispatch, "Submitted reports not yet sent by Planning", "", "clock"),
+        ("Preparations Awaiting Planning Document", req_waiting, "Preparation requirements without a linked WO or SR", "", "clock"),
     ])
 
     left, right = st.columns(2)
