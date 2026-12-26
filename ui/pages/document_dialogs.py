@@ -96,7 +96,7 @@ def create_document_dialogs(
                                       requesting_entity=requesting_entity, notes=notes,
                                       paper_request_date=paper_request_date)
                     if from_tir:
-                        db.link_wr_to_tir(no, from_tir["doc_no"], ROLE)
+                        db.link_wr_to_tir(no, from_tir["doc_no"], ROLE, report_no=from_tir.get("report_no"))
                     done(f"Saved — Request No.: {no} — Submitted to Planning")
                 except ValueError as e:
                     st.error(str(e))
