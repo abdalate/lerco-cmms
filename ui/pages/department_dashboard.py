@@ -1,5 +1,11 @@
 """Detailed read-only dashboard for a maintenance department."""
 
+from datetime import datetime
+
+from services.work_order_state import (
+    active_pending_event, active_pending_since, work_order_state,
+)
+
 
 def render_department_dashboard(
     *, st, pd, db, date, dept, render_annual_plan_dashboard,
@@ -22,13 +28,52 @@ def render_department_dashboard(
     def doc_total(kind):
         return sum(summary.get(kind, {}).values())
 
-    def doc_open(kind):
-        return sum(n for status, n in summary.get(kind, {}).items() if status != "C")
-
     wo_total, jc_total = doc_total("WO"), doc_total("JC")
+    all_work_orders = db.query(
+        "SELECT * FROM jobs WHERE exec_dept=? AND doc_type='WO' ORDER BY doc_date, doc_no",
+        (dept,),
+    )
+    pending_numbers = [
+        row["doc_no"] for row in all_work_orders
+        if row.get("status") == "P" and row.get("doc_no")
+    ]
+    events_by_doc = {}
+    for offset in range(0, len(pending_numbers), 400):
+        chunk = pending_numbers[offset:offset + 400]
+        marks = ",".join("?" for _ in chunk)
+        for event in db.query(
+            f"SELECT doc_no,ts,event,new_value FROM events WHERE doc_no IN ({marks}) "
+            "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED',"
+            "'JOB_REOPENED','JOB_STATUS') ORDER BY ts,id",
+            tuple(chunk),
+        ):
+            events_by_doc.setdefault(event.get("doc_no"), []).append(event)
+    try:
+        suspension_threshold_days = float(db.get_setting("suspension_alert_days") or 14)
+    except (TypeError, ValueError):
+        suspension_threshold_days = 14.0
+    work_order_states = {}
+    for row in all_work_orders:
+        history = events_by_doc.get(row.get("doc_no"), [])
+        work_order_states[row.get("doc_no")] = work_order_state(
+            row, active_pending_since(history), active_pending_event(history),
+            long_suspended_after_days=suspension_threshold_days,
+            as_of=datetime.now(),
+        )
+    wo_status_counts = {}
+    wo_state_keys = {}
+    for row in all_work_orders:
+        label, key = work_order_states[row.get("doc_no")]
+        wo_status_counts[label] = wo_status_counts.get(label, 0) + 1
+        wo_state_keys[row.get("doc_no")] = key
     wo_completed = summary.get("WO", {}).get("C", 0)
-    wo_pending = summary.get("WO", {}).get("P", 0)
-    wo_progress = summary.get("WO", {}).get("O", 0)
+    wo_closed = wo_status_counts.get("Closed", 0)
+    wo_pending = wo_status_counts.get("Pending", 0)
+    wo_progress = wo_status_counts.get("In Progress", 0)
+    wo_suspended = wo_status_counts.get("Suspended", 0)
+    wo_long_suspended = wo_status_counts.get("Long Suspended", 0)
+    wo_awaiting_acceptance = wo_status_counts.get("Awaiting Acceptance", 0)
+    wo_open = sum(1 for key in wo_state_keys.values() if key != "closed")
     wo_completion = (wo_completed / wo_total * 100) if wo_total else 0.0
     jc_today = db.query(
         "SELECT COUNT(*) AS issued, "
@@ -51,10 +96,13 @@ def render_department_dashboard(
     st.subheader("Work Orders")
     render_kpi_cards(st, [
         ("Total Work Orders", wo_total, "Work orders assigned to this department", "", "work"),
-        ("Open Work Orders", doc_open("WO"), "Work orders not yet completed", "", "clock"),
-        ("Completed", wo_completed, "Work orders closed successfully", "", "check"),
-        ("Pending", wo_pending, "Work orders awaiting execution", "", "clock"),
+        ("Open Work Orders", wo_open, "Work orders not yet closed, including those awaiting requester acceptance", "", "clock"),
+        ("Execution Complete", wo_completed, "Work orders completed by Maintenance, including those awaiting requester acceptance", "", "check"),
+        ("Pending", wo_pending, "Work Orders awaiting execution readiness", "", "clock"),
         ("In Progress", wo_progress, "Work orders currently being executed", "blue", "work"),
+        ("Suspended", wo_suspended, "Started work orders currently suspended", "gold", "clock"),
+        ("Long Suspended", wo_long_suspended, "Suspended beyond the configured threshold", "gold", "alert"),
+        ("Awaiting Acceptance", wo_awaiting_acceptance, "Completed work orders awaiting requester acceptance", "", "clock"),
         ("Work Order Completion Rate", f"{wo_completion:.1f}%", "Completed work orders as a share of total", "", "check"),
     ])
     if wo_total:
@@ -100,10 +148,19 @@ def render_department_dashboard(
     ])
 
     st.subheader("Open Work Orders & Job Cards")
-    open_rows = db.query(
-        """SELECT doc_no, doc_type, doc_date, description, status, progress, est_hours
-           FROM jobs WHERE exec_dept=? AND doc_type='WO' AND status!='C'
-           ORDER BY doc_date, doc_no""", (dept,))
+    open_rows = []
+    for row in all_work_orders:
+        state_label, state_key = work_order_states[row.get("doc_no")]
+        if state_key == "closed":
+            continue
+        open_rows.append({
+            "doc_no": row.get("doc_no"),
+            "doc_date": row.get("doc_date"),
+            "description": row.get("description") or "",
+            "status": state_label,
+            "progress": row.get("progress"),
+            "est_hours": row.get("est_hours"),
+        })
     show_df(open_rows, {"doc_no":"Document No.","doc_date":"Issue Date",
                         "description":"Description","status":"Status","progress":"Progress %",
                         "est_hours":"Estimated Hours"})
