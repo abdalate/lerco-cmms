@@ -35,8 +35,8 @@ def display_work_order_event_note(note):
     return value
 
 
-def work_order_state(row, pending_since=None):
-    """Return (display label, state key) for the current work-order state."""
+def work_order_state(row, pending_since=None, pending_event=None):
+    """Return the user-facing state and workflow key for a Work Order."""
     if row.get("status") == "C":
         if row.get("close_reason"):
             return "Closed — Needs Planning Review", "needs_planning_review"
@@ -45,9 +45,12 @@ def work_order_state(row, pending_since=None):
         return None, None
     if row.get("status") == "O":
         return "In Progress", "in_progress"
-    # A pending WO that has never started is a readiness hold, not a suspension.
+    # A newly issued WO remains New until Maintenance records its first readiness
+    # decision. Once an obstacle is recorded, it becomes Pending before execution.
     if not row.get("start_date"):
-        return "Awaiting Execution Readiness", "awaiting_readiness"
+        if pending_event:
+            return "Pending", "readiness_blocked"
+        return "New", "awaiting_readiness"
     if pending_since:
         return "Suspended", "suspended"
     return "Pending", "suspended"
