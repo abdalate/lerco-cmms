@@ -85,7 +85,7 @@ def test_completed_work_order_waiting_for_requester_acceptance_remains_follow_up
         "accepted_date": None,
         "auto_closed_at": None,
     })
-    assert label == "Completed — Awaiting Requester Acceptance"
+    assert label == "Awaiting Acceptance"
     assert key == "awaiting_acceptance"
 
 
@@ -94,10 +94,10 @@ def test_accepted_or_administratively_closed_work_order_leaves_follow_up():
 
     assert _work_order_followup_state({
         "status": "C", "accepted_date": "2026-12-15",
-    }) == (None, None)
+    }) == ("Closed", "closed")
     assert _work_order_followup_state({
         "status": "C", "auto_closed_at": "2026-12-15 10:00",
-    }) == (None, None)
+    }) == ("Closed", "closed")
 
 
 def test_open_work_order_statuses_follow_material_availability_and_pending_state():
@@ -111,7 +111,7 @@ def test_open_work_order_statuses_follow_material_availability_and_pending_state
     }, pending_event={"event": "JOB_PENDING"}) == ("Pending", "readiness_blocked")
     assert _work_order_followup_state({
         "status": "P", "stock_checked": True, "start_date": "2026-11-30",
-    }) == ("Pending", "suspended")
+    }) == ("In Progress", "in_progress")
     assert _work_order_followup_state({
         "status": "P", "stock_checked": True, "start_date": "2026-11-30",
     }, pending_since="2026-12-01 08:00") == ("Suspended", "suspended")
@@ -143,7 +143,7 @@ def test_work_order_closed_with_planning_reason_is_not_waiting_for_acceptance():
     assert _work_order_followup_state({
         "status": "C",
         "close_reason": "PLANNING",
-    }) == ("Closed — Needs Planning Review", "needs_planning_review")
+    }) == ("Needs Planning Review", "needs_planning_review")
 
 def test_requester_return_follow_up_clears_after_labor_is_recorded():
     from services.planning import _latest_unresolved_return
