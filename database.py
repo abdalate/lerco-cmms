@@ -4575,7 +4575,8 @@ def _wr_docs(upto=None, today=None):
             "description": TIR_SCOPE.get(t["scope"], t["scope"] or "")
                            + (f" — {' '.join(t['requesting_note'].split())}" if t["requesting_note"] else ""),
             "dept": "INSP", "party": dept_en("INSP"), "status": t["status"],
-            "progress": _STEP_PCT.get(t["status"], 0), "est_hours": None,
+            "progress": (100 if t.get("sent_at") else 90 if t["status"] == "C" else _STEP_PCT.get(t["status"], 0)),
+            "est_hours": None,
             "start_date": t["doc_date"], "end_date": (t.get("sent_at") or None), "mh_today": 0,
             "remarks": t["recommendations"] or "",
             "closed": bool(t["status"] == "C" and t.get("sent_at")),
@@ -4829,7 +4830,7 @@ def _apply_daily_historical_state(docs, report_day, events):
                         and all(state == "SENT" for state in tir_report_states.values())
                     )
                     row["status"] = "C" if all_submitted else "O"
-                    row["progress"] = 100 if all_submitted else 80
+                    row["progress"] = 100 if all_sent else 90 if all_submitted else 80
                     row["closed"] = all_sent
                     row["done_date"] = (
                         max((d for d in tir_report_sent_dates.values() if d), default=None)
