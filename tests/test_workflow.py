@@ -783,7 +783,7 @@ def test_daily_report_replays_requester_return_and_recompletion(today, monkeypat
 
 
 def test_daily_report_distinguishes_awaiting_acceptance_from_closed(today, monkeypatch):
-    day_one = today + timedelta(days=9000)
+    day_one = today + timedelta(days=12000)
     day_two = day_one + timedelta(days=1)
     day_three = day_one + timedelta(days=2)
     for work_day in (day_one, day_two, day_three):
@@ -809,7 +809,10 @@ def test_daily_report_distinguishes_awaiting_acceptance_from_closed(today, monke
     db.set_job_status(wo, "O", 0, on_date=day_one, actor="M")
 
     set_clock(day_two)
-    db.set_job_status(wo, "C", 100, on_date=day_two, actor="M")
+    db.set_job_status(
+        wo, "C", 100, remarks="Execution completed; no hours recorded on the completion date",
+        on_date=day_two, actor="M",
+    )
     awaiting = {
         row["doc_no"]: row for row in db.daily_report("M", day_two)
     }[wo]
