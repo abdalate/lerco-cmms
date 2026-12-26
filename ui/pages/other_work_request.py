@@ -21,8 +21,16 @@ def _external_work_status(request, jobs, service_requests, inspections):
         if item.get("status") != "C" or not item.get("sent_at")
     ]
     if active or active_inspections:
+        active_wo_labels = {
+            item.get("status_label") for item in active
+            if item.get("doc_type") == "WO"
+        }
         if any(item.get("status") == "O" for item in active):
             return "In Progress"
+        if "Long Suspended" in active_wo_labels:
+            return "Long Suspended"
+        if "Suspended" in active_wo_labels:
+            return "Suspended"
         if any(item.get("status") == "O" for item in active_inspections):
             return "Inspection in Progress"
         if any(item.get("status") == "C" and not item.get("sent_at")
@@ -30,14 +38,22 @@ def _external_work_status(request, jobs, service_requests, inspections):
             return "Awaiting Report Dispatch"
         if any(item.get("status") == "P" for item in active_inspections):
             return "Awaiting Inspection"
+        if active_wo_labels and active_wo_labels.issubset({"New", "Pending"}):
+            return "Awaiting Execution"
         return "Awaiting Execution"
 
-    awaiting_confirmation = any(
-        item.get("status") == "C"
-        and not item.get("accepted_date")
-        and not item.get("auto_closed_at")
+    if any(
+        item.get("status_label") == "Needs Planning Review"
         for item in jobs or []
-    ) or any(
+    ):
+        return "Needs Planning Review"
+    if any(
+        item.get("status_label") == "Awaiting Acceptance"
+        for item in jobs or []
+    ):
+        return "Awaiting Acceptance"
+
+    awaiting_confirmation = any(
         item.get("status") == "C" and not item.get("accepted_date")
         for item in service_requests or []
     )
@@ -82,6 +98,7 @@ def render_other_work_request(
     rows = []
     for request in requests:
         jobs, service_requests = db.wr_children(request["doc_no"])
+        _attach_work_order_states(db, jobs)
         inspections = db.query(
             "SELECT * FROM inspection_reports WHERE wr_no=? ORDER BY doc_no",
             (request["doc_no"],),
@@ -198,6 +215,7 @@ def render_other_work_request(
 
     request = request_rows[0]
     jobs, service_requests = db.wr_children(request["doc_no"])
+    _attach_work_order_states(db, jobs)
     inspections = db.query(
         "SELECT * FROM inspection_reports WHERE wr_no=? ORDER BY doc_no",
         (request["doc_no"],),
@@ -362,7 +380,7 @@ def render_other_work_request(
                         [{
                             "doc_no": job["doc_no"],
                             "exec_dept": db.dept_en(job.get("exec_dept")),
-                            "status": fmt_status(job.get("status")),
+                            "status": job.get("status_label") or fmt_status(job.get("status")),
                             "progress": 100 if job.get("status") == "C" else (job.get("progress") or 0),
                             "acceptance": (
                                 "Accepted" if job.get("accepted_date")
