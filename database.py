@@ -257,7 +257,7 @@ CREATE TABLE IF NOT EXISTS inspection_reports(
     form_json TEXT,          -- النموذج الهندسي المنظم (JSON) - انظر tir_form.py
     reason TEXT, insp_types TEXT,   -- سبب التفتيش وأنواع الفحص المطلوبة (رموز مفصولة بفاصلة)
     priority TEXT, due_date TEXT, equip_state TEXT,
-    reqs_json TEXT,          -- متطلبات التفتيش (سقالات، فتح وعاء ...) ومستنداتها
+    reqs_json TEXT,          -- Inspection operations and separate preparation requirements
     studied_at TEXT,         -- وقت دراسة التفتيش للطلب وإرساله المتطلبات
     sent_at TEXT, sent_by TEXT, sent_with_recs INTEGER,   -- إرسال التخطيط للتقرير للجهة الطالبة
     submitted_at TEXT,       -- توقيت رفع التقرير من INSP
@@ -1490,13 +1490,9 @@ def accept_job(doc_no, actor=None, accept=True, note=None):
         for inspection_row in conn.execute(
             "SELECT reqs_json FROM inspection_reports WHERE reqs_json IS NOT NULL"
         ).fetchall():
-            try:
-                inspection_requirements = json.loads(inspection_row["reqs_json"] or "[]")
-            except (TypeError, ValueError):
-                inspection_requirements = []
             if any(
-                isinstance(req, dict) and req.get("doc_no") == doc_no
-                for req in inspection_requirements
+                req.get("doc_no") == doc_no
+                for req in _parse_reqs(dict(inspection_row))
             ):
                 inspection_linked = True
                 break
@@ -5642,8 +5638,13 @@ def tir_link_req(tir_no, req_id, doc_no, actor=None):
         if not d or d["wr_no"] != t["wr_no"]:
             raise ValueError("The document must be issued on the same Work Request")
         r["doc_no"] = doc_no
+        inspection_operations = _parse_inspection_requirements(dict(t))
+        reqs_store = {
+            "preparations": reqs,
+            "inspections": inspection_operations,
+        }
         conn.execute("UPDATE inspection_reports SET reqs_json=? WHERE doc_no=?",
-                     (json.dumps(reqs, ensure_ascii=False), tir_no))
+                     (json.dumps(reqs_store, ensure_ascii=False), tir_no))
         log_event(conn, tir_no, "TIR_REQ_LINKED", actor or "PLN", f"{req_id} → {doc_no}")
 
 
