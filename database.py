@@ -5194,7 +5194,11 @@ def _parse_inspection_requirements(t):
     types = [x for x in ((t or {}).get("insp_types") or "").split(",") if x]
     if not types:
         scope = (t or {}).get("scope")
-        types = [scope] if scope else []
+        if scope:
+            if scope in INSP_TYPES:
+                types = [scope]
+            else:
+                return [{"id": "I1", "type": "OTHER", "detail": str(scope)}]
     return [
         {"id": f"I{i}", "type": kind, "detail": ""}
         for i, kind in enumerate(types, 1)
