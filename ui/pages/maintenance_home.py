@@ -153,7 +153,6 @@ def render_maintenance_home(
                 "suspended": _work_order_state(job)[0],
                 "awaiting_readiness": "New",
                 "readiness_blocked": "Pending",
-                "needs_planning_review": "Needs Planning Review",
                 "closed": "Complete",
             }.get(state_key, "Ready for Execution")
         elif doc_type == "JC":
