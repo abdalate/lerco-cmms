@@ -326,7 +326,7 @@ def _maint(D, y, m):
                    row["reason"]] for row in long_rows],
             note=("Only suspension periods after recorded execution start are included; pre-start readiness holds are excluded. "
                   "Status: Suspended = paused; Long Suspended = pause exceeded the configured threshold; "
-                  "Awaiting Acceptance = completed pending requester acceptance; Closed = accepted." )
+                  "Awaiting Acceptance = completed pending requester acceptance; Needs Planning Review = planning action required; Closed = accepted." )
         ))
 
     if rep:
@@ -549,7 +549,7 @@ def maintenance_period_report(start_date, end_date, dept=None):
                    row["duration_days"], row["suspension_count"], row["reason"], row["status_label"]] for row in long_rows],
             note=("Includes suspension periods overlapping the selected reporting dates; Work Orders not yet started are excluded. "
                   "Status: Suspended = paused; Long Suspended = pause exceeded the configured threshold; "
-                  "Awaiting Acceptance = completed pending requester acceptance; Closed = accepted.")
+                  "Awaiting Acceptance = completed pending requester acceptance; Needs Planning Review = planning action required; Closed = accepted.")
         ))
 
     return {
@@ -706,7 +706,7 @@ def _plan(y, m):
                    row["suspension_count"], row["reason"], row["status_label"]] for row in long_suspended_rows],
             note=("Only periods after execution started are counted; pre-start readiness holds are excluded. "
                   "Status: Suspended = paused; Long Suspended = pause exceeded the configured threshold; "
-                  "Awaiting Acceptance = completed pending requester acceptance; Closed = accepted.")
+                  "Awaiting Acceptance = completed pending requester acceptance; Needs Planning Review = planning action required; Closed = accepted.")
         ))
 
     if jc:
