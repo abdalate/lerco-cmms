@@ -1,6 +1,10 @@
 """Home page for a Production requesting department."""
 
-from datetime import date as date_type
+from datetime import date as date_type, datetime
+
+from services.work_order_state import (
+    active_pending_event, active_pending_since, work_order_state,
+)
 
 
 def _as_day(value):
@@ -63,19 +67,11 @@ def _work_request_home_status(status_code, has_linked_documents, accepted_date, 
 
 
 def _active_pending(history):
-    """Return the current WO pending event, cleared by a later start/resume."""
-    pending = None
-    for event in history or []:
-        name = event.get("event")
-        if name in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE"):
-            if pending is None:
-                pending = event
-        elif name in ("JOB_STARTED", "JOB_REOPENED"):
-            pending = None
-    return pending
+    """Return the active Pending event, including legacy status-to-In-Progress resumes."""
+    return active_pending_event(history)
 
 
-def _display_doc_status(kind, item, history, today):
+def _display_doc_status(kind, item, history, today, threshold_days=14, as_of=None):
     """Translate internal document state into the small Production-facing vocabulary."""
     returned = _latest_unresolved_return(
         history,
@@ -92,15 +88,30 @@ def _display_doc_status(kind, item, history, today):
 
     status = item.get("status")
     if kind == "WO":
-        pending = _active_pending(history)
-        if status == "O":
-            return "In Progress", None
-        if status == "P":
-            if pending or item.get("stock_checked"):
-                return "Suspended", pending.get("ts") if pending else item.get("updated_at") or item.get("doc_date")
+        pending_since = active_pending_since(history)
+        pending = active_pending_event(history)
+        state_label, state_key = work_order_state(
+            item, pending_since, pending,
+            long_suspended_after_days=threshold_days,
+            as_of=as_of or datetime.now(),
+        )
+        if state_key in ("awaiting_readiness", "readiness_blocked"):
             return "Not Started", None
-        if status == "C":
-            completed = item.get("completed_at") or item.get("end_date") or item.get("doc_date")
+        if state_key == "in_progress":
+            return "In Progress", None
+        if state_key == "suspended":
+            return state_label, pending.get("ts") if pending else pending_since
+        if state_key == "needs_planning_review":
+            return "Needs Planning Review", item.get("completed_at") or item.get("end_date")
+        if state_key in ("awaiting_acceptance", "closed"):
+            completed = (
+                item.get("completed_at") or item.get("end_date")
+                or next((event.get("ts") for event in reversed(history or [])
+                         if event.get("event") in ("JOB_COMPLETED", "JOB_STATUS")
+                         and (event.get("event") != "JOB_STATUS" or event.get("new_value") == "C")),
+                        None)
+                or item.get("doc_date")
+            )
             return ("Completed Today", completed) if _as_day(completed) == today else (None, completed)
 
     elif kind == "JC":
@@ -216,11 +227,15 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
     events_by_doc = {}
     if activity_docnos:
         marks = ",".join("?" for _ in activity_docnos)
-        for event in db.query(
-            f"SELECT doc_no,ts,event,note FROM events WHERE doc_no IN ({marks}) ORDER BY ts,id",
-            tuple(activity_docnos),
-        ):
-            events_by_doc.setdefault(event.get("doc_no"), []).append(dict(event))
+        for offset in range(0, len(activity_docnos), 400):
+            chunk = activity_docnos[offset:offset + 400]
+            marks = ",".join("?" for _ in chunk)
+            for event in db.query(
+                f"SELECT doc_no,ts,event,note,new_value FROM events "
+                f"WHERE doc_no IN ({marks}) ORDER BY ts,id",
+                tuple(chunk),
+            ):
+                events_by_doc.setdefault(event.get("doc_no"), []).append(dict(event))
 
     threshold = db.get_setting("suspension_alert_days")
     try:
@@ -232,34 +247,59 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
     attention_by_doc = {}
     counts = {
         "not_started": 0, "in_progress": 0, "suspended": 0,
-        "completed_today": 0, "returned": 0,
+        "long_suspended": 0, "completed_today": 0, "returned": 0,
     }
 
     for kind, item in activity_items:
         doc_no = item.get("doc_no")
         history = events_by_doc.get(doc_no, [])
 
-        # Acceptance remains an outstanding requester action after the one-day
-        # completion entry has disappeared from Maintenance Activities.
-        if kind in ("WO", "SR") and item.get("status") == "C" and not item.get("accepted_date"):
-            if kind == "WO" and item.get("auto_closed_at"):
-                pass
-            else:
+        # Completed WOs remain in requester follow-up until accepted; Planning-review
+        # closure reasons are kept distinct from ordinary requester acceptance.
+        if kind == "WO":
+            _, wo_state_key = work_order_state(
+                item, active_pending_since(history), active_pending_event(history),
+                long_suspended_after_days=threshold_days,
+                as_of=datetime.combine(today, datetime.max.time()),
+            )
+            if wo_state_key in ("awaiting_acceptance", "needs_planning_review"):
                 completion_event = (
                     next((event.get("ts") for event in reversed(history)
-                          if event.get("event") in ("JOB_COMPLETED", "SR_COMPLETED")), None)
+                          if event.get("event") in ("JOB_COMPLETED", "JOB_STATUS")
+                          and (event.get("event") != "JOB_STATUS" or event.get("new_value") == "C")),
+                         None)
                 )
                 completion_date = (
                     item.get("completed_at") or item.get("end_date")
                     or completion_event or item.get("doc_date")
                 )
-                attention_by_doc[(kind, doc_no)] = {
+                attention_by_doc[("WO", doc_no)] = {
                     "doc_no": doc_no or "—",
-                    "status": "Awaiting Acceptance",
+                    "status": (
+                        "Needs Planning Review" if wo_state_key == "needs_planning_review"
+                        else "Awaiting Acceptance"
+                    ),
                     "age_days": _age(completion_date, today),
                 }
+        elif kind == "SR" and item.get("status") == "C" and not item.get("accepted_date"):
+            completion_event = next(
+                (event.get("ts") for event in reversed(history)
+                 if event.get("event") == "SR_COMPLETED"), None
+            )
+            completion_date = (
+                item.get("completed_at") or item.get("end_date")
+                or completion_event or item.get("doc_date")
+            )
+            attention_by_doc[("SR", doc_no)] = {
+                "doc_no": doc_no or "—",
+                "status": "Awaiting Acceptance",
+                "age_days": _age(completion_date, today),
+            }
 
-        status, status_date = _display_doc_status(kind, item, history, today)
+        status, status_date = _display_doc_status(
+            kind, item, history, today, threshold_days=threshold_days,
+            as_of=datetime.combine(today, datetime.max.time()),
+        )
         if not status:
             continue
 
@@ -268,6 +308,8 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
             "Not Started": "not_started",
             "In Progress": "in_progress",
             "Suspended": "suspended",
+            "Long Suspended": "long_suspended",
+            "Needs Planning Review": "returned",
             "Completed Today": "completed_today",
             "Returned": "returned",
         }[status]] += 1
@@ -279,15 +321,18 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
                 "doc_no": doc_no or "—", "status": "Returned",
                 "age_days": _age(status_date, today),
             }
-        elif status == "Suspended" and kind == "WO":
+        elif status == "Long Suspended" and kind == "WO":
             pending = _active_pending(history)
             pending_start = pending.get("ts") if pending else status_date
-            pending_days = _age(pending_start, today)
-            if pending_days >= threshold_days:
-                attention_by_doc[(kind, doc_no)] = {
-                    "doc_no": doc_no or "—", "status": "Suspended — Long Duration",
-                    "age_days": pending_days,
-                }
+            attention_by_doc[(kind, doc_no)] = {
+                "doc_no": doc_no or "—", "status": "Long Suspended",
+                "age_days": _age(pending_start, today),
+            }
+        elif status == "Needs Planning Review" and kind == "WO":
+            attention_by_doc[(kind, doc_no)] = {
+                "doc_no": doc_no or "—", "status": "Needs Planning Review",
+                "age_days": _age(status_date, today),
+            }
     cancelled_wr_numbers = [
         wr.get("doc_no") for wr in wrs
         if wr.get("status") == "CANCELLED" and wr.get("doc_no")
@@ -326,13 +371,14 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
     activity_rows.sort(key=lambda row: row["doc_no"], reverse=True)
     request_rows.sort(key=lambda row: row["wr_no"], reverse=True)
 
-    metric_cols = st.columns(5)
+    metric_cols = st.columns(6)
     metrics = (
         ("Not Started", counts["not_started"]),
         ("In Progress", counts["in_progress"]),
         ("Suspended", counts["suspended"]),
+        ("Long Suspended", counts["long_suspended"]),
         ("Completed Today", counts["completed_today"]),
-        ("Returned", counts["returned"]),
+        ("Returned / Review", counts["returned"]),
     )
     for column, (label, value) in zip(metric_cols, metrics):
         with column:
