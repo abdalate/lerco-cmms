@@ -105,7 +105,10 @@ def test_open_work_order_statuses_follow_material_availability_and_pending_state
 
     assert _work_order_followup_state({
         "status": "P", "stock_checked": False,
-    }) == ("Awaiting Execution Readiness", "awaiting_readiness")
+    }) == ("New", "awaiting_readiness")
+    assert _work_order_followup_state({
+        "status": "P", "stock_checked": False,
+    }, pending_event={"event": "JOB_PENDING"}) == ("Pending", "readiness_blocked")
     assert _work_order_followup_state({
         "status": "P", "stock_checked": True, "start_date": "2026-11-30",
     }) == ("Pending", "suspended")
@@ -331,7 +334,7 @@ def test_new_work_order_readiness_attention_has_a_compact_status_label():
     assert _planning_document_status_display({
         "type": "Work Order",
         "reason": "New Work Order — awaiting execution readiness confirmation",
-    }) == "Awaiting Execution Readiness"
+    }) == "New"
 
 
 def test_planning_home_prioritizes_execution_readiness_follow_up():
@@ -343,23 +346,23 @@ def test_planning_home_prioritizes_execution_readiness_follow_up():
     attention_rows = [
         {"status_display": "Suspended", "duration_days": 12, "priority": "Normal",
          "reference": "WO-M-26-002"},
-        {"status_display": "Awaiting Execution Readiness", "duration_days": 0,
+        {"status_display": "New", "duration_days": 0,
          "priority": "Normal", "reference": "WO-M-26-010"},
         {"status_display": "Awaiting Acceptance", "duration_days": 1,
          "priority": "Normal", "reference": "WO-M-26-004"},
     ]
     assert sorted(attention_rows, key=_planning_home_attention_sort_key)[0]["status_display"] == "Awaiting Acceptance"
-    assert sorted(attention_rows, key=_planning_home_attention_sort_key)[1]["status_display"] == "Awaiting Execution Readiness"
+    assert sorted(attention_rows, key=_planning_home_attention_sort_key)[1]["status_display"] == "New"
 
     document_rows = [
         {"status_display": "Suspended", "age_days": 12, "priority": "Normal",
          "reference": "WO-M-26-002"},
-        {"status_display": "Awaiting Execution Readiness", "age_days": 0,
+        {"status_display": "New", "age_days": 0,
          "priority": "Normal", "reference": "WO-M-26-010"},
         {"status_display": "In Progress", "age_days": 3, "priority": "Normal",
          "reference": "WO-M-26-005"},
     ]
-    assert sorted(document_rows, key=_planning_home_document_sort_key)[0]["status_display"] == "Awaiting Execution Readiness"
+    assert sorted(document_rows, key=_planning_home_document_sort_key)[0]["status_display"] == "New"
 
 
 def test_inspection_awaiting_planning_documents_is_not_mapped_to_requester_acceptance():
