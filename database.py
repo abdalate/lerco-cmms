@@ -5056,7 +5056,8 @@ def create_tir(doc_date, wr_no, scope, tag_no=None, equipment_name=None,
 
 
 def _tir_report_rows_for_update(t, report_id=None, action="edit"):
-    store = _parse_tir_report_store(dict(t))
+    t = dict(t) if t is not None else {}
+    store = _parse_tir_report_store(t)
     rows = [dict(x) for x in store.get("reports", []) if isinstance(x, dict)]
     if not rows:
         if t.get("status") == "C" or t.get("submitted_at"):
