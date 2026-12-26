@@ -333,7 +333,11 @@ def test_new_work_order_readiness_attention_has_a_compact_status_label():
 
     assert _planning_document_status_display({
         "type": "Work Order",
-        "reason": "New Work Order — awaiting execution readiness confirmation",
+        "reason": "New Work Order",
+    }) == "New"
+    assert _planning_document_status_display({
+        "type": "Work Order",
+        "status": "New",
     }) == "New"
 
 
