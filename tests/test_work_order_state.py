@@ -88,10 +88,10 @@ def test_work_order_completed_acceptance_and_closed_states():
     assert work_order_state({"status": "C"}) == ("Awaiting Acceptance", "awaiting_acceptance")
     assert work_order_state(
         {"status": "C", "accepted_date": "2026-12-04"}
-    ) == ("Closed", "closed")
+    ) == ("Complete", "closed")
     assert work_order_state(
         {"status": "C", "auto_closed_at": "2026-12-04"}
-    ) == ("Closed", "closed")
+    ) == ("Complete", "closed")
     assert work_order_state(
         {"status": "C", "close_reason": "review"}
     ) == ("Needs Planning Review", "needs_planning_review")
