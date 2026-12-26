@@ -205,5 +205,6 @@ def test_suspension_periods_replay_history_as_of_month_end_and_keep_repeats():
     assert rows[0]["suspension_count"] == 2
     # The later resume is outside the report range; historical state remains Pending.
     assert rows[0]["status"] == "P"
+    assert rows[0]["status_label"] == "Long Suspended"
     assert rows[0]["reason"] == "Second interruption"
     assert rows[0]["suspension_end"] is None
