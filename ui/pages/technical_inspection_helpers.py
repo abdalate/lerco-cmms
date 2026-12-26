@@ -289,6 +289,11 @@ def create_technical_inspection_helpers(*, st, tir_form, db, priority_badge, fmt
                     report_form = report.get("form") or {}
                     if report_form:
                         tir_form.view_ui(report_form)
+                    elif report.get("legacy") and (tir.get("findings") or tir.get("recommendations")):
+                        st.markdown("**Findings**")
+                        st.write(tir.get("findings") or "—")
+                        st.markdown("**Recommendations**")
+                        st.write(tir.get("recommendations") or "No recommendations recorded.")
                     else:
                         st.caption("No report form has been saved for this operation.")
                     if report.get("sent_at"):
