@@ -311,6 +311,33 @@ def test_execution_readiness_categories_are_validated_and_logged(today):
     assert blocked["note"] == reason
 
 
+def test_planning_home_shows_new_unacted_work_order_as_new(today):
+    wr = db.create_wr(today, "REF", "M", "New Work Order display",
+                      tag_no="NEW-WO-DISPLAY-01", actor="REF")
+    wo = db.create_job("WO", today, "M", "New Work Order display",
+                       wr_no=wr, actor="PLN", requesting_dept="REF",
+                       tag_no="NEW-WO-DISPLAY-01")
+
+    model = build_planning_view_model(
+        cdb=lambda name: db.planning_overview(),
+        db=db,
+        job_rows=[],
+        fmt_prio=lambda value: value or "—",
+        fmt_status=lambda value: value or "—",
+    )
+    order = next(item for item in model["open_work_orders"]
+                 if item.get("reference") == wo)
+    document = next(item for item in model["open_execution_documents"]
+                    if item.get("reference") == wo)
+    alert = next(item for item in model["needs_attention"]
+                 if item.get("reference") == wo)
+
+    assert order["status"] == "New"
+    assert order["status_key"] == "awaiting_readiness"
+    assert document["status"] == "New"
+    assert alert["reason"] == "New Work Order"
+
+
 def test_planning_needs_attention_shows_material_pending_reason(today):
     wr = db.create_wr(today, "REF", "M", "Planning material follow-up",
                       tag_no="PLANNING-MATERIAL-01", actor="REF")
@@ -329,6 +356,10 @@ def test_planning_needs_attention_shows_material_pending_reason(today):
         fmt_prio=lambda value: value or "—",
         fmt_status=lambda value: value or "—",
     )
+    order = next(item for item in model["open_work_orders"]
+                 if item.get("reference") == wo)
+    assert order["status"] == "Pending"
+    assert order["status_key"] == "readiness_blocked"
     alert = next(item for item in model["needs_attention"]
                  if item.get("reference") == wo)
     assert "execution not ready" in alert["reason"].lower()
