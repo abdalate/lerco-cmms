@@ -5514,6 +5514,8 @@ def tir_study(doc_no, reqs, actor=None, inspection_requirements=None):
                     rid = f"I{len(old_inspections) + len(new_inspections) + 1}"
                     while rid in old_by_id or rid in seen:
                         rid = f"I{int(rid[1:]) + 1}"
+                if rid in seen:
+                    raise ValueError("Each inspection operation must have a unique reference")
                 seen.add(rid)
                 new_inspections.append({"id": rid, "type": kind, "detail": detail})
             if not new_inspections:
