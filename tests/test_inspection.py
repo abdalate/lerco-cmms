@@ -1,4 +1,4 @@
-"""General inspection cycle: request -> study -> Planning documents -> report -> single send."""
+"""Inspection cycle with separate operations, reports and independent dispatch."""
 import pytest
 
 import database as db
@@ -41,10 +41,19 @@ def test_stages_and_requirements(today):
 
 def test_independent_reports_and_single_request_dispatch(today):
     wr, t = _new_tir(today)
-    db.tir_study(t, [{"kind": "SCAFFOLD", "detail": "access"}], "INSP")
+    db.tir_study(
+        t, [{"kind": "SCAFFOLD", "detail": "access"}], "INSP",
+        inspection_requirements=[
+            {"id": "I1", "type": "VISUAL", "detail": "External shell"},
+            {"id": "I2", "type": "SHUTDOWN", "detail": "Internal inspection"},
+        ],
+    )
     request = db.get_tir(t)
     assert [x["id"] for x in request["inspection_requirements"]] == ["I1", "I2"]
     assert [x["type"] for x in request["inspection_requirements"]] == ["VISUAL", "SHUTDOWN"]
+    assert [x["detail"] for x in request["inspection_requirements"]] == [
+        "External shell", "Internal inspection"
+    ]
     assert [x["id"] for x in request["reqs"]] == ["R1"]
     assert len(request["reports"]) == 2
     assert {x["requirement_id"] for x in request["reports"]} == {"I1", "I2"}
