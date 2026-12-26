@@ -93,6 +93,12 @@ def _external_work_status(request, jobs, service_requests, inspections):
         return "Awaiting Acceptance"
 
     awaiting_confirmation = any(
+        item.get("status") == "C"
+        and not item.get("accepted_date")
+        and not item.get("auto_closed_at")
+        for item in jobs or []
+        if item.get("doc_type") != "WO"
+    ) or any(
         item.get("status") == "C" and not item.get("accepted_date")
         for item in service_requests or []
     )
@@ -422,9 +428,9 @@ def render_other_work_request(
                             "status": job.get("status_label") or fmt_status(job.get("status")),
                             "progress": 100 if job.get("status") == "C" else (job.get("progress") or 0),
                             "acceptance": (
-                                "Accepted" if job.get("accepted_date")
+                                "Planning Review Required" if job.get("status_key") == "needs_planning_review"
+                                else "Accepted" if job.get("accepted_date")
                                 else "Administratively closed" if job.get("auto_closed_at")
-                                else "Planning Review Required" if job.get("status_key") == "needs_planning_review"
                                 else "Awaiting Acceptance" if job.get("status_key") == "awaiting_acceptance"
                                 else "—"
                             ),
