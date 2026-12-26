@@ -5642,6 +5642,8 @@ def tir_link_req(tir_no, req_id, doc_no, actor=None):
         t = conn.execute("SELECT * FROM inspection_reports WHERE doc_no=?", (tir_no,)).fetchone()
         if not t:
             raise ValueError("Inspection request does not exist")
+        if t["status"] == "C":
+            raise ValueError("All inspection reports have been submitted; preparation requirements are locked")
         reqs = _parse_reqs(dict(t))
         r = next((x for x in reqs if x["id"] == req_id), None)
         if not r:
