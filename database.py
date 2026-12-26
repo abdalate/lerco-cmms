@@ -5014,98 +5014,121 @@ def create_tir(doc_date, wr_no, scope, tag_no=None, equipment_name=None,
     return no
 
 
+def _tir_report_rows_for_update(t, report_id=None):
+    store = _parse_tir_report_store(dict(t))
+    rows = [dict(x) for x in store.get("reports", []) if isinstance(x, dict)]
+    if not rows:
+        for item in _parse_inspection_requirements(dict(t)):
+            rows.append({
+                "report_no": f"{t['doc_no']}-{item['id']}",
+                "requirement_id": item["id"], "form": {}, "status": "DRAFT",
+                "submitted_at": None, "sent_at": None, "sent_by": None,
+                "sent_with_recs": False,
+            })
+    if report_id:
+        selected = next((x for x in rows if x.get("report_no") == report_id), None)
+    else:
+        selected = next((x for x in rows if x.get("status") != "SUBMITTED"), None)
+        if selected is None and len(rows) == 1:
+            selected = rows[0]
+    if not selected:
+        raise ValueError("Select a valid Inspection Report for this operation")
+    return store, rows, selected
+
+
 def submit_tir(doc_no, findings, recommendations=None, wps_spec=None,
                coating_system=None, actor=None, condition=None, vibration=None,
-               form_data=None):
-    """قسم التفتيش (INSP) يُكمل التقرير بالملاحظات والتوصيات."""
+               form_data=None, report_id=None):
+    """Inspection approves and submits one independent report for one operation."""
     if actor != "INSP":
         raise ValueError("Only Inspection can submit the technical inspection report")
     if not (findings or "").strip():
         raise ValueError("Findings are required")
+    tir_equipment = None
     with tx() as conn:
-        t = conn.execute("SELECT * FROM inspection_reports WHERE doc_no=?",
-                         (doc_no,)).fetchone()
+        t = conn.execute("SELECT * FROM inspection_reports WHERE doc_no=?", (doc_no,)).fetchone()
         if not t:
-            raise ValueError("Report does not exist")
-        if t["status"] == "C":
-            raise ValueError("Inspection report has already been submitted; the request is closed and cannot be modified")
+            raise ValueError("Inspection Request does not exist")
+        store, reports, selected = _tir_report_rows_for_update(t, report_id)
+        if selected.get("status") == "SUBMITTED":
+            raise ValueError("This Inspection Report has already been submitted and cannot be modified")
+        stamp = _stamp()
+        selected["form"] = form_data or selected.get("form") or {}
+        selected["status"] = "SUBMITTED"
+        selected["submitted_at"] = stamp
+        store["version"] = 2
+        store["reports"] = reports
+        all_submitted = bool(reports) and all(x.get("status") == "SUBMITTED" for x in reports)
+        aggregate_findings = "\n\n".join(
+            f"[{x.get('report_no')}] " + str((x.get("form") or {}).get("summary") or "")
+            for x in reports if x.get("status") == "SUBMITTED"
+        )
+        aggregate_recommendations = "\n\n".join(
+            f"[{x.get('report_no')}] " + str((x.get("form") or {}).get("recommendations") or "")
+            for x in reports if x.get("status") == "SUBMITTED"
+            and (x.get("form") or {}).get("recommendations")
+        )
         conn.execute(
-            "UPDATE inspection_reports SET findings=?, recommendations=?,"
-            " wps_spec=?, coating_system=?, status='C', submitted_at=?,"
-            " form_json=COALESCE(?,form_json) WHERE doc_no=?",
-            (findings.strip(), (_clean(recommendations) or None),
+            "UPDATE inspection_reports SET findings=?, recommendations=?, wps_spec=?, coating_system=?,"
+            " status=?, submitted_at=?, form_json=? WHERE doc_no=?",
+            (aggregate_findings or findings.strip(), aggregate_recommendations or None,
              _clean(wps_spec) or None, _clean(coating_system) or None,
-             _stamp(), json.dumps(form_data, ensure_ascii=False, default=str)
-             if form_data else None, doc_no))
-        def _excerpt(value, limit=110):
-            value = " ".join((value or "").split())
-            return value[:limit] + ("…" if len(value) > limit else "") if value else ""
-        summary = ["Findings: " + (_excerpt(findings) or "—")]
+             "C" if all_submitted else "O", stamp if all_submitted else None,
+             json.dumps(store, ensure_ascii=False, default=str), doc_no)
+        )
+        form = selected.get("form") or {}
+        summary = f"{selected.get('report_no')}: Findings: {findings.strip()[:110]}"
         if recommendations:
-            summary.append("Recommendations: " + _excerpt(recommendations))
-        if wps_spec:
-            summary.append("WPS / Specification: " + _excerpt(wps_spec))
-        if coating_system:
-            summary.append("Coating system: " + _excerpt(coating_system))
-        if form_data and form_data.get("verdict"):
-            summary.append("Verdict: " + str(form_data["verdict"]))
-        log_event(conn, doc_no, "TIR_SUBMITTED", actor or "INSP", " | ".join(summary),
-                  field="Report status", old_value=t["status"], new_value="C")
-        # نتيجة التفتيش تحدّث حالة المعدة وقراءة الاهتزاز (تُستخدم في اختيار معدات الخطة)
-        eq_vals = {}
+            summary += f" | Recommendations: {str(recommendations)[:110]}"
+        if form.get("verdict"):
+            summary += f" | Verdict: {form['verdict']}"
+        log_event(conn, doc_no, "TIR_SUBMITTED", actor, summary,
+                  field=selected.get("report_no"), old_value="DRAFT", new_value="SUBMITTED")
         if condition:
-            eq_vals["condition"] = condition
-        if eq_vals:
             if t["tag_no"]:
-                e = conn.execute("SELECT id FROM equipment WHERE tag_no=?",
-                                 (t["tag_no"],)).fetchone()
+                e = conn.execute("SELECT id FROM equipment WHERE tag_no=?", (t["tag_no"],)).fetchone()
             else:
-                e = conn.execute("SELECT id FROM equipment WHERE tag_no IS NULL AND name=?"
-                                 " AND location=?", (t["equipment_name"], t["location"])).fetchone()
+                e = conn.execute(
+                    "SELECT id FROM equipment WHERE tag_no IS NULL AND name=? AND location=?",
+                    (t["equipment_name"], t["location"]),
+                ).fetchone()
             tir_equipment = e["id"] if e else None
-        else:
-            tir_equipment = None
     if tir_equipment:
-        update_equipment_data(tir_equipment, event_doc_no=doc_no,
-                              actor=actor or "INSP", **eq_vals)
+        update_equipment_data(tir_equipment, event_doc_no=doc_no, actor=actor, condition=condition)
 
 
-def save_tir_form(doc_no, form_data, actor=None):
-    """Saves the INSP form as a draft (no closing). A pending request moves to 'in progress'."""
+def save_tir_form(doc_no, form_data, actor=None, report_id=None):
+    """Save a draft for one inspection operation without affecting sibling reports."""
     if actor != "INSP":
         raise ValueError("Only Inspection can save the technical inspection report")
     with tx() as conn:
-        t = conn.execute("SELECT status, form_json FROM inspection_reports WHERE doc_no=?",
-                         (doc_no,)).fetchone()
+        t = conn.execute("SELECT * FROM inspection_reports WHERE doc_no=?", (doc_no,)).fetchone()
         if not t:
-            raise ValueError("Report does not exist")
-        if t["status"] == "C":
-            raise ValueError("Inspection report has already been submitted; it cannot be modified")
+            raise ValueError("Inspection Request does not exist")
+        store, reports, selected = _tir_report_rows_for_update(t, report_id)
+        if selected.get("status") == "SUBMITTED":
+            raise ValueError("This Inspection Report has already been submitted; it cannot be modified")
         new_data = form_data or {}
-        new_form = json.dumps(new_data, ensure_ascii=False, default=str)
-        if new_form == (t["form_json"] or "") and t["status"] == "O":
-            return
-        try:
-            old_data = json.loads(t["form_json"] or "{}")
-        except (TypeError, ValueError):
-            old_data = {}
-        if not isinstance(old_data, dict):
-            old_data = {}
+        old_data = selected.get("form") or {}
         changed_fields = sorted(
-            key for key in set(old_data) | set(new_data)
-            if old_data.get(key) != new_data.get(key)
+            key for key in set(old_data) | set(new_data) if old_data.get(key) != new_data.get(key)
         )
-        field_list = ", ".join(changed_fields) if changed_fields else "No field changes"
-        conn.execute("UPDATE inspection_reports SET form_json=?, status='O' WHERE doc_no=?",
-                     (new_form, doc_no))
-        old_status = t["status"]
-        status_changed = old_status != "O"
-        note = ("Inspection form draft saved" if not t["form_json"]
-                else "Inspection form draft updated") + f"; changed fields: {field_list}"
-        log_event(conn, doc_no, "TIR_FORM_SAVED", actor or "INSP", note,
-                  field="Status" if status_changed else "Inspection form fields",
-                  old_value=old_status if status_changed else "Previous saved fields",
-                  new_value="O" if status_changed else field_list)
+        if not changed_fields and t["status"] == "O":
+            return
+        selected["form"] = new_data
+        store["version"] = 2
+        store["reports"] = reports
+        conn.execute(
+            "UPDATE inspection_reports SET form_json=?, status='O' WHERE doc_no=?",
+            (json.dumps(store, ensure_ascii=False, default=str), doc_no)
+        )
+        log_event(conn, doc_no, "TIR_FORM_SAVED", actor,
+                  f"{selected.get('report_no')}: draft saved; changed fields: "
+                  + (", ".join(changed_fields) if changed_fields else "none"),
+                  field=selected.get("report_no"), old_value="Previous draft",
+                  new_value="Draft updated")
+
+
 
 
 def set_tir_status(doc_no, status, actor=None):
@@ -5498,26 +5521,41 @@ def tir_link_req(tir_no, req_id, doc_no, actor=None):
         log_event(conn, tir_no, "TIR_REQ_LINKED", actor or "PLN", f"{req_id} → {doc_no}")
 
 
-def tir_send(doc_no, actor=None, note=None, has_recs=False):
-    """التخطيط يرسل تقرير التفتيش المكتمل للجهة الطالبة (إرسال واحد).
-    has_recs: يحدده التطبيق من التقرير ليظهر للطالب زر طلب العمل عند وجود توصيات."""
+def tir_send(doc_no, actor=None, note=None, has_recs=False, report_id=None):
+    """Planning sends one submitted inspection report independently."""
     if actor != "PLN":
         raise ValueError("Only Planning & Programming sends inspection reports to the requesting department")
     _require_daily_workday_type(_today(), actor, "sending inspection reports")
     with tx() as conn:
         t = conn.execute("SELECT * FROM inspection_reports WHERE doc_no=?", (doc_no,)).fetchone()
         if not t:
-            raise ValueError("Report does not exist")
-        if t["status"] != "C":
-            raise ValueError("Inspection has not submitted the report yet")
-        if t["sent_at"]:
-            raise ValueError("This report has already been sent to the requesting department")
+            raise ValueError("Inspection Request does not exist")
         if not t["wr_no"]:
             raise ValueError("The report is not linked to a Work Request")
-        conn.execute("UPDATE inspection_reports SET sent_at=?, sent_by=?, sent_with_recs=? WHERE doc_no=?",
-                     (_stamp(), actor, 1 if has_recs else 0, doc_no))
-        txt = "Sent to the requesting department" + (f" — {_clean(note)}" if _clean(note) else "")
-        log_event(conn, doc_no, "TIR_SENT", actor, txt)
+        store, reports, selected = _tir_report_rows_for_update(t, report_id)
+        if selected.get("status") != "SUBMITTED":
+            raise ValueError("Inspection has not submitted this report yet")
+        if selected.get("sent_at"):
+            raise ValueError("This Inspection Report has already been sent")
+        stamp = _stamp()
+        selected["sent_at"] = stamp
+        selected["sent_by"] = actor
+        selected["sent_with_recs"] = bool(has_recs)
+        store["version"] = 2
+        store["reports"] = reports
+        all_sent = bool(reports) and all(x.get("sent_at") for x in reports)
+        any_recommendations = any(x.get("sent_with_recs") for x in reports)
+        conn.execute(
+            "UPDATE inspection_reports SET sent_at=?, sent_by=?, sent_with_recs=?, form_json=? WHERE doc_no=?",
+            (stamp if all_sent else None, actor if all_sent else None,
+             1 if any_recommendations else 0,
+             json.dumps(store, ensure_ascii=False, default=str), doc_no)
+        )
+        txt = f"{selected.get('report_no')} sent to the requesting department"
+        if _clean(note):
+            txt += f" — {_clean(note)}"
+        log_event(conn, doc_no, "TIR_SENT", actor, txt,
+                  field=selected.get("report_no"), old_value="SUBMITTED", new_value="SENT")
 
 
 def tir_sent_for_wr(wr_no):
