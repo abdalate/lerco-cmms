@@ -5131,11 +5131,69 @@ def set_tir_status(doc_no, status, actor=None):
 
 
 def _parse_reqs(t):
+    """Preparation requirements; supports legacy list JSON and separated v2 storage."""
     try:
         r = json.loads((t or {}).get("reqs_json") or "[]")
     except (TypeError, ValueError):
         return []
-    return r if isinstance(r, list) else []
+    if isinstance(r, list):
+        return r
+    if isinstance(r, dict):
+        rows = r.get("preparations", [])
+        return rows if isinstance(rows, list) else []
+    return []
+
+
+def _parse_inspection_requirements(t):
+    """Actual inspection operations, kept separate from WO/SR preparation requirements."""
+    try:
+        raw = json.loads((t or {}).get("reqs_json") or "[]")
+    except (TypeError, ValueError):
+        raw = []
+    if isinstance(raw, dict) and isinstance(raw.get("inspections"), list):
+        return raw["inspections"]
+    # Legacy requests stored requested inspection types only. Expose each type as
+    # an operation so they can receive independent reports without changing old rows.
+    types = [x for x in ((t or {}).get("insp_types") or "").split(",") if x]
+    if not types:
+        scope = (t or {}).get("scope")
+        types = [scope] if scope else []
+    return [
+        {"id": f"I{i}", "type": kind, "detail": ""}
+        for i, kind in enumerate(types, 1)
+    ]
+
+
+def _parse_tir_report_store(t):
+    """Return the versioned report collection, wrapping a legacy single form in memory."""
+    try:
+        raw = json.loads((t or {}).get("form_json") or "{}")
+    except (TypeError, ValueError):
+        raw = {}
+    if isinstance(raw, dict) and isinstance(raw.get("reports"), list):
+        return raw
+    if isinstance(raw, dict) and raw:
+        reqs = _parse_inspection_requirements(t)
+        return {
+            "version": 2,
+            "reports": [{
+                "report_no": f"{(t or {}).get('doc_no', 'TIR')}-R01",
+                "requirement_id": reqs[0]["id"] if reqs else "LEGACY",
+                "form": raw,
+                "status": "SUBMITTED" if (t or {}).get("submitted_at") else "DRAFT",
+                "submitted_at": (t or {}).get("submitted_at"),
+                "sent_at": (t or {}).get("sent_at"),
+                "sent_by": (t or {}).get("sent_by"),
+                "sent_with_recs": bool((t or {}).get("sent_with_recs")),
+            }],
+        }
+    return {"version": 2, "reports": []}
+
+
+def tir_reports(t):
+    """Independent report records attached to an Inspection Request."""
+    store = _parse_tir_report_store(t)
+    return [dict(row) for row in store.get("reports", []) if isinstance(row, dict)]
 
 
 def _doc_status_map(doc_nos):
