@@ -8,6 +8,7 @@ import math
 import os
 import re
 import sqlite3
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -3951,7 +3952,7 @@ def daily_report(dept, report_date):
             report_cutoff = _datetime.combine(
                 date.fromisoformat(d), _datetime.max.time()
             )
-            threshold_days = suspension_threshold_at(db, report_cutoff)
+            threshold_days = suspension_threshold_at(sys.modules[__name__], report_cutoff)
             r["status_label"] = work_order_state(
                 r, active_pending_since(events), active_pending_event(events),
                 long_suspended_after_days=threshold_days,
@@ -4793,7 +4794,7 @@ def _apply_daily_historical_state(docs, report_day, events):
                 report_cutoff = datetime.combine(
                     date.fromisoformat(report_day), datetime.max.time()
                 )
-                threshold_days = suspension_threshold_at(db, report_cutoff)
+                threshold_days = suspension_threshold_at(sys.modules[__name__], report_cutoff)
                 current_state, _ = work_order_state(
                     row,
                     active_pending_since(by_doc.get(row["doc_no"], [])),
