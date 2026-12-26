@@ -275,7 +275,8 @@ _render_annual_plan_dashboard = DASHBOARD_PAGE_RENDERERS["render_annual_plan_das
 _annual_plan_dashboard_rows = DASHBOARD_PAGE_RENDERERS["annual_plan_dashboard_rows"]
 
 MY_REQUEST_HELPERS = create_my_request_helpers(
-    st=st, db=db, fmt_status=fmt_status, fmt_cat=fmt_cat, NEED_LABELS=NEED_LABELS,
+    st=st, db=db, fmt_status=fmt_status, fmt_cat=fmt_cat,
+    NEED_LABELS=NEED_LABELS, dlg_wr=dlg_wr,
 )
 MY_REQUEST_DETAIL_LABELS = MY_REQUEST_HELPERS["detail_labels"]
 _my_request_detail_value = MY_REQUEST_HELPERS["detail_value"]
