@@ -3947,7 +3947,6 @@ def daily_report(dept, report_date):
             from services.work_order_state import (
                 active_pending_event, active_pending_since, work_order_state,
             )
-            history = events
             try:
                 threshold_days = float(get_setting("suspension_alert_days") or 14)
             except (TypeError, ValueError):
@@ -3956,7 +3955,7 @@ def daily_report(dept, report_date):
                 date.fromisoformat(d), _datetime.max.time()
             )
             r["status_label"] = work_order_state(
-                r, active_pending_since(history), active_pending_event(history),
+                r, active_pending_since(events), active_pending_event(events),
                 long_suspended_after_days=threshold_days,
                 as_of=report_cutoff,
             )[0]
