@@ -34,8 +34,10 @@ def _planning_document_status_display(row):
         or status.startswith("New Work Order — awaiting execution readiness confirmation")
     ):
         return "New"
-    if "Pending" in status or "Suspended" in status:
+    if "Suspended" in status:
         return "Suspended"
+    if "Pending" in status:
+        return "Pending"
     if row.get("type") == "Work Order" and status == "New":
         return "New"
     if status == "Not Started":
