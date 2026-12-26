@@ -18,11 +18,42 @@ def render_work_order_tracking(
         params.append(role)
     jobs = db.query(sql + " ORDER BY doc_date DESC, doc_no DESC", params)
 
+    # A newly issued WO has the internal Pending code only to enforce the readiness
+    # gate. Use its event history to distinguish it from an actual Pending decision.
+    pending_doc_nos = [
+        job["doc_no"] for job in jobs
+        if job.get("doc_type") == "WO" and job.get("status") == "P"
+    ]
+    events_by_doc = {}
+    for offset in range(0, len(pending_doc_nos), 400):
+        chunk = pending_doc_nos[offset:offset + 400]
+        marks = ",".join("?" for _ in chunk)
+        rows = db.query(
+            f"SELECT doc_no, ts, event, field, note, actor, new_value FROM events "
+            f"WHERE doc_no IN ({marks}) AND event IN "
+            "('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED','JOB_STATUS') "
+            "ORDER BY ts,id",
+            tuple(chunk),
+        )
+        for event in rows:
+            events_by_doc.setdefault(event.get("doc_no"), []).append(event)
+    active_pending_by_doc = {
+        doc_no: active_pending_event(history)
+        for doc_no, history in events_by_doc.items()
+    }
+    new_work_order_numbers = {
+        job["doc_no"] for job in jobs
+        if job.get("doc_type") == "WO" and job.get("status") == "P"
+        and not job.get("start_date")
+        and not active_pending_by_doc.get(job["doc_no"])
+    }
+
     view = [dict(
         job,
         status=(("Closed" if job["status"] == "C" else "Open")
-                if job["doc_type"] == "JC" else fmt_status(job["status"])),
-        status_code=job["status"],
+                if job["doc_type"] == "JC" else
+                "New" if job["doc_no"] in new_work_order_numbers else fmt_status(job["status"])),
+        status_code=("N" if job["doc_no"] in new_work_order_numbers else job["status"]),
         doc_type_code=job["doc_type"],
         progress=None if job["doc_type"] == "JC" else job["progress"],
         category=fmt_category(job["category"] if job["cat_set"] else None),
@@ -50,8 +81,8 @@ def render_work_order_tracking(
 
     filters = [
         {"key": "status", "label": "Status", "field": "status_code", "inline": True,
-         "width": 1.2, "options": ["P", "O", "C"],
-         "format_func": lambda value: fmt_status(value)},
+         "width": 1.2, "options": ["N", "P", "O", "C"],
+         "format_func": lambda value: "New" if value == "N" else fmt_status(value)},
         {"key": "type", "label": "Document Type", "field": "doc_type_code",
          "options": ["WO", "JC"],
          "format_func": lambda value: {"All": "All", "WO": "Work Orders", "JC": "Job Card"}.get(value, str(value)),
