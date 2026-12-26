@@ -326,7 +326,7 @@ def render_planning_home(*, st, pd=None, db=None, view_model, render_details=Non
         row["kind"] = {"Work Request": "WR", "Work Order": "WO",
                        "Service Request": "SR", "Inspection": "TIR"}.get(row.get("type"), row.get("kind"))
         row["status_display"] = _planning_document_status_display({
-            **row, "status": row.get("reason") or row.get("status") or "Follow-up"
+            **row, "status": row.get("status") or row.get("reason") or "Follow-up"
         })
     attention.sort(key=_planning_home_attention_sort_key)
 
