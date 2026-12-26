@@ -39,25 +39,63 @@ def test_stages_and_requirements(today):
     assert db.get_tir(t)["stage"] == "READY"
 
 
-def test_report_and_single_send(today):
+def test_independent_reports_and_single_request_dispatch(today):
     wr, t = _new_tir(today)
-    db.tir_study(t, [], "INSP")
+    db.tir_study(t, [{"kind": "SCAFFOLD", "detail": "access"}], "INSP")
+    request = db.get_tir(t)
+    assert [x["id"] for x in request["inspection_requirements"]] == ["I1", "I2"]
+    assert [x["type"] for x in request["inspection_requirements"]] == ["VISUAL", "SHUTDOWN"]
+    assert [x["id"] for x in request["reqs"]] == ["R1"]
+    assert len(request["reports"]) == 2
+    assert {x["requirement_id"] for x in request["reports"]} == {"I1", "I2"}
+
     db.set_tir_status(t, "O", actor="INSP")
-    form = {"summary": "No corrosion", "verdict": "SATISFACTORY", "action_required": "BOXUP",
-            "recommendations": "Box-up the vessel", "prepared_by": "F. Alguriti", "paper_ref": "57/26"}
+    form = {"summary": "No corrosion", "verdict": "SATISFACTORY",
+            "action_required": "BOXUP", "recommendations": "Box-up the vessel",
+            "prepared_by": "F. Alguriti", "paper_ref": "57/26"}
     errs, _ = tf.validate(form)
     assert not errs
-    s = tf.summarize(form)
-    db.submit_tir(t, s["findings"], s["recommendations"], actor="INSP", form_data=form)
-    assert db.get_tir(t)["stage"] == "SEND"
-    assert db.tir_view("SEND", "PLN") == "ACT" and db.tir_view("SEND", "INSP") == "WAIT"
-    with pytest.raises(ValueError):                      # only Planning sends
-        db.tir_send(t, "INSP", "", True)
-    db.tir_send(t, "PLN", "see report", tf.has_recommendations(form))
-    assert db.get_tir(t)["stage"] == "SENT"
-    assert [x["doc_no"] for x in db.tir_sent_for_wr(wr)] == [t]
-    wr2 = db.create_wr(today, "REF", "M", "Per report", tag_no="V-1", actor="REF")
-    db.link_wr_to_tir(wr2, t, "REF")
+
+    first, second = db.get_tir(t)["reports"]
+    first_form = dict(form, paper_ref="57/26-A", summary="Visual inspection clear")
+    second_form = dict(form, paper_ref="57/26-B", summary="Shutdown inspection clear")
+    first_summary = tf.summarize(first_form)
+    db.save_tir_form(t, first_form, "INSP", report_id=first["report_no"])
+    db.submit_tir(t, first_summary["findings"], first_summary["recommendations"],
+                  actor="INSP", form_data=first_form, report_id=first["report_no"])
+
+    after_first = db.get_tir(t)
+    assert after_first["status"] == "O"
+    assert after_first["stage"] == "SEND"
+    assert after_first["reports"][0]["status"] == "SUBMITTED"
+    assert after_first["reports"][1]["status"] == "DRAFT"
+    assert after_first["reports"][1]["form"] == {}
+    assert db.tir_view(after_first["stage"], "PLN", after_first) == "ACT"
+    assert db.tir_view(after_first["stage"], "INSP", after_first) == "ACT"
+
+    db.tir_send(t, "PLN", "First operation report", True, report_id=first["report_no"])
+    after_first_send = db.get_tir(t)
+    assert after_first_send["sent_at"] is None
+    assert after_first_send["stage"] == "INSP"
+
+    second_summary = tf.summarize(second_form)
+    db.submit_tir(t, second_summary["findings"], second_summary["recommendations"],
+                  actor="INSP", form_data=second_form, report_id=second["report_no"])
+    assert db.get_tir(t)["status"] == "C"
+    assert db.get_tir(t)["sent_at"] is None
+    db.tir_send(t, "PLN", "Second operation report", True, report_id=second["report_no"])
+
+    completed = db.get_tir(t)
+    assert completed["stage"] == "SENT"
+    assert completed["sent_at"]
+    sent = db.tir_sent_for_wr(wr)
+    assert {x["report_no"] for x in sent} == {
+        first["report_no"], second["report_no"]
+    }
+    assert {x["report_form"]["paper_ref"] for x in sent} == {"57/26-A", "57/26-B"}
+
+    wr2 = db.create_wr(today, "REF", "M", "Per inspection report", tag_no="V-1", actor="REF")
+    db.link_wr_to_tir(wr2, t, "REF", report_no=first["report_no"])
 
 
 def test_validation_requires_verdict_and_inspector():
