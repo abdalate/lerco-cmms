@@ -5457,11 +5457,19 @@ def tir_study(doc_no, reqs, actor=None, inspection_requirements=None):
                 raise ValueError("At least one actual inspection operation is required")
         old_inspection_by_id = {r.get("id"): r for r in old_inspections}
         new_inspection_by_id = {r.get("id"): r for r in new_inspections}
-        if set(old_inspection_by_id) - set(new_inspection_by_id):
-            removed = set(old_inspection_by_id) - set(new_inspection_by_id)
+        removed_inspections = set(old_inspection_by_id) - set(new_inspection_by_id)
+        if removed_inspections:
             existing_reports = tir_reports(current)
-            if any(r.get("requirement_id") in removed for r in existing_reports):
-                raise ValueError("An inspection operation with a report cannot be removed")
+            locked = [
+                report for report in existing_reports
+                if report.get("requirement_id") in removed_inspections
+                and (
+                    report.get("status") == "SUBMITTED" or report.get("sent_at")
+                    or bool(report.get("form"))
+                )
+            ]
+            if locked:
+                raise ValueError("An inspection operation with a started or submitted report cannot be removed")
         if set(new_inspection_by_id) != set(old_inspection_by_id) or any(
             old_inspection_by_id.get(k) != v for k, v in new_inspection_by_id.items()
         ):
@@ -5480,6 +5488,11 @@ def tir_study(doc_no, reqs, actor=None, inspection_requirements=None):
 
         raw_store = _parse_tir_report_store(current)
         report_rows = [dict(x) for x in raw_store.get("reports", []) if isinstance(x, dict)]
+        existing_report_requirements = {x.get("requirement_id") for x in report_rows}
+        report_rows = [
+            report for report in report_rows
+            if report.get("requirement_id") not in removed_inspections
+        ]
         existing_report_requirements = {x.get("requirement_id") for x in report_rows}
         for item in new_inspections:
             if item["id"] not in existing_report_requirements:
