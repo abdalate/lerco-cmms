@@ -307,7 +307,7 @@ def create_technical_inspection_helpers(*, st, tir_form, db, priority_badge, fmt
                             "Note to the requester (optional)",
                             key=f"tirsend_note_{report_no}",
                         )
-                        has_rec = tir_form.has_recommendations(report_form) or bool(tir.get("recommendations"))
+                        has_rec = tir_form.has_recommendations(report_form) or (report.get("legacy") and bool(tir.get("recommendations")))
                         st.info(
                             "Review this report, then send it to the requesting department."
                             + (" It contains recommendations." if has_rec else "")
