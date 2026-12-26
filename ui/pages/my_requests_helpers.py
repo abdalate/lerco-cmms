@@ -105,7 +105,7 @@ def create_my_request_helpers(*, st, db, fmt_status, fmt_cat, NEED_LABELS):
                     st.markdown("**Findings**")
                     st.write(form.get("summary") or report.get("findings") or "—")
                     st.markdown("**Verdict**")
-                    st.write(tir_form.VERDICTS.get(form.get("verdict"), form.get("verdict") or "—"))
+                    st.write(form.get("verdict") or "—")
                     st.markdown("**Recommendations**")
                     st.write(form.get("recommendations") or "No recommendations recorded.")
                     if report.get("report_sent_with_recs"):
