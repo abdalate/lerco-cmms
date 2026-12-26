@@ -5462,8 +5462,22 @@ def tir_study(doc_no, reqs, actor=None, inspection_requirements=None):
         old_inspection_by_id = {r.get("id"): r for r in old_inspections}
         new_inspection_by_id = {r.get("id"): r for r in new_inspections}
         removed_inspections = set(old_inspection_by_id) - set(new_inspection_by_id)
+        existing_reports = tir_reports(current)
+        report_by_requirement = {
+            report.get("requirement_id"): report for report in existing_reports
+        }
+        changed_started = [
+            rid for rid in set(old_inspection_by_id) & set(new_inspection_by_id)
+            if old_inspection_by_id[rid] != new_inspection_by_id[rid]
+            and (
+                (report_by_requirement.get(rid) or {}).get("status") == "SUBMITTED"
+                or (report_by_requirement.get(rid) or {}).get("sent_at")
+                or bool((report_by_requirement.get(rid) or {}).get("form"))
+            )
+        ]
+        if changed_started:
+            raise ValueError("An inspection operation with a started or submitted report cannot be modified")
         if removed_inspections:
-            existing_reports = tir_reports(current)
             locked = [
                 report for report in existing_reports
                 if report.get("requirement_id") in removed_inspections
