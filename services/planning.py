@@ -547,10 +547,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         pending_detail = pending_event_details.get(row.get("doc_no"), {})
         pending_field = str(pending_detail.get("field") or "")
         pending_reason_type = (
-            "readiness_blocked"
-            if pending_field == "Material availability"
-            or pending_field.startswith("Execution readiness:")
-            else "other"
+            "readiness_blocked" if status_key == "readiness_blocked" else "other"
         ) if pending_detail else None
         pending_reason = (
             pending_detail.get("note") if pending_reason_type == "readiness_blocked"
