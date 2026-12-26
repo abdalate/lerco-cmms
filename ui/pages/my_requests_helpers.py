@@ -86,26 +86,33 @@ def create_my_request_helpers(*, st, db, fmt_status, fmt_cat, NEED_LABELS):
                     st.write(detail_value(key, value))
 
     def sent_reports(wr_no):
-        """Show inspection reports that Planning has formally sent to this Work Request's requester."""
+        """Show each inspection report independently after Planning dispatches it."""
         reports = db.tir_sent_for_wr(wr_no)
         if not reports:
             return
         with st.expander(f"Inspection Reports Sent to Requester ({len(reports)})", expanded=False):
             for report in reports:
-                title = f"{report['doc_no']} — Sent {report.get('sent_at') or '—'}"
+                report_no = report.get("report_no") or report["doc_no"]
+                title = f"{report_no} — Sent {report.get('report_sent_at') or '—'}"
                 with st.expander(title, expanded=False):
                     st.caption(
-                        f"Sent by: {report.get('sent_by') or '—'} · "
-                        f"Inspection: {report.get('types_ar') or report.get('scope_ar') or '—'}"
+                        f"Inspection Request: {report['doc_no']} · "
+                        f"Operation: {report.get('operation') or '—'}"
+                        + (f" — {report['operation_detail']}" if report.get("operation_detail") else "")
                     )
+                    st.caption(f"Sent by: {report.get('report_sent_by') or '—'}")
+                    form = report.get("report_form") or {}
                     st.markdown("**Findings**")
-                    st.write(report.get("findings") or "—")
+                    st.write(form.get("summary") or report.get("findings") or "—")
+                    st.markdown("**Verdict**")
+                    st.write(tir_form.VERDICTS.get(form.get("verdict"), form.get("verdict") or "—"))
                     st.markdown("**Recommendations**")
-                    st.write(report.get("recommendations") or "No recommendations recorded.")
-                    if report.get("sent_with_recs"):
+                    st.write(form.get("recommendations") or "No recommendations recorded.")
+                    if report.get("report_sent_with_recs"):
                         st.info("This report was sent with recommendations.")
                     else:
                         st.caption("This report was sent without recommendations.")
+
 
     return {
         "detail_labels": detail_labels,
