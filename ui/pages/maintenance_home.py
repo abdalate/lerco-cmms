@@ -3,8 +3,8 @@
 from datetime import date, datetime
 
 from services.work_order_state import (
-    active_pending_since, display_work_order_event_note,
-    display_work_order_note, work_order_state,
+    active_pending_event as get_active_pending_event, active_pending_since,
+    display_work_order_event_note, display_work_order_note, work_order_state,
 )
 
 
@@ -116,7 +116,9 @@ def render_maintenance_home(
 
     def _work_order_state(job):
         history = events_by_doc.get(job.get("doc_no"), [])
-        return work_order_state(job, active_pending_since(history))
+        return work_order_state(
+            job, active_pending_since(history), get_active_pending_event(history)
+        )
 
     # Department Follow-up: every open WO/JC assigned to this department,
     # plus the department's own Work Requests.
@@ -145,7 +147,8 @@ def render_maintenance_home(
                 "awaiting_acceptance": "Awaiting Requester Acceptance",
                 "in_progress": "In Progress",
                 "suspended": "Suspended",
-                "awaiting_readiness": "Awaiting Execution Readiness",
+                "awaiting_readiness": "New",
+                "readiness_blocked": "Pending",
                 "needs_planning_review": "Closed — Needs Planning Review",
             }.get(state_key, "Ready for Execution")
         elif doc_type == "JC":
@@ -191,8 +194,12 @@ def render_maintenance_home(
             state_start = latest.get("ts")
             attention_notes = display_work_order_event_note(latest.get("note") or notes)
         elif _work_order_state(job)[1] == "awaiting_readiness":
-            attention_status = "New — Awaiting Execution Readiness"
+            attention_status = "New"
             state_start = _event_date(history, "WO_ISSUED") or job.get("doc_date")
+        elif _work_order_state(job)[1] == "readiness_blocked" and active_pending_event:
+            attention_status = "Pending"
+            state_start = active_pending_event.get("ts")
+            attention_notes = display_work_order_event_note(active_pending_event.get("note") or notes)
         elif _work_order_state(job)[1] == "suspended" and active_pending_event:
             # A WO that has already started can be suspended for any reason,
             # not only an initial execution-readiness blocker.
