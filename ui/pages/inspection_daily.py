@@ -9,10 +9,9 @@ import base64
 def open_inspection_requests_as_of(rows, selected_day):
     """Return requests that were open at the end of the selected calendar day.
 
-    Requests issued later are excluded. A submitted report closes its request
-    from submitted_at onward, so reports submitted after the selected day remain
-    in that day's open workload. Legacy closed rows without a submission date
-    cannot be placed reliably in a historical snapshot and are excluded.
+    Requests issued later are excluded. The request remains open through Planning
+    review and dispatch; only sent_at closes the workflow for backlog reporting.
+    A report submitted before dispatch therefore remains in the open workload.
     """
     result = []
     for row in rows:
@@ -20,12 +19,8 @@ def open_inspection_requests_as_of(rows, selected_day):
         if not issue_day or issue_day > selected_day:
             continue
 
-        submitted_day = (row.get("submitted_at") or "")[:10]
-        if submitted_day:
-            if submitted_day <= selected_day:
-                continue
-        elif row.get("status") == "C":
-            # Older closed records may predate submitted_at tracking.
+        sent_day = (row.get("sent_at") or "")[:10]
+        if sent_day and sent_day <= selected_day:
             continue
 
         result.append(row)
