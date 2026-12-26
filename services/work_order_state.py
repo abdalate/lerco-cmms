@@ -48,7 +48,7 @@ def work_order_state(row, pending_since=None, pending_event=None):
     # A newly issued WO remains New until Maintenance records its first readiness
     # decision. Once an obstacle is recorded, it becomes Pending before execution.
     if not row.get("start_date"):
-        if pending_event:
+        if pending_event or pending_since:
             return "Pending", "readiness_blocked"
         return "New", "awaiting_readiness"
     if pending_since:
