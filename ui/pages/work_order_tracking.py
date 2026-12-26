@@ -89,7 +89,7 @@ def render_work_order_tracking(
         {"key": "status", "label": "Status", "field": "status_code", "inline": True,
          "width": 1.2,
          "options": ["New", "Pending", "In Progress", "Suspended", "Long Suspended",
-                     "Awaiting Acceptance", "Needs Planning Review", "Closed", "Open"],
+                     "Awaiting Acceptance", "Needs Planning Review", "Complete", "Closed", "Open"],
          "format_func": lambda value: str(value)},
         {"key": "type", "label": "Document Type", "field": "doc_type_code",
          "options": ["WO", "JC"],
