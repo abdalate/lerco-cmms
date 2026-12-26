@@ -693,10 +693,21 @@ def _plan(y, m):
         "SELECT COALESCE(executor,'—') ex, SUM(doc_date BETWEEN ? AND ?) n, SUM(status!='C' AND doc_date<=?) open_n,"
         " COALESCE(SUM((SELECT SUM(hours) FROM sr_labor_log WHERE sr_no=s.doc_no AND work_date BETWEEN ? AND ?)),0) h"
         " FROM service_requests s GROUP BY ex HAVING n>0 OR open_n>0", (s, e, asof, s, e))
-    sent = db.query("SELECT submitted_at, sent_at FROM inspection_reports WHERE sent_at IS NOT NULL AND "
-                    "substr(sent_at,1,10) BETWEEN ? AND ?", (s, e))
+    inspection_report_rows = [
+        (tir, report)
+        for tir in db.list_tirs()
+        for report in tir.get("reports", [])
+    ]
+    sent = [
+        {"submitted_at": report.get("submitted_at"), "sent_at": report.get("sent_at")}
+        for _, report in inspection_report_rows
+        if report.get("sent_at") and s <= str(report["sent_at"])[:10] <= e
+    ]
     disp = _avg([_days(r["submitted_at"], r["sent_at"]) for r in sent])
-    waiting = db.query("SELECT COUNT(*) n FROM inspection_reports WHERE status='C' AND sent_at IS NULL")[0]["n"]
+    waiting = sum(
+        1 for _, report in inspection_report_rows
+        if report.get("status") == "SUBMITTED" and not report.get("sent_at")
+    )
     sections = [
         _sec("Incoming Work Requests", [
             ("Received", len(wrs)), ("Converted to Work Order / Service", conv),
@@ -765,41 +776,47 @@ def _insp(y, m):
     s, e, end = _bounds(y, m)
     asof = min(end, date.today())
     study_t, cyc_t = db.get_setting("study_target_days"), db.get_setting("insp_target_days")
-    rows = db.query("SELECT * FROM inspection_reports")
+    rows = db.list_tirs()
     rcv = [r for r in rows if s <= r["doc_date"] <= e]
-    sub = [r for r in rows if r["submitted_at"] and s <= r["submitted_at"][:10] <= e]
-    open_end = [r for r in rows if r["doc_date"] <= e and not (r["submitted_at"] and r["submitted_at"][:10] <= e)]
+    report_rows = [(r, report) for r in rows for report in r.get("reports", [])]
+    sub = [
+        (r, report) for r, report in report_rows
+        if report.get("submitted_at") and s <= str(report["submitted_at"])[:10] <= e
+    ]
+    open_end = [
+        r for r in rows if r["doc_date"] <= e
+        and not (r.get("submitted_at") and str(r["submitted_at"])[:10] <= e)
+    ]
     study = _avg([_days(r["doc_date"], r["studied_at"]) for r in rows
                   if r["studied_at"] and s <= r["studied_at"][:10] <= e])
-    cycle = _avg([_days(r["doc_date"], r["submitted_at"]) for r in sub])
+    cycle = _avg([_days(r["doc_date"], report["submitted_at"]) for r, report in sub])
     starts = db.query("SELECT e.doc_no, MIN(e.ts) ts FROM events e WHERE e.event='TIR_STATUS' AND e.note=?"
                       " GROUP BY e.doc_no", (db.TIR_STATUS["O"],))
     studied = {r["doc_no"]: r["studied_at"] for r in rows if r["studied_at"]}
     prep = _avg([_days(studied[x["doc_no"]], x["ts"]) for x in starts
                  if x["doc_no"] in studied and s <= x["ts"][:10] <= e])
     verd, kinds = {}, {}
-    for r in sub:
-        try:
-            v = json.loads(r["form_json"] or "{}").get("verdict")
-        except ValueError:
-            v = None
-        verd[v or "—"] = verd.get(v or "—", 0) + 1
+    for _, report in sub:
+        form = report.get("form") or {}
+        verdict = form.get("verdict")
+        verd[verdict or "—"] = verd.get(verdict or "—", 0) + 1
     for r in rcv:
         for t in (r["insp_types"] or r["scope"] or "").split(","):
             if t:
                 kinds[t] = kinds.get(t, 0) + 1
     # latest submitted report per equipment -> next inspection
     latest = {}
-    for r in sorted((x for x in rows if x["status"] == "C"), key=lambda x: x["submitted_at"] or ""):
-        latest[db.equipment_label(r["tag_no"], r["equipment_name"], r["location"])] = r
+    for parent, report in sorted(
+        (item for item in report_rows if item[1].get("status") == "SUBMITTED"),
+        key=lambda item: item[1].get("submitted_at") or "",
+    ):
+        key = db.equipment_label(parent["tag_no"], parent["equipment_name"], parent["location"])
+        latest[key] = report
     nxt = []
-    for k, r in latest.items():
-        try:
-            nd = _d(json.loads(r["form_json"] or "{}").get("next_inspection"))
-        except ValueError:
-            nd = None
+    for key, report in latest.items():
+        nd = _d((report.get("form") or {}).get("next_inspection"))
         if nd:
-            nxt.append((k, nd))
+            nxt.append((key, nd))
     overdue = [k for k, nd in nxt if nd < asof]
     soon = {n: sum(1 for _, nd in nxt if asof <= nd <= asof + timedelta(days=n)) for n in (30, 60, 90)}
     open_reqs = sum(1 for r in rows if r["status"] != "C"
