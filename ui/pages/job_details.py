@@ -465,6 +465,25 @@ def create_job_detail_helpers(
     
         with timeline_tab:
             show_timeline(job["doc_no"])
+    def _sync_readiness_category_to_notes(category_key, reason_key, previous_key):
+        """Keep the selected readiness category at the start of the editable reason."""
+        selected = str(st.session_state.get(category_key) or "").strip()
+        if not selected:
+            return
+        current = str(st.session_state.get(reason_key) or "")
+        previous = str(st.session_state.get(previous_key) or "").strip()
+        if previous and current.startswith(previous):
+            details = current[len(previous):].lstrip("\\r\\n ")
+        elif current.strip() == selected:
+            details = ""
+        else:
+            details = current.strip()
+        st.session_state[reason_key] = (
+            f"{selected}\\n{details}" if details else selected
+        )
+        st.session_state[previous_key] = selected
+
+
     def _job_editable(job):
         """Track and update jobs (Maintenance departments)."""
         no = job["doc_no"]
@@ -502,15 +521,23 @@ def create_job_detail_helpers(
                         if already_started else
                         "Confirm execution readiness before starting this Work Order."
                     )
+                    category_key = f"readiness_category_{no}"
+                    reason_key = f"readiness_reason_{no}"
+                    previous_category_key = f"readiness_previous_category_{no}"
                     readiness_category = st.selectbox(
                         "Readiness requirement / obstacle category",
                         db.EXECUTION_READINESS_CATEGORIES,
-                        key=f"readiness_category_{no}",
+                        key=category_key,
+                        on_change=_sync_readiness_category_to_notes,
+                        args=(category_key, reason_key, previous_category_key),
                     )
+                    if reason_key not in st.session_state:
+                        st.session_state[reason_key] = job.get("remarks") or ""
+                    if previous_category_key not in st.session_state:
+                        st.session_state[previous_category_key] = ""
                     readiness_reason = st.text_area(
                         "Details explaining why execution is not ready (required for Pending)",
-                        value=job.get("remarks") or "",
-                        key=f"readiness_reason_{no}",
+                        key=reason_key,
                     )
                     ready_col, blocked_col = st.columns(2)
                     with ready_col:
