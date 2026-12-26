@@ -525,7 +525,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             row, pending_since, pending_detail,
             long_suspended_after_days=threshold_days, as_of=now,
         )
-        if current_status is None:
+        if status_key == "closed":
             continue
         pending_dt = _parse_event_time(
             pending_since or (pending_detail.get("ts") if pending_detail else None)
