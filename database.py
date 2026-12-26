@@ -4682,6 +4682,9 @@ def _apply_daily_historical_state(docs, report_day, events):
             completion = None
             accepted_event_found = False
             accepted_at = None
+            tir_report_states = {}
+            tir_report_submitted_dates = {}
+            tir_report_sent_dates = {}
 
             for event in by_doc.get(row["doc_no"], []):
                 name = event["event"]
@@ -4740,15 +4743,19 @@ def _apply_daily_historical_state(docs, report_day, events):
                             status = next_status
                             completion = event_day if status == "C" else None
                             progress = _STEP_PCT.get(status, 0)
-                    elif name == "TIR_SUBMITTED":
-                        # A report may be submitted while sibling operations remain open.
-                        status = "O"
-                        completion = None
-                        progress = max(progress, 80)
-                    elif name == "TIR_SENT":
-                        status = "C"
-                        completion = event_day
-                        progress = 100
+                    elif name in ("TIR_SUBMITTED", "TIR_SENT"):
+                        report_id = event.get("field") or "LEGACY"
+                        if report_id in ("Report status", "Status"):
+                            report_id = "LEGACY"
+                        if not str(report_id).startswith(("TIR-", "INSP-")):
+                            report_id = "LEGACY"
+                        tir_report_states[report_id] = (
+                            "SUBMITTED" if name == "TIR_SUBMITTED" else "SENT"
+                        )
+                        if name == "TIR_SUBMITTED":
+                            tir_report_submitted_dates[report_id] = event_day
+                        else:
+                            tir_report_sent_dates[report_id] = event_day
 
             row["status"] = status or "P"
             row["progress"] = 100 if row["status"] == "C" else progress
@@ -4810,7 +4817,29 @@ def _apply_daily_historical_state(docs, report_day, events):
                     and str(accepted)[:10] <= report_day
                 )
             elif kind == "TIR":
-                row["closed"] = row["status"] == "C"
+                if tir_report_states:
+                    all_submitted = all(
+                        state in ("SUBMITTED", "SENT") for state in tir_report_states.values()
+                    )
+                    all_sent = all(state == "SENT" for state in tir_report_states.values())
+                    row["status"] = "C" if all_submitted else "O"
+                    row["progress"] = 100 if all_submitted else 80
+                    row["closed"] = all_sent
+                    row["done_date"] = (
+                        max((d for d in tir_report_sent_dates.values() if d), default=None)
+                        if all_sent else None
+                    )
+                    row["end_date"] = row["done_date"]
+                else:
+                    sent_date = row.get("done_date")
+                    row["closed"] = bool(
+                        sent_date and str(sent_date)[:10] <= report_day
+                    )
+                    if row["closed"]:
+                        row["done_date"] = str(sent_date)[:10]
+                    else:
+                        row["done_date"] = None
+                        row["end_date"] = None
 
     return docs
 
