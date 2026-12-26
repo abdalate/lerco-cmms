@@ -247,11 +247,7 @@ def test_material_availability_decision_sets_pending_or_starts_execution(today):
     assert pending["stock_checked"] == 0
     assert pending["remarks"] == reason
     events = db.timeline(wo)
-    assert any(
-        event["event"] == "WO_MATERIALS_UNAVAILABLE"
-        and event["note"] == reason
-        for event in events
-    )
+    assert not any(event["event"] == "WO_MATERIALS_UNAVAILABLE" for event in events)
     assert any(
         event["event"] == "JOB_PENDING"
         and event["field"] == "Execution readiness: Materials / Spare Parts"
@@ -309,7 +305,7 @@ def test_execution_readiness_categories_are_validated_and_logged(today):
     assert pending["stock_checked"] == 0
     assert pending["remarks"] == reason
     events = db.timeline(wo)
-    blocked = next(event for event in events if event["event"] == "WO_MATERIALS_UNAVAILABLE")
+    blocked = next(event for event in events if event["event"] == "JOB_PENDING")
     assert blocked["field"] == "Execution readiness: Tools / Equipment"
     assert blocked["new_value"] == "Not ready"
     assert blocked["note"] == reason
