@@ -5238,11 +5238,15 @@ def tir_reqs(t, smap=None):
 
 
 def tir_stage(t, reqs):
-    """المرحلة المشتقة لطلب التفتيش (لا تغيّر الحالات الأساسية P/O/C)."""
-    if t["status"] == "C":
-        if t.get("sent_at"):
+    """المرحلة المشتقة لطلب التفتيش وتقارير عملياته المستقلة."""
+    reports = tir_reports(t)
+    if reports:
+        if all(r.get("sent_at") for r in reports):
             return "SENT", TIR_STAGES["SENT"]
-        return "SEND", TIR_STAGES["SEND"]
+        if any(r.get("status") == "SUBMITTED" and not r.get("sent_at") for r in reports):
+            return "SEND", TIR_STAGES["SEND"]
+    elif t["status"] == "C":
+        return ("SENT", TIR_STAGES["SENT"]) if t.get("sent_at") else ("SEND", TIR_STAGES["SEND"])
     if not t.get("studied_at"):
         return "STUDY", TIR_STAGES["STUDY"]
     # Planning owns outstanding documents; neither party should see an action
@@ -5274,6 +5278,10 @@ def tir_stage(t, reqs):
         return "PREP", TIR_STAGES["PREP"]
     if any(not r.get("accepted_date") for r in completed_documents):
         return "ACCEPT", TIR_STAGES["ACCEPT"]
+    if reports and any(r.get("status") != "SUBMITTED" for r in reports):
+        if t["status"] == "O":
+            return "INSP", TIR_STAGES["INSP"]
+        return "READY", TIR_STAGES["READY"]
     if t["status"] == "O":
         return "INSP", TIR_STAGES["INSP"]
     return "READY", TIR_STAGES["READY"]
@@ -5288,6 +5296,8 @@ def _tir_decorate(rows):
         r["types"] = [x for x in (r.get("insp_types") or "").split(",") if x]
         r["types_ar"] = ", ".join(INSP_TYPES.get(x, x) for x in r["types"]) or r["scope_ar"]
         r["reqs"] = tir_reqs(r, smap)
+        r["inspection_requirements"] = _parse_inspection_requirements(r)
+        r["reports"] = tir_reports(r)
         r["stage"], r["stage_ar"] = tir_stage(r, r["reqs"])
     return rows
 
@@ -5325,9 +5335,8 @@ def tir_for_job(job):
     return out
 
 
-def tir_study(doc_no, reqs, actor=None):
-    """التفتيش يدرس الطلب ويرسل متطلباته للتخطيط (قد تكون فارغة = لا تحضيرات).
-    reqs: [{id?, kind, detail}]. المتطلب الذي صدر له مستند لا يُعدَّل ولا يُحذف."""
+def tir_study(doc_no, reqs, actor=None, inspection_requirements=None):
+    """Inspection defines actual inspection operations separately from preparations."""
     if actor != "INSP":
         raise ValueError("Only Inspection records inspection requirements")
     with tx() as conn:
@@ -5336,7 +5345,8 @@ def tir_study(doc_no, reqs, actor=None):
             raise ValueError("Request does not exist")
         if t["status"] == "C":
             raise ValueError("Inspection report is closed; requirements cannot be changed")
-        old_rows = _parse_reqs(dict(t))
+        current = dict(t)
+        old_rows = _parse_reqs(current)
         old = {r["id"]: r for r in old_rows}
         n = max([int(i[1:]) for i in old if i[1:].isdigit()] + [0])
         new, keep = [], set()
@@ -5344,19 +5354,12 @@ def tir_study(doc_no, reqs, actor=None):
             kind = (r.get("kind") or "").strip()
             detail = " ".join((r.get("detail") or "").split())
             if kind not in REQ_KINDS:
-                raise ValueError("Select the requirement type in every row")
+                raise ValueError("Select the preparation requirement type in every row")
             rid = r.get("id")
             if not rid:
-                # Match an unchanged existing requirement when older callers submit
-                # rows without IDs. Consume each old row at most once so intentional
-                # duplicate requirements remain representable.
-                rid = next(
-                    (old_id for old_id, old_req in old.items()
-                     if old_id not in keep
-                     and old_req.get("kind") == kind
-                     and " ".join((old_req.get("detail") or "").split()) == detail),
-                    None,
-                )
+                rid = next((old_id for old_id, old_req in old.items()
+                            if old_id not in keep and old_req.get("kind") == kind
+                            and " ".join((old_req.get("detail") or "").split()) == detail), None)
             if rid in old:
                 o = old[rid]
                 if o.get("doc_no") and (o["kind"] != kind or (o.get("detail") or "") != detail):
@@ -5371,43 +5374,90 @@ def tir_study(doc_no, reqs, actor=None):
             if rid not in keep and o.get("doc_no"):
                 raise ValueError(f"Requirement {rid} already has document {o['doc_no']}; it cannot be removed")
 
+        old_inspections = _parse_inspection_requirements(current)
+        if inspection_requirements is None:
+            new_inspections = old_inspections
+        else:
+            old_by_id = {r.get("id"): r for r in old_inspections}
+            new_inspections, seen = [], set()
+            for item in inspection_requirements or []:
+                kind = (item.get("type") or "").strip()
+                detail = " ".join((item.get("detail") or "").split())
+                if kind not in INSP_TYPES:
+                    raise ValueError("Select a valid inspection operation type in every row")
+                rid = item.get("id")
+                if not rid:
+                    rid = next((old_id for old_id, old_item in old_by_id.items()
+                                if old_id not in seen and old_item.get("type") == kind
+                                and " ".join((old_item.get("detail") or "").split()) == detail), None)
+                if not rid:
+                    rid = f"I{len(old_inspections) + len(new_inspections) + 1}"
+                    while rid in old_by_id or rid in seen:
+                        rid = f"I{int(rid[1:]) + 1}"
+                seen.add(rid)
+                new_inspections.append({"id": rid, "type": kind, "detail": detail})
+            if not new_inspections:
+                raise ValueError("At least one actual inspection operation is required")
+        old_inspection_by_id = {r.get("id"): r for r in old_inspections}
+        new_inspection_by_id = {r.get("id"): r for r in new_inspections}
+        if set(old_inspection_by_id) - set(new_inspection_by_id):
+            removed = set(old_inspection_by_id) - set(new_inspection_by_id)
+            existing_reports = tir_reports(current)
+            if any(r.get("requirement_id") in removed for r in existing_reports):
+                raise ValueError("An inspection operation with a report cannot be removed")
+        if set(new_inspection_by_id) != set(old_inspection_by_id) or any(
+            old_inspection_by_id.get(k) != v for k, v in new_inspection_by_id.items()
+        ):
+            inspection_changed = True
+        else:
+            inspection_changed = False
+
         new_by_id = {r["id"]: r for r in new}
         added = [rid for rid in new_by_id if rid not in old]
         removed = [rid for rid in old if rid not in new_by_id]
         changed = [rid for rid in new_by_id if rid in old and
                    (old[rid].get("kind") != new_by_id[rid].get("kind") or
                     (old[rid].get("detail") or "") != (new_by_id[rid].get("detail") or ""))]
-        if not (added or removed or changed) and t["studied_at"]:
+        if not (added or removed or changed or inspection_changed) and t["studied_at"]:
             return
 
-        conn.execute("UPDATE inspection_reports SET reqs_json=?, studied_at=COALESCE(studied_at,?)"
-                     " WHERE doc_no=?", (json.dumps(new, ensure_ascii=False), _stamp(), doc_no))
+        raw_store = _parse_tir_report_store(current)
+        report_rows = [dict(x) for x in raw_store.get("reports", []) if isinstance(x, dict)]
+        existing_report_requirements = {x.get("requirement_id") for x in report_rows}
+        for item in new_inspections:
+            if item["id"] not in existing_report_requirements:
+                report_rows.append({
+                    "report_no": f"{doc_no}-{item['id']}",
+                    "requirement_id": item["id"], "form": {},
+                    "status": "DRAFT", "submitted_at": None,
+                    "sent_at": None, "sent_by": None, "sent_with_recs": False,
+                })
+        store = {"version": 2, "reports": report_rows}
+        conn.execute(
+            "UPDATE inspection_reports SET reqs_json=?, form_json=?, studied_at=COALESCE(studied_at,?) WHERE doc_no=?",
+            (json.dumps({"preparations": new, "inspections": new_inspections}, ensure_ascii=False),
+             json.dumps(store, ensure_ascii=False, default=str), _stamp(), doc_no))
 
         def _req_summary(items):
             if not items:
-                return "No preparations"
-            parts = []
-            for item in items:
-                label = REQ_KINDS.get(item.get("kind"), item.get("kind") or "Requirement")
-                detail = f" — {item['detail']}" if item.get("detail") else ""
-                linked = f" [{item['doc_no']}]" if item.get("doc_no") else ""
-                parts.append(f"{item['id']}: {label}{detail}{linked}")
-            return "; ".join(parts)
-
+                return "None"
+            return "; ".join(
+                f"{item['id']}: {REQ_KINDS.get(item.get('kind'), item.get('kind') or 'Requirement')}"
+                + (f" — {item['detail']}" if item.get("detail") else "")
+                + (f" [{item['doc_no']}]" if item.get("doc_no") else "")
+                for item in items
+            )
         changes = []
-        if added:
-            changes.append("Added " + ", ".join(added))
-        if changed:
-            changes.append("Updated " + ", ".join(changed))
-        if removed:
-            changes.append("Removed " + ", ".join(removed))
-        if not changes:
-            note = "Study completed — no preparations required" if not new else "Study completed"
-        else:
-            note = "Inspection requirements changed: " + "; ".join(changes)
-        log_event(conn, doc_no, "TIR_STUDIED", actor or "INSP", note,
-                  field="Inspection requirements",
-                  old_value=_req_summary(old_rows), new_value=_req_summary(new))
+        if added: changes.append("Preparations added: " + ", ".join(added))
+        if changed: changes.append("Preparations updated: " + ", ".join(changed))
+        if removed: changes.append("Preparations removed: " + ", ".join(removed))
+        if inspection_changed: changes.append("Inspection operations updated")
+        note = "Inspection study completed" + (" — " + "; ".join(changes) if changes else "")
+        log_event(conn, doc_no, "TIR_STUDIED", actor, note,
+                  field="Inspection and preparation requirements",
+                  old_value=_req_summary(old_rows),
+                  new_value=_req_summary(new) + " | Operations: " + ", ".join(
+                      f"{x['id']} {INSP_TYPES.get(x['type'], x['type'])}" for x in new_inspections))
 
 
 def tir_open_reqs(wr_no):
