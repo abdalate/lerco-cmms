@@ -73,7 +73,7 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
             tot[k] += row[k] or 0
         is_job_card = row.get("doc_type") == "JC"
         job_status = (("Closed" if row["status"] == "C" else "Open")
-                      if is_job_card else row["status"])
+                      if is_job_card else row.get("status_label", row["status"]))
         achievement = None if is_job_card else f"{row['progress'] or 0}%"
         vals = [n, row["equip"], row["doc_no"], row["description"],
                 job_status, row["start_date"], row["end_date"],
@@ -103,7 +103,9 @@ def build_daily_xlsx(dept, report_date, rows, manpower):
     _box(ws, r, 4, r, 12)
 
     r += 2
-    ws.cell(r, 1, "Notes: Work Order Status: O=In Progress ; C=Completed ; P=Pending. "
+    ws.cell(r, 1, "Notes: Work Order Status: New=not yet assessed ; Pending=readiness obstacle before start ; "
+                  "In Progress=execution active ; Suspended=started work paused ; Long Suspended=paused beyond the configured threshold ; "
+                  "Awaiting Acceptance=completed, awaiting requester acceptance ; Closed=accepted. "
                   "Job Cards show Open/Closed only and have no achievement percentage. "
                   "Job Category: PM=Preventive ; CM=Corrective ; PD=Predictive Maintenance."
                   ).font = Font(italic=True, size=9)
