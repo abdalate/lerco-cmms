@@ -119,6 +119,53 @@ def test_independent_reports_and_single_request_dispatch(today):
 
 
 
+def test_historical_work_hierarchy_waits_for_every_report_to_be_sent(today):
+    _, tir = _new_tir(today)
+    db.tir_study(tir, [], "INSP")
+    reports = db.get_tir(tir)["reports"]
+    db.set_tir_status(tir, "O", actor="INSP")
+
+    first_form = {"summary": "Visual findings", "verdict": "SATISFACTORY",
+                  "prepared_by": "Inspector A"}
+    db.submit_tir(tir, "Visual findings", actor="INSP",
+                  form_data=first_form, report_id=reports[0]["report_no"])
+    db.tir_send(tir, "PLN", has_recs=False, report_id=reports[0]["report_no"])
+
+    docs = {tir: [{
+        "kind": "TIR", "doc_no": tir, "status": "O", "progress": 0,
+        "start_date": today.isoformat(), "end_date": None, "done_date": None,
+        "closed": False, "report_count": 2,
+    }]}
+    db._apply_daily_historical_state(docs, today.isoformat(), db.timeline(tir))
+    assert docs[tir][0]["status"] == "O"
+    assert docs[tir][0]["closed"] is False
+
+    second_form = {"summary": "Shutdown findings", "verdict": "SATISFACTORY",
+                   "prepared_by": "Inspector B"}
+    db.submit_tir(tir, "Shutdown findings", actor="INSP",
+                  form_data=second_form, report_id=reports[1]["report_no"])
+    docs = {tir: [{
+        "kind": "TIR", "doc_no": tir, "status": "O", "progress": 0,
+        "start_date": today.isoformat(), "end_date": None, "done_date": None,
+        "closed": False, "report_count": 2,
+    }]}
+    db._apply_daily_historical_state(docs, today.isoformat(), db.timeline(tir))
+    assert docs[tir][0]["status"] == "C"
+    assert docs[tir][0]["closed"] is False
+    assert docs[tir][0]["progress"] == 90
+
+    db.tir_send(tir, "PLN", has_recs=False, report_id=reports[1]["report_no"])
+    docs = {tir: [{
+        "kind": "TIR", "doc_no": tir, "status": "O", "progress": 0,
+        "start_date": today.isoformat(), "end_date": None, "done_date": None,
+        "closed": False, "report_count": 2,
+    }]}
+    db._apply_daily_historical_state(docs, today.isoformat(), db.timeline(tir))
+    assert docs[tir][0]["status"] == "C"
+    assert docs[tir][0]["closed"] is True
+    assert docs[tir][0]["done_date"] == today.isoformat()
+
+
 def test_legacy_single_report_remains_readable_and_dispatchable(today):
     wr, tir = _new_tir(today, types=("VISUAL",))
     legacy_form = {
