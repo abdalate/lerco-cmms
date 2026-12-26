@@ -113,10 +113,11 @@ def test_active_suspension_becomes_long_suspended_at_configured_threshold():
 
 
 class _SuspensionDb:
-    def __init__(self, jobs, events, threshold=14):
+    def __init__(self, jobs, events, threshold=14, threshold_audit=None):
         self.jobs = jobs
         self.events = events
         self.threshold = threshold
+        self.threshold_audit = threshold_audit or []
 
     def query(self, sql, params=()):
         if "SELECT * FROM jobs" in sql:
@@ -124,6 +125,8 @@ class _SuspensionDb:
         if "FROM events" in sql:
             allowed = set(params)
             return [event for event in self.events if event["doc_no"] in allowed]
+        if "FROM admin_audit_log" in sql:
+            return self.threshold_audit
         raise AssertionError(f"Unexpected query: {sql}")
 
     def get_setting(self, key):
@@ -283,3 +286,51 @@ def test_suspension_periods_replay_history_as_of_month_end_and_keep_repeats():
     assert rows[0]["status_label"] == "Long Suspended"
     assert rows[0]["reason"] == "Second interruption"
     assert rows[0]["suspension_end"] is None
+
+
+def test_historical_suspension_uses_threshold_effective_at_report_cutoff():
+    from datetime import date, timedelta
+
+    end = date.today() - timedelta(days=2)
+    start = end - timedelta(days=20)
+    events = [
+        {"doc_no": "WO-HIST", "ts": f"{start} 08:00:00", "event": "JOB_STARTED", "id": 1},
+        {"doc_no": "WO-HIST", "ts": f"{start + timedelta(days=1)} 08:00:00",
+         "event": "JOB_PENDING", "note": "Awaiting permit", "id": 2},
+    ]
+    audit = [{
+        "created_at": f"{end + timedelta(days=1)} 09:00:00",
+        "old_value": "14", "new_value": "5",
+    }]
+    fake = _SuspensionDb([{
+        "doc_no": "WO-HIST", "doc_type": "WO", "doc_date": start.isoformat(),
+        "exec_dept": "M", "wr_no": "WR-HIST", "description": "Historical threshold",
+        "status": "P",
+    }], events, threshold=5, threshold_audit=audit)
+
+    assert suspension_periods(fake, start, end) == []
+
+
+def test_historical_suspension_uses_new_threshold_after_admin_change():
+    from datetime import date, timedelta
+
+    end = date.today() - timedelta(days=2)
+    start = end - timedelta(days=20)
+    events = [
+        {"doc_no": "WO-HIST-2", "ts": f"{start} 08:00:00", "event": "JOB_STARTED", "id": 1},
+        {"doc_no": "WO-HIST-2", "ts": f"{start + timedelta(days=1)} 08:00:00",
+         "event": "JOB_PENDING", "note": "Awaiting permit", "id": 2},
+    ]
+    audit = [{
+        "created_at": f"{start + timedelta(days=2)} 09:00:00",
+        "old_value": "14", "new_value": "5",
+    }]
+    fake = _SuspensionDb([{
+        "doc_no": "WO-HIST-2", "doc_type": "WO", "doc_date": start.isoformat(),
+        "exec_dept": "M", "wr_no": "WR-HIST-2", "description": "Historical threshold",
+        "status": "P",
+    }], events, threshold=14, threshold_audit=audit)
+
+    rows = suspension_periods(fake, start, end)
+    assert len(rows) == 1
+    assert rows[0]["long_suspended"] is True
