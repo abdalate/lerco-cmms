@@ -177,11 +177,15 @@ def render_other_work_request(
         ("Total Requests", len(rows)),
         ("Pending Review", sum(s in ("Pending Review", "Under Review") for s in states)),
         ("Open for Execution", sum(
-            s in ("Awaiting Execution", "In Progress", "Inspection in Progress",
-                  "Awaiting Inspection", "Awaiting Report Dispatch")
+            s in ("Awaiting Execution", "In Progress", "Suspended", "Long Suspended",
+                  "Inspection in Progress", "Awaiting Inspection", "Awaiting Report Dispatch")
             for s in states
         )),
-        ("Awaiting Confirmation", states.count("Awaiting Planning Confirmation")),
+        ("Awaiting Acceptance", sum(
+            s in ("Awaiting Acceptance", "Awaiting Planning Confirmation")
+            for s in states
+        )),
+        ("Needs Planning Review", states.count("Needs Planning Review")),
         ("Completed", states.count("Completed")),
     ]
     metric_cols = st.columns(len(metrics))
