@@ -63,6 +63,9 @@ def test_independent_reports_and_single_request_dispatch(today):
         wr_no=wr, actor="PLN", executor="Contractor", tag_no="V-1",
     )
     db.tir_link_req(t, "R1", preparation_sr, "PLN")
+    linked_request = db.get_tir(t)
+    assert len(linked_request["inspection_requirements"]) == 2
+    assert len(linked_request["reports"]) == 2
     db.set_sr_status(
         preparation_sr, "C",
         remarks="Scaffold installed; no separate labor entry", actor="PLN",
