@@ -325,6 +325,43 @@ def test_planning_home_does_not_load_cancellations_from_previous_days():
 
 
 
+def test_new_work_order_readiness_attention_has_a_compact_status_label():
+    from ui.planning import _planning_document_status_display
+
+    assert _planning_document_status_display({
+        "type": "Work Order",
+        "reason": "New Work Order — awaiting execution readiness confirmation",
+    }) == "Awaiting Execution Readiness"
+
+
+def test_planning_home_prioritizes_execution_readiness_follow_up():
+    from ui.planning import (
+        _planning_home_attention_sort_key,
+        _planning_home_document_sort_key,
+    )
+
+    attention_rows = [
+        {"status_display": "Suspended", "duration_days": 12, "priority": "Normal",
+         "reference": "WO-M-26-002"},
+        {"status_display": "Awaiting Execution Readiness", "duration_days": 0,
+         "priority": "Normal", "reference": "WO-M-26-010"},
+        {"status_display": "Awaiting Acceptance", "duration_days": 1,
+         "priority": "Normal", "reference": "WO-M-26-004"},
+    ]
+    assert sorted(attention_rows, key=_planning_home_attention_sort_key)[0]["status_display"] == "Awaiting Acceptance"
+    assert sorted(attention_rows, key=_planning_home_attention_sort_key)[1]["status_display"] == "Awaiting Execution Readiness"
+
+    document_rows = [
+        {"status_display": "Suspended", "age_days": 12, "priority": "Normal",
+         "reference": "WO-M-26-002"},
+        {"status_display": "Awaiting Execution Readiness", "age_days": 0,
+         "priority": "Normal", "reference": "WO-M-26-010"},
+        {"status_display": "In Progress", "age_days": 3, "priority": "Normal",
+         "reference": "WO-M-26-005"},
+    ]
+    assert sorted(document_rows, key=_planning_home_document_sort_key)[0]["status_display"] == "Awaiting Execution Readiness"
+
+
 def test_inspection_awaiting_planning_documents_is_not_mapped_to_requester_acceptance():
     from ui.planning import _planning_document_status_display
 
