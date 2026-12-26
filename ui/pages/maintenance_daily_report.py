@@ -106,9 +106,12 @@ def render_maintenance_daily_report(
                 or (name == "JOB_STATUS" and event.get("new_value") != "C")
             ):
                 accepted_at = None
-        row["accepted_date"] = (
-            str(accepted_at)[:10] if accepted_event_found and accepted_at else None
-        )
+        if accepted_event_found:
+            row["accepted_date"] = (
+                str(accepted_at)[:10] if accepted_at else None
+            )
+        # When the event stream has no historical acceptance entry, preserve
+        # the legacy acceptance date already clipped by database.daily_report().
         auto_closed_at = row.get("auto_closed_at")
         if auto_closed_at and str(auto_closed_at)[:10] > d.isoformat():
             row["auto_closed_at"] = None
