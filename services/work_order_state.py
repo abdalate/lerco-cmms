@@ -75,14 +75,29 @@ def work_order_state(
     # A started Work Order is suspended only while its event history contains
     # a current, unresolved suspension period. A start_date alone is not enough.
     if pending_since or pending_event:
-        label = "Suspended"
         try:
             threshold = float(long_suspended_after_days)
         except (TypeError, ValueError):
             threshold = None
-        since = _event_datetime(
-            pending_since or (pending_event or {}).get("ts")
-        )
+        since_value = pending_since or (pending_event or {}).get("ts")
+        since = _event_datetime(since_value)
+
+        # Legacy rows can contain a readiness Pending event from before a
+        # recorded start_date, without a matching JOB_STARTED event. Do not
+        # treat that old pre-start hold as an execution suspension. If a later
+        # Pending event exists after start_date, use that later event instead.
+        start_day = str(row.get("start_date") or "")[:10]
+        if start_day and since and since.date().isoformat() < start_day:
+            later_pending = _event_datetime((pending_event or {}).get("ts"))
+            since = (
+                later_pending
+                if later_pending and later_pending.date().isoformat() >= start_day
+                else None
+            )
+        if not since:
+            return "In Progress", "in_progress"
+
+        label = "Suspended"
         cutoff = as_of or datetime.now()
         if isinstance(cutoff, str):
             cutoff = _event_datetime(cutoff) or datetime.now()
