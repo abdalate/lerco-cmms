@@ -4464,6 +4464,7 @@ def _wr_docs(upto=None, today=None):
             "kind": "WO", "doc_no": j["doc_no"], "description": j["description"],
             "notes": j.get("notes") or j.get("remarks") or "",
             "dept": j["exec_dept"], "party": dept_en(j["exec_dept"]), "status": j["status"],
+            "close_reason": j.get("close_reason"),
             "progress": 100 if j["status"] == "C" else (j["progress"] or 0),
             "est_hours": j["est_hours"], "start_date": j["start_date"],
             "end_date": j["end_date"], "mh_today": job_hrs.get(j["doc_no"], 0) or 0,
@@ -4662,10 +4663,38 @@ def _apply_daily_historical_state(docs, report_day, events):
             )
             if kind == "WO":
                 accepted = row.get("accepted_date") or row.get("auto_closed_at")
-                row["closed"] = (
-                    row["status"] == "C" and bool(accepted)
-                    and str(accepted)[:10] <= report_day
+                accepted_by_day = bool(
+                    accepted and str(accepted)[:10] <= report_day
                 )
+                row["closed"] = row["status"] == "C" and accepted_by_day
+                # Mutable acceptance fields are clipped to the report cutoff;
+                # otherwise a later acceptance would rewrite a historical report.
+                row["accepted_date"] = (
+                    row.get("accepted_date")
+                    if row.get("accepted_date") and str(row["accepted_date"])[:10] <= report_day
+                    else None
+                )
+                row["auto_closed_at"] = (
+                    row.get("auto_closed_at")
+                    if row.get("auto_closed_at") and str(row["auto_closed_at"])[:10] <= report_day
+                    else None
+                )
+                from services.work_order_state import (
+                    active_pending_event, active_pending_since, work_order_state,
+                )
+                threshold_value = get_setting("suspension_alert_days") or 14
+                try:
+                    threshold_days = float(threshold_value)
+                except (TypeError, ValueError):
+                    threshold_days = 14.0
+                current_state, _ = work_order_state(
+                    row,
+                    active_pending_since(by_doc.get(row["doc_no"], [])),
+                    active_pending_event(by_doc.get(row["doc_no"], [])),
+                    long_suspended_after_days=threshold_days,
+                    as_of=datetime.combine(date.fromisoformat(report_day), datetime.max.time()),
+                )
+                row["status_label"] = current_state or "Closed"
             elif kind == "SR":
                 accepted = row.get("accepted_date")
                 row["closed"] = (
@@ -4751,7 +4780,8 @@ def planning_daily_report(report_date):
         history = query(
             f"SELECT doc_no, ts, event, field, old_value, new_value FROM events "
             f"WHERE doc_no IN ({marks}) AND substr(ts,1,10)<=? "
-            "AND event IN ('JOB_STATUS','JOB_PROGRESS','JOB_RETURNED',"
+            "AND event IN ('JOB_STATUS','JOB_PROGRESS','JOB_RETURNED','JOB_PENDING',"
+            "'WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED','JOB_ACCEPTED',"
             "'SR_STATUS','SR_PROGRESS','SR_RETURNED','TIR_STATUS','TIR_FORM_SAVED','TIR_SUBMITTED') "
             "ORDER BY ts, id",
             (*doc_nos, d),
