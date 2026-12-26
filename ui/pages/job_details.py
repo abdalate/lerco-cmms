@@ -1,10 +1,10 @@
+"""Work Order and Job Card detail rendering helpers."""
+
 from datetime import datetime
 
 from services.work_order_state import (
     active_pending_event, active_pending_since, display_work_order_note, work_order_state,
 )
-
-"""Work Order and Job Card detail rendering helpers."""
 
 
 
