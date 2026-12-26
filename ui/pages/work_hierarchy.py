@@ -15,9 +15,8 @@ def create_work_hierarchy_helpers(*, db, fmt_status):
             for child in children
         ):
             return "Needs Planning Review"
-        if any(
+        if children and all(child.get("status") == "C" for child in children) and any(
             child.get("kind") in ("WO", "SR")
-            and child.get("status") == "C"
             and not child.get("closed")
             for child in children
         ):
