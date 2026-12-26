@@ -49,6 +49,18 @@ def test_independent_reports_and_single_request_dispatch(today):
     assert len(request["reports"]) == 2
     assert {x["requirement_id"] for x in request["reports"]} == {"I1", "I2"}
 
+    preparation_sr = db.create_sr(
+        today, "SCAFFOLD", "Provide access scaffold", "REF",
+        wr_no=wr, actor="PLN", executor="Contractor", tag_no="V-1",
+    )
+    db.tir_link_req(t, "R1", preparation_sr, "PLN")
+    db.set_sr_status(
+        preparation_sr, "C",
+        remarks="Scaffold installed; no separate labor entry", actor="PLN",
+    )
+    db.accept_sr(preparation_sr, actor="INSP", accept=True,
+                 note="Preparation accepted for inspection")
+
     db.set_tir_status(t, "O", actor="INSP")
     form = {"summary": "No corrosion", "verdict": "SATISFACTORY",
             "action_required": "BOXUP", "recommendations": "Box-up the vessel",
