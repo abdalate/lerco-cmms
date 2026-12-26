@@ -4594,6 +4594,8 @@ def _apply_daily_historical_state(docs, report_day, events):
             status = "P"
             progress = 0
             completion = None
+            accepted_event_found = False
+            accepted_at = None
 
             for event in by_doc.get(row["doc_no"], []):
                 name = event["event"]
@@ -4607,6 +4609,11 @@ def _apply_daily_historical_state(docs, report_day, events):
                             progress = 100
                         else:
                             completion = None
+                            if accepted_event_found:
+                                accepted_at = None
+                    elif name == "JOB_ACCEPTED":
+                        accepted_event_found = True
+                        accepted_at = event_day
                     elif name == "JOB_PROGRESS":
                         try:
                             progress = int(str(event.get("new_value") or "0").rstrip("%"))
@@ -4616,6 +4623,10 @@ def _apply_daily_historical_state(docs, report_day, events):
                         status = "O"
                         progress = min(progress, 90)
                         completion = None
+                        if accepted_event_found:
+                            accepted_at = None
+                    elif name == "JOB_REOPENED" and accepted_event_found:
+                        accepted_at = None
 
                 elif kind == "SR":
                     if name == "SR_STATUS":
@@ -4662,6 +4673,24 @@ def _apply_daily_historical_state(docs, report_day, events):
                 row["status"] == "C" and completion and completion == report_day
             )
             if kind == "WO":
+                if accepted_event_found:
+                    row["accepted_date"] = accepted_at
+                    row["auto_closed_at"] = None
+                else:
+                    # Legacy records may have acceptance fields without a
+                    # corresponding JOB_ACCEPTED event.
+                    stored_acceptance = row.get("accepted_date")
+                    stored_auto_close = row.get("auto_closed_at")
+                    row["accepted_date"] = (
+                        stored_acceptance
+                        if stored_acceptance and str(stored_acceptance)[:10] <= report_day
+                        else None
+                    )
+                    row["auto_closed_at"] = (
+                        stored_auto_close
+                        if stored_auto_close and str(stored_auto_close)[:10] <= report_day
+                        else None
+                    )
                 accepted = row.get("accepted_date") or row.get("auto_closed_at")
                 accepted_by_day = bool(
                     accepted and str(accepted)[:10] <= report_day
@@ -4669,18 +4698,6 @@ def _apply_daily_historical_state(docs, report_day, events):
                 row["closed"] = (
                     row["status"] == "C" and accepted_by_day
                     and not row.get("close_reason")
-                )
-                # Mutable acceptance fields are clipped to the report cutoff;
-                # otherwise a later acceptance would rewrite a historical report.
-                row["accepted_date"] = (
-                    row.get("accepted_date")
-                    if row.get("accepted_date") and str(row["accepted_date"])[:10] <= report_day
-                    else None
-                )
-                row["auto_closed_at"] = (
-                    row.get("auto_closed_at")
-                    if row.get("auto_closed_at") and str(row["auto_closed_at"])[:10] <= report_day
-                    else None
                 )
                 from services.work_order_state import (
                     active_pending_event, active_pending_since, work_order_state,
