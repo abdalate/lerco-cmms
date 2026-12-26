@@ -1,7 +1,10 @@
 """Work order and job card tracking page."""
 
+from datetime import datetime
+
 from services.work_order_state import (
-    active_pending_event, display_work_order_event_note, display_work_order_note,
+    active_pending_event, active_pending_since, display_work_order_event_note,
+    display_work_order_note, work_order_state,
 )
 
 
@@ -37,31 +40,34 @@ def render_work_order_tracking(
         )
         for event in rows:
             events_by_doc.setdefault(event.get("doc_no"), []).append(event)
-    active_pending_by_doc = {
-        doc_no: active_pending_event(history)
-        for doc_no, history in events_by_doc.items()
-    }
-    new_work_order_numbers = {
-        job["doc_no"] for job in jobs
-        if job.get("doc_type") == "WO" and job.get("status") == "P"
-        and not job.get("start_date")
-        and not active_pending_by_doc.get(job["doc_no"])
-    }
+    try:
+        suspension_threshold_days = float(db.get_setting("suspension_alert_days") or 14)
+    except (TypeError, ValueError):
+        suspension_threshold_days = 14.0
 
-    view = [dict(
-        job,
-        status=(("Closed" if job["status"] == "C" else "Open")
-                if job["doc_type"] == "JC" else
-                "New" if job["doc_no"] in new_work_order_numbers else fmt_status(job["status"])),
-        status_code=("N" if job["doc_no"] in new_work_order_numbers else job["status"]),
-        doc_type_code=job["doc_type"],
-        progress=None if job["doc_type"] == "JC" else job["progress"],
-        category=fmt_category(job["category"] if job["cat_set"] else None),
-        exec_dept=db.dept_en(job["exec_dept"]),
-        notes=display_work_order_note(
-            job.get("remarks") or job.get("notes") or "", job.get("status")
-        ),
-    ) for job in with_equipment(jobs)]
+    view = []
+    for job in with_equipment(jobs):
+        if job.get("doc_type") == "WO":
+            history = events_by_doc.get(job.get("doc_no"), [])
+            status_label, _ = work_order_state(
+                job, active_pending_since(history), active_pending_event(history),
+                long_suspended_after_days=suspension_threshold_days,
+                as_of=datetime.now(),
+            )
+        else:
+            status_label = "Closed" if job.get("status") == "C" else "Open"
+        view.append(dict(
+            job,
+            status=status_label,
+            status_code=status_label,
+            doc_type_code=job["doc_type"],
+            progress=None if job["doc_type"] == "JC" else job["progress"],
+            category=fmt_category(job["category"] if job["cat_set"] else None),
+            exec_dept=db.dept_en(job["exec_dept"]),
+            notes=display_work_order_note(
+                job.get("remarks") or job.get("notes") or "", job.get("status")
+            ),
+        ))
 
     # Keep the tracking table focused on the fields needed for daily review.
     # Department is shown to Planning; maintenance departments already know their own scope.
@@ -81,8 +87,10 @@ def render_work_order_tracking(
 
     filters = [
         {"key": "status", "label": "Status", "field": "status_code", "inline": True,
-         "width": 1.2, "options": ["N", "P", "O", "C"],
-         "format_func": lambda value: "New" if value == "N" else fmt_status(value)},
+         "width": 1.2,
+         "options": ["New", "Pending", "In Progress", "Suspended", "Long Suspended",
+                     "Awaiting Acceptance", "Needs Planning Review", "Closed", "Open"],
+         "format_func": lambda value: str(value)},
         {"key": "type", "label": "Document Type", "field": "doc_type_code",
          "options": ["WO", "JC"],
          "format_func": lambda value: {"All": "All", "WO": "Work Orders", "JC": "Job Card"}.get(value, str(value)),
