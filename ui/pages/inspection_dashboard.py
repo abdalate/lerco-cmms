@@ -40,7 +40,7 @@ def render_inspection_dashboard(*, st, pd, db, render_kpi_cards, render_bar_char
         ("Total Requests", len(rows), "All inspection requests recorded", "", "request"),
         ("Open Requests", len(open_rows), "Requests not yet closed", "", "clock"),
         ("Overdue Requests", len(overdue), "Open requests past their required date", "", "alert"),
-        ("Inspection Operations", operation_total, "Actual inspection operations defined by Inspection", "", "equipment"),
+        ("Inspection Operations", operation_total, "Inspection operations requested or defined for each request", "", "equipment"),
         ("Reports Awaiting Dispatch", reports_waiting_dispatch, "Submitted reports not yet sent by Planning", "", "clock"),
         ("Preparations Awaiting Planning Document", req_waiting, "Preparation requirements without a linked WO or SR", "", "clock"),
     ])
