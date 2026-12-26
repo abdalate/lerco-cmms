@@ -110,7 +110,8 @@ INSP_TYPES = {"VISUAL": "General visual inspection", "UT": "Thickness measuremen
               "NDT": "Non-destructive testing (NDT)", "CUI": "CUI inspection",
               "WELD": "Welding method / weld inspection", "COATING": "Coating specification / inspection",
               "HYDRO": "Hydrostatic test", "PSV": "Safety valve test",
-              "SHUTDOWN": "Shutdown / final inspection"}
+              "SHUTDOWN": "Shutdown / final inspection",
+              "OTHER": "Other / general inspection"}
 TIR_SCOPE.update(INSP_TYPES)
 TIR_REASONS = {"PERIODIC": "Periodic inspection", "AFTER_REPAIR": "After repair",
                "SHUTDOWN": "During shutdown", "FFP": "Fitness for purpose",
