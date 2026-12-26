@@ -94,10 +94,10 @@ def test_accepted_or_administratively_closed_work_order_leaves_follow_up():
 
     assert _work_order_followup_state({
         "status": "C", "accepted_date": "2026-12-15",
-    }) == ("Closed", "closed")
+    }) == ("Complete", "closed")
     assert _work_order_followup_state({
         "status": "C", "auto_closed_at": "2026-12-15 10:00",
-    }) == ("Closed", "closed")
+    }) == ("Complete", "closed")
 
 
 def test_open_work_order_statuses_follow_material_availability_and_pending_state():
