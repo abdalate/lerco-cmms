@@ -104,7 +104,7 @@ WR_STATUS = {"NEW": "New", "STUDY": "Under Review", "CONVERTED": "Converted to W
 TIR_SCOPE = {"VISUAL": "Visual Inspection", "THICKNESS": "Thickness Measurement",
              "NDT": "Non-Destructive Testing (NDT)", "HYDRO": "Hydrostatic Pressure Test",
              "GENERAL": "General Inspection", "OTHER": "Other"}
-TIR_STATUS = {"P": "Awaiting Inspection", "O": "Inspection in Progress", "C": "Report Issued"}
+TIR_STATUS = {"P": "Awaiting Inspection", "O": "Inspection in Progress", "C": "All Reports Submitted"}
 # نموذج طلب/تقرير تفتيش عام: أنواع الفحص تُحدد أقسام التقرير الظاهرة
 INSP_TYPES = {"VISUAL": "General visual inspection", "UT": "Thickness measurement (UT)",
               "NDT": "Non-destructive testing (NDT)", "CUI": "CUI inspection",
