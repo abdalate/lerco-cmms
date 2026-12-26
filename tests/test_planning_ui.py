@@ -380,6 +380,14 @@ def test_pre_start_readiness_block_is_pending_and_not_suspended_on_planning_home
     }) == "Suspended"
 
 
+def test_long_suspended_is_not_shortened_to_suspended_on_planning_home():
+    from ui.planning import _planning_document_status_display
+
+    assert _planning_document_status_display({
+        "type": "Work Order", "status": "Long Suspended",
+    }) == "Long Suspended"
+
+
 def test_inspection_awaiting_planning_documents_is_not_mapped_to_requester_acceptance():
     from ui.planning import _planning_document_status_display
 
