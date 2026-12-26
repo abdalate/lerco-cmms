@@ -286,6 +286,16 @@ def test_completed_work_order_stays_visible_until_requester_acceptance(today, mo
     assert completed_wo["status_label"] == "Awaiting Acceptance"
     assert completed_wo["closed"] is False
 
+    # The shared hierarchy data feeding Work Groups and parent WR rows must
+    # use the same state and must not mark the WR/group complete yet.
+    shared_children = db._wr_docs().get(wr, [])
+    shared_wo = next(item for item in shared_children if item["doc_no"] == wo)
+    parent = db.query("SELECT * FROM work_requests WHERE doc_no=?", (wr,))[0]
+    hierarchy_parent = db._wr_entry(parent, shared_children)
+    assert shared_wo["status_label"] == "Awaiting Acceptance"
+    assert shared_wo["closed"] is False
+    assert hierarchy_parent["status"] == "O"
+
 
 def test_planning_daily_report_uses_work_request_state_for_selected_day(today, monkeypatch):
     day_one = today + timedelta(days=8100)
