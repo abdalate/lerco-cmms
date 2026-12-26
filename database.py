@@ -4139,7 +4139,7 @@ def my_items(dept, only=None):
             parts = (
                 [100 if j["status"] == "C" else (j["progress"] or 0) for j in jobs]
                 + [100 if s_["status"] == "C" else (s_.get("progress") or 0) for s_ in srs]
-                + [100 if t["status"] == "C" else 0 for t in tirs]
+                + [100 if t.get("sent_at") else 90 if t["status"] == "C" else 80 if t["status"] == "O" else 0 for t in tirs]
             )
             progress = round(sum(parts) / len(parts)) if parts else 0
             awaiting = [j["doc_no"] for j in jobs if job_stage(j)[0] == 5]
