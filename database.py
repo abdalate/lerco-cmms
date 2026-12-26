@@ -1013,9 +1013,9 @@ def is_sr_closed(doc_no):
 
 
 def is_tir_closed(doc_no):
-    """طلب التفتيش يعتبر مقفلاً عند صدور التقرير واكتماله."""
-    t = query("SELECT status FROM inspection_reports WHERE doc_no=?", (doc_no,))
-    return bool(t and t[0]["status"] == "C")
+    """An Inspection Request is closed only after every required report is sent."""
+    t = query("SELECT status, sent_at FROM inspection_reports WHERE doc_no=?", (doc_no,))
+    return bool(t and t[0]["status"] == "C" and t[0].get("sent_at"))
 
 
 def _wr_inspection_documents(wr_no, conn=None):
