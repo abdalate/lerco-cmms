@@ -81,7 +81,7 @@ def render_maintenance_daily_report(
             f"SELECT doc_no,ts,event,field,note,new_value FROM events "
             f"WHERE doc_no IN ({marks}) AND substr(ts,1,10)<=? "
             "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED',"
-            "'JOB_REOPENED','JOB_STATUS','JOB_ACCEPTED') ORDER BY ts,id",
+            "'JOB_REOPENED','JOB_STATUS','JOB_ACCEPTED','JOB_RETURNED') ORDER BY ts,id",
             (*chunk, d.isoformat()),
         ):
             events_by_doc.setdefault(event.get("doc_no"), []).append(event)
@@ -94,11 +94,21 @@ def render_maintenance_daily_report(
         if row.get("doc_type") != "WO":
             continue
         history = events_by_doc.get(row.get("doc_no"), [])
-        accepted = [
-            event.get("ts") for event in history
-            if event.get("event") == "JOB_ACCEPTED" and event.get("ts")
-        ]
-        row["accepted_date"] = accepted[-1][:10] if accepted else None
+        accepted_event_found = False
+        accepted_at = None
+        for event in history:
+            name = event.get("event")
+            if name == "JOB_ACCEPTED":
+                accepted_event_found = True
+                accepted_at = event.get("ts")
+            elif accepted_event_found and (
+                name in ("JOB_RETURNED", "JOB_REOPENED")
+                or (name == "JOB_STATUS" and event.get("new_value") != "C")
+            ):
+                accepted_at = None
+        row["accepted_date"] = (
+            str(accepted_at)[:10] if accepted_event_found and accepted_at else None
+        )
         auto_closed_at = row.get("auto_closed_at")
         if auto_closed_at and str(auto_closed_at)[:10] > d.isoformat():
             row["auto_closed_at"] = None
