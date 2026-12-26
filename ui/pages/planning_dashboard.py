@@ -97,7 +97,7 @@ def render_planning_dashboard(
     st.subheader("Execution Documents")
     render_kpi_cards(st, [
         ("Total Work Orders", wo_total, "All work orders issued", "", "work"),
-        ("Open Work Orders", wo_open, "Work orders not yet completed", "", "clock"),
+        ("Open Work Orders", wo_open, "Work Orders not finally closed; includes completed orders awaiting requester acceptance", "", "clock"),
         ("Total Service Requests", sr_total, "All service requests issued", "", "request"),
         ("Open Service Requests", sr_open, "Service requests not yet completed", "", "clock"),
     ])
