@@ -110,16 +110,29 @@ def suspension_periods(db, start_date, end_date, dept=None):
         if active_start is not None:
             periods.append((active_start, cutoff, active_reason))
 
-        accepted_in_history = any(
-            event.get("event") == "JOB_ACCEPTED"
-            and _as_datetime(event.get("ts")) is not None
-            and _as_datetime(event.get("ts")) <= cutoff
-            for event in history
-        )
-        accepted_field = job.get("accepted_date") or job.get("auto_closed_at")
-        accepted_by_cutoff = bool(
-            accepted_field and str(accepted_field)[:10] <= end.isoformat()
-        )
+        accepted_event_found = False
+        accepted_at = None
+        for event in history:
+            when = _as_datetime(event.get("ts"))
+            if not when or when > cutoff:
+                continue
+            name = event.get("event")
+            if name == "JOB_ACCEPTED":
+                accepted_event_found = True
+                accepted_at = when
+            elif accepted_event_found and (
+                name in ("JOB_RETURNED", "JOB_REOPENED")
+                or (name == "JOB_STATUS" and event.get("new_value") != "C")
+            ):
+                accepted_at = None
+
+        if accepted_event_found:
+            accepted_by_cutoff = accepted_at is not None
+        else:
+            accepted_field = job.get("accepted_date") or job.get("auto_closed_at")
+            accepted_by_cutoff = bool(
+                accepted_field and str(accepted_field)[:10] <= end.isoformat()
+            )
         if job.get("close_reason") and status_at_cutoff == "C":
             current_state_label = "Needs Planning Review"
         elif status_at_cutoff == "C":
