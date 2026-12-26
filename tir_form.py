@@ -39,7 +39,16 @@ def reports(tir):
         return [{
             "report_no": f"{(tir or {}).get('doc_no', 'TIR')}-R01",
             "requirement_id": "LEGACY", "form": data,
-            "status": "SUBMITTED" if (tir or {}).get("submitted_at") else "DRAFT",
+            "status": "SUBMITTED" if (tir or {}).get("submitted_at") or (tir or {}).get("status") == "C" else "DRAFT",
+            "submitted_at": (tir or {}).get("submitted_at"),
+            "sent_at": (tir or {}).get("sent_at"),
+            "sent_with_recs": bool((tir or {}).get("sent_with_recs")),
+            "legacy": True,
+        }]
+    if (tir or {}).get("status") == "C" or (tir or {}).get("submitted_at"):
+        return [{
+            "report_no": f"{(tir or {}).get('doc_no', 'TIR')}-LEGACY",
+            "requirement_id": "LEGACY", "form": {}, "status": "SUBMITTED",
             "submitted_at": (tir or {}).get("submitted_at"),
             "sent_at": (tir or {}).get("sent_at"),
             "sent_with_recs": bool((tir or {}).get("sent_with_recs")),
