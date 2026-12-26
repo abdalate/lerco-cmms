@@ -100,6 +100,12 @@ def suspension_periods(db, start_date, end_date, dept=None):
                 new_status = event.get("new_value")
                 if new_status in ("P", "C"):
                     status_at_cutoff = new_status
+                if new_status == "C" and active_start is not None:
+                    # Close the suspension on the status transition itself.
+                    # JOB_COMPLETED may follow, but legacy histories may omit it.
+                    periods.append((active_start, when, active_reason))
+                    active_start = None
+                    active_reason = None
 
         if active_start is not None:
             periods.append((active_start, cutoff, active_reason))
