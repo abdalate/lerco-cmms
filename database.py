@@ -4576,10 +4576,10 @@ def _wr_docs(upto=None, today=None):
                            + (f" — {' '.join(t['requesting_note'].split())}" if t["requesting_note"] else ""),
             "dept": "INSP", "party": dept_en("INSP"), "status": t["status"],
             "progress": _STEP_PCT.get(t["status"], 0), "est_hours": None,
-            "start_date": t["doc_date"], "end_date": sub or None, "mh_today": 0,
+            "start_date": t["doc_date"], "end_date": (t.get("sent_at") or None), "mh_today": 0,
             "remarks": t["recommendations"] or "",
             "closed": bool(t["status"] == "C" and t.get("sent_at")),
-            "done_date": (t.get("sent_at") or sub or None)})
+            "done_date": (t.get("sent_at") or None)})
     return out
 
 
