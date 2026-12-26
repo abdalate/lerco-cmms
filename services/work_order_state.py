@@ -60,7 +60,7 @@ def work_order_state(
         if row.get("close_reason"):
             return "Needs Planning Review", "needs_planning_review"
         if row.get("accepted_date") or row.get("auto_closed_at"):
-            return "Closed", "closed"
+            return "Complete", "closed"
         return "Awaiting Acceptance", "awaiting_acceptance"
     if status == "O":
         return "In Progress", "in_progress"
