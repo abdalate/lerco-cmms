@@ -1,5 +1,9 @@
 """Detailed read-only overview dashboard for Maintenance Planning."""
 
+from services.work_order_state import (
+    active_pending_event, active_pending_since, work_order_state,
+)
+
 
 def render_planning_dashboard(
     *, st, pd, db, date, cdb, render_annual_plan_dashboard,
@@ -18,13 +22,48 @@ def render_planning_dashboard(
     wr_rejected = wr_counts.get("REJECTED", 0)
     wr_total = sum(wr_counts.values())
 
-    wo_rows = db.query(
-        """SELECT exec_dept, status, COUNT(*) AS n FROM jobs
-           WHERE doc_type='WO' GROUP BY exec_dept, status
-           ORDER BY exec_dept, status""")
-    wo_total = sum(int(r["n"] or 0) for r in wo_rows)
-    wo_open = sum(int(r["n"] or 0) for r in wo_rows if r["status"] != "C")
-    wo_completed = sum(int(r["n"] or 0) for r in wo_rows if r["status"] == "C")
+    wo_jobs = db.query(
+        "SELECT * FROM jobs WHERE doc_type='WO' ORDER BY exec_dept, doc_date, doc_no"
+    )
+    pending_doc_nos = [
+        row["doc_no"] for row in wo_jobs
+        if row.get("status") == "P" and row.get("doc_no")
+    ]
+    events_by_doc = {}
+    for offset in range(0, len(pending_doc_nos), 400):
+        chunk = pending_doc_nos[offset:offset + 400]
+        marks = ",".join("?" for _ in chunk)
+        events = db.query(
+            f"SELECT doc_no, ts, event, field, note, actor, new_value FROM events "
+            f"WHERE doc_no IN ({marks}) AND event IN "
+            "('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED','JOB_REOPENED','JOB_STATUS') "
+            "ORDER BY ts,id",
+            tuple(chunk),
+        )
+        for event in events:
+            events_by_doc.setdefault(event.get("doc_no"), []).append(event)
+
+    wo_counts_by_dept_status = {}
+    for row in wo_jobs:
+        status_code = row.get("status")
+        if status_code == "C":
+            status_label = "Completed"
+        elif status_code == "O":
+            status_label = "In Progress"
+        else:
+            history = events_by_doc.get(row.get("doc_no"), [])
+            status_label, _ = work_order_state(
+                row, active_pending_since(history), active_pending_event(history)
+            )
+        key = (row.get("exec_dept"), status_label or "Completed")
+        wo_counts_by_dept_status[key] = wo_counts_by_dept_status.get(key, 0) + 1
+    wo_rows = [
+        {"exec_dept": dept, "status": status, "n": count}
+        for (dept, status), count in sorted(wo_counts_by_dept_status.items())
+    ]
+    wo_total = len(wo_jobs)
+    wo_open = sum(1 for row in wo_jobs if row.get("status") != "C")
+    wo_completed = sum(1 for row in wo_jobs if row.get("status") == "C")
 
     sr_rows = db.query("SELECT status, COUNT(*) n FROM service_requests GROUP BY status")
     sr_counts = {r["status"]: int(r["n"] or 0) for r in sr_rows}
@@ -84,11 +123,12 @@ def render_planning_dashboard(
     with t2:
         if wo_rows:
             chart_rows = [{"Department": db.dept_en(r["exec_dept"]),
-                "Status": fmt_status(r["status"]), "Work Orders": int(r["n"])}
+                "Status": r["status"], "Work Orders": int(r["n"])}
                 for r in wo_rows]
             render_bar_chart(st, pd, chart_rows, "Department", "Work Orders",
-                                 color_col="Status", color_domain=["Completed", "In Progress", "Pending"],
-                                 color_range=["#4E7A3E", "#A6CC3A", "#87957D"],
+                                 color_col="Status",
+                                 color_domain=["Completed", "In Progress", "Suspended", "Pending", "New"],
+                                 color_range=["#4E7A3E", "#A6CC3A", "#D8A34D", "#87957D", "#C9D6C7"],
                                  height=330, chart_width=850, bar_size=60,
                                  chart_background="#FFFFFF", band_padding_inner=0.0)
         else:
