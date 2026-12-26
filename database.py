@@ -4578,7 +4578,8 @@ def _wr_docs(upto=None, today=None):
             "progress": _STEP_PCT.get(t["status"], 0), "est_hours": None,
             "start_date": t["doc_date"], "end_date": sub or None, "mh_today": 0,
             "remarks": t["recommendations"] or "",
-            "closed": t["status"] == "C", "done_date": sub or None})
+            "closed": bool(t["status"] == "C" and t.get("sent_at")),
+            "done_date": (t.get("sent_at") or sub or None)})
     return out
 
 
@@ -4740,6 +4741,11 @@ def _apply_daily_historical_state(docs, report_day, events):
                             completion = event_day if status == "C" else None
                             progress = _STEP_PCT.get(status, 0)
                     elif name == "TIR_SUBMITTED":
+                        # A report may be submitted while sibling operations remain open.
+                        status = "O"
+                        completion = None
+                        progress = max(progress, 80)
+                    elif name == "TIR_SENT":
                         status = "C"
                         completion = event_day
                         progress = 100
@@ -5018,13 +5024,21 @@ def _tir_report_rows_for_update(t, report_id=None):
     store = _parse_tir_report_store(dict(t))
     rows = [dict(x) for x in store.get("reports", []) if isinstance(x, dict)]
     if not rows:
-        for item in _parse_inspection_requirements(dict(t)):
+        if t.get("status") == "C" or t.get("submitted_at"):
             rows.append({
-                "report_no": f"{t['doc_no']}-{item['id']}",
-                "requirement_id": item["id"], "form": {}, "status": "DRAFT",
-                "submitted_at": None, "sent_at": None, "sent_by": None,
-                "sent_with_recs": False,
+                "report_no": f"{t['doc_no']}-LEGACY", "requirement_id": "LEGACY",
+                "form": {}, "status": "SUBMITTED", "submitted_at": t.get("submitted_at"),
+                "sent_at": t.get("sent_at"), "sent_by": t.get("sent_by"),
+                "sent_with_recs": bool(t.get("sent_with_recs")), "legacy": True,
             })
+        else:
+            for item in _parse_inspection_requirements(dict(t)):
+                rows.append({
+                    "report_no": f"{t['doc_no']}-{item['id']}",
+                    "requirement_id": item["id"], "form": {}, "status": "DRAFT",
+                    "submitted_at": None, "sent_at": None, "sent_by": None,
+                    "sent_with_recs": False,
+                })
     if report_id:
         selected = next((x for x in rows if x.get("report_no") == report_id), None)
     else:
@@ -5203,11 +5217,27 @@ def _parse_tir_report_store(t):
                 "report_no": f"{(t or {}).get('doc_no', 'TIR')}-R01",
                 "requirement_id": reqs[0]["id"] if reqs else "LEGACY",
                 "form": raw,
-                "status": "SUBMITTED" if (t or {}).get("submitted_at") else "DRAFT",
+                "status": "SUBMITTED" if (t or {}).get("submitted_at") or (t or {}).get("status") == "C" else "DRAFT",
                 "submitted_at": (t or {}).get("submitted_at"),
                 "sent_at": (t or {}).get("sent_at"),
                 "sent_by": (t or {}).get("sent_by"),
                 "sent_with_recs": bool((t or {}).get("sent_with_recs")),
+            }],
+        }
+    if (t or {}).get("status") == "C" or (t or {}).get("submitted_at"):
+        reqs = _parse_inspection_requirements(t)
+        return {
+            "version": 2,
+            "reports": [{
+                "report_no": f"{(t or {}).get('doc_no', 'TIR')}-LEGACY",
+                "requirement_id": "LEGACY",
+                "form": {},
+                "status": "SUBMITTED",
+                "submitted_at": (t or {}).get("submitted_at"),
+                "sent_at": (t or {}).get("sent_at"),
+                "sent_by": (t or {}).get("sent_by"),
+                "sent_with_recs": bool((t or {}).get("sent_with_recs")),
+                "legacy": True,
             }],
         }
     return {"version": 2, "reports": []}
@@ -5593,16 +5623,23 @@ TIR_VIEWS = {"ACT": "Needs my action", "WAIT": "In progress", "DONE": "Closed"}
 _TIR_ACT = {"PLN": {"ISSUE", "SEND"}, "INSP": {"STUDY", "ACCEPT", "READY", "INSP"}}
 
 
-def tir_view(stage, role):
-    """العرض الذي يقع فيه طلب تفتيش بحسب الدور: يحتاج إجراءً مني / قيد المتابعة / مغلق."""
+def tir_view(stage, role, tir=None):
+    """Role-aware view: Planning may dispatch submitted reports while Inspection completes others."""
     if stage == "SENT":
         return "DONE"
+    reports = (tir or {}).get("reports") or []
+    if role == "PLN" and any(
+        r.get("status") == "SUBMITTED" and not r.get("sent_at") for r in reports
+    ):
+        return "ACT"
+    if role == "INSP" and any(r.get("status") != "SUBMITTED" for r in reports):
+        return "ACT"
     return "ACT" if stage in _TIR_ACT.get(role, set()) else "WAIT"
 
 
 def tir_badge(role):
     """عدد البنود التي تنتظر إجراء الدور (للشارة العلوية)."""
-    return sum(1 for r in list_tirs() if tir_view(r["stage"], role) == "ACT")
+    return sum(1 for r in list_tirs() if tir_view(r["stage"], role, r) == "ACT")
 
 
 # ----------------------------------------------------------------------------
