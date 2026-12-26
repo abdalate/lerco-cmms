@@ -317,7 +317,7 @@ def _maint(D, y, m):
     long_rows = [row for row in suspension_rows if row["long_suspended"]]
     if long_rows:
         sections.append(_sec(
-            "Work Orders Suspended After Execution Started",
+            "Long Suspended Work Orders — After Execution Started",
             cols=["WO", "WR", "Start Date", "Suspension Start", "Suspension End",
                   "Duration (days)", "Suspension Count", "Status", "Reason"],
             rows=[[row["doc_no"], row["wr_no"] or "—", row["start_date"],
