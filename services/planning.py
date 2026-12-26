@@ -486,6 +486,8 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             "type": "Work Order",
             "responsible_party": db.dept_en(row.get("exec_dept")) or "—",
             "reason": f"Suspended for {pending_days} days",
+            "status": "Long Suspended",
+            "status_key": "suspended",
             "duration_days": pending_days,
             "priority": fmt_prio(row.get("priority")) or "—",
             "notes": row.get("remarks") or row.get("notes") or "No suspension reason recorded",
