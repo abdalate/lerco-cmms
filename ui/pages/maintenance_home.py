@@ -154,7 +154,7 @@ def render_maintenance_home(
                 "awaiting_readiness": "New",
                 "readiness_blocked": "Pending",
                 "needs_planning_review": "Needs Planning Review",
-                "closed": "Closed",
+                "closed": "Complete",
             }.get(state_key, "Ready for Execution")
         elif doc_type == "JC":
             current_status = "Closed" if job.get("status") == "C" else "Open"
