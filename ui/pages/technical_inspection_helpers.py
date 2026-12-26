@@ -13,9 +13,7 @@ def create_technical_inspection_helpers(*, st, tir_form, db, priority_badge, fmt
         no = tir["doc_no"]
         equip_lbl = tir.get("equip") or "—"
         status = tir.get("status")
-        data = tir_form.load(tir)
-    
-        wr_rows = db.query(
+                wr_rows = db.query(
             "SELECT requesting_dept, requesting_entity FROM work_requests WHERE doc_no=?",
             (tir.get("wr_no"),)
         ) if tir.get("wr_no") else []
@@ -97,7 +95,7 @@ def create_technical_inspection_helpers(*, st, tir_form, db, priority_badge, fmt
                         st.write(value if value not in (None, "") else "—")
     
         status_tab, preparations_tab, report_tab, documents_tab, timeline_tab = st.tabs(
-            ["Status", "Preparations", "Inspection Report", "Related Documents", "Activity Timeline"]
+            ["Status", "Preparations", "Inspection Reports", "Related Documents", "Activity Timeline"]
         )
     
         with status_tab:
@@ -112,9 +110,9 @@ def create_technical_inspection_helpers(*, st, tir_form, db, priority_badge, fmt
                 st.markdown(f"**{tir.get('stage_ar') or '—'}**")
     
             if tir.get("sent_at"):
-                st.success("Inspection report has been sent to the requesting department.")
+                st.success("All required Inspection Reports have been sent to the requesting department.")
             elif status == "C":
-                st.info("Inspection report submitted to Planning and awaiting Planning review and dispatch.")
+                st.info("All required Inspection Reports have been submitted to Planning and are awaiting dispatch.")
             elif status == "O":
                 st.info("Inspection is in progress.")
             else:
@@ -309,7 +307,7 @@ def create_technical_inspection_helpers(*, st, tir_form, db, priority_badge, fmt
                             "Note to the requester (optional)",
                             key=f"tirsend_note_{report_no}",
                         )
-                        has_rec = tir_form.has_recommendations(report_form)
+                        has_rec = tir_form.has_recommendations(report_form) or bool(tir.get("recommendations"))
                         st.info(
                             "Review this report, then send it to the requesting department."
                             + (" It contains recommendations." if has_rec else "")
