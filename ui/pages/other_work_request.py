@@ -1,5 +1,44 @@
 """Planning workspace for registering and following up external work requests."""
 
+from services.work_order_state import (
+    active_pending_event, active_pending_since, work_order_state,
+)
+
+
+def _attach_work_order_states(db, jobs):
+    """Attach the shared WO state label to external-request execution records."""
+    work_orders = [
+        job for job in (jobs or [])
+        if job.get("doc_type") == "WO" and job.get("doc_no")
+    ]
+    pending_numbers = [
+        job["doc_no"] for job in work_orders if job.get("status") == "P"
+    ]
+    events_by_doc = {}
+    for offset in range(0, len(pending_numbers), 400):
+        chunk = pending_numbers[offset:offset + 400]
+        marks = ",".join("?" for _ in chunk)
+        for event in db.query(
+            f"SELECT doc_no,ts,event,new_value FROM events WHERE doc_no IN ({marks}) "
+            "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED',"
+            "'JOB_REOPENED','JOB_STATUS') ORDER BY ts,id",
+            tuple(chunk),
+        ):
+            events_by_doc.setdefault(event.get("doc_no"), []).append(event)
+    try:
+        threshold_days = float(db.get_setting("suspension_alert_days") or 14)
+    except (TypeError, ValueError):
+        threshold_days = 14.0
+    for job in work_orders:
+        history = events_by_doc.get(job.get("doc_no"), [])
+        label, key = work_order_state(
+            job, active_pending_since(history), active_pending_event(history),
+            long_suspended_after_days=threshold_days,
+        )
+        job["status_label"] = label
+        job["status_key"] = key
+    return jobs
+
 
 def _external_work_status(request, jobs, service_requests, inspections):
     """Summarize the full request chain without changing its underlying workflow."""
@@ -385,7 +424,8 @@ def render_other_work_request(
                             "acceptance": (
                                 "Accepted" if job.get("accepted_date")
                                 else "Administratively closed" if job.get("auto_closed_at")
-                                else "Awaiting Planning" if job.get("status") == "C"
+                                else "Planning Review Required" if job.get("status_key") == "needs_planning_review"
+                                else "Awaiting Acceptance" if job.get("status_key") == "awaiting_acceptance"
                                 else "—"
                             ),
                         } for job in jobs],
