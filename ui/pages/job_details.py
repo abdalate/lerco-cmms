@@ -45,18 +45,33 @@ def create_job_detail_helpers(
 ):
     """Create read-only and editable job detail renderers from application services."""
     def _job_tir(job):
-        """Inspection verdict + welding / coating requirements for this job. Maintenance sees a report only after
-        Planning sent it with recommendations; Planning and Inspection see it as soon as it is submitted."""
-        for t in db.tir_for_job(job):
-            data = tir_form.load(t)
-            if t["status"] != "C" or not data:
-                continue
-            if ROLE in MAINT and not (t.get("sent_at") and t.get("sent_with_recs")):
-                continue
-            with st.expander(f"🔬 {t['doc_no']} — Inspection Requirements", expanded=False):
-                tir_form.requirements_card(data)
-    
-    
+        """Show submitted inspection reports independently, respecting requester visibility."""
+        for tir in db.tir_for_job(job):
+            requirements = {
+                item.get("id"): item for item in tir.get("inspection_requirements", [])
+            }
+            for report in tir.get("reports", []):
+                if report.get("status") != "SUBMITTED":
+                    continue
+                if ROLE in MAINT and not (
+                    report.get("sent_at") and report.get("sent_with_recs")
+                ):
+                    continue
+                form = report.get("form") or {}
+                if not form:
+                    continue
+                requirement = requirements.get(report.get("requirement_id"), {})
+                operation = db.INSP_TYPES.get(
+                    requirement.get("type"), requirement.get("type") or "Inspection"
+                )
+                if requirement.get("detail"):
+                    operation += f" — {requirement['detail']}"
+                with st.expander(
+                    f"🔬 {report.get('report_no')} — {operation}", expanded=False
+                ):
+                    tir_form.requirements_card(form)
+
+
     def _render_job_detail_group(record, title, keys, wide_keys=()):
         """Render a compact, grouped set of Work Order fields."""
         entries = []
