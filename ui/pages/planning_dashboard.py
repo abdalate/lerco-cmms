@@ -59,7 +59,7 @@ def render_planning_dashboard(
             as_of=datetime.now(),
         )
         wo_states[row.get("doc_no")] = state_key
-        key = (row.get("exec_dept"), status_label or "Closed")
+        key = (row.get("exec_dept"), status_label or "Complete")
         wo_counts_by_dept_status[key] = wo_counts_by_dept_status.get(key, 0) + 1
     wo_rows = [
         {"exec_dept": dept, "status": status, "n": count}
@@ -131,7 +131,7 @@ def render_planning_dashboard(
                 for r in wo_rows]
             render_bar_chart(st, pd, chart_rows, "Department", "Work Orders",
                                  color_col="Status",
-                                 color_domain=["Closed", "Awaiting Acceptance", "Needs Planning Review",
+                                 color_domain=["Complete", "Awaiting Acceptance", "Needs Planning Review",
                                                "In Progress", "Long Suspended", "Suspended", "Pending", "New"],
                                  color_range=["#4E7A3E", "#79A9D1", "#C68D54", "#A6CC3A",
                                               "#B56B39", "#D8A34D", "#87957D", "#C9D6C7"],
