@@ -112,7 +112,7 @@ def create_technical_inspection_helpers(*, st, tir_form, db, priority_badge, fmt
             if tir.get("sent_at"):
                 st.success("All required Inspection Reports have been sent to the requesting department.")
             elif status == "C":
-                st.info("All required Inspection Reports have been submitted to Planning and are awaiting dispatch.")
+                st.info("All required Inspection Reports have been submitted; Planning dispatch is still in progress.")
             elif status == "O":
                 st.info("Inspection is in progress.")
             else:
