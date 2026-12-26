@@ -117,7 +117,7 @@ def render_production_dashboard(
         wo_by_dept = {}
         production_state_order = [
             "Not Started", "In Progress", "Suspended", "Long Suspended",
-            "Awaiting Acceptance", "Needs Planning Review", "Closed",
+            "Awaiting Acceptance", "Needs Planning Review", "Complete",
         ]
         for j in jobs:
             code = j.get("exec_dept") or "Other"
@@ -166,7 +166,7 @@ def render_production_dashboard(
             {"Status": label, "Work Orders": wo_status_counts.get(label, 0)}
             for label in (
                 "Not Started", "In Progress", "Suspended", "Long Suspended",
-                "Awaiting Acceptance", "Needs Planning Review", "Closed",
+                "Awaiting Acceptance", "Needs Planning Review", "Complete",
             )
             if wo_status_counts.get(label, 0)
         ]
