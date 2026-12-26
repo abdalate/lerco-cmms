@@ -744,6 +744,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
                 "type": "Work Order",
                 "responsible_party": "Maintenance Planning",
                 "reason": "Work Order closed with a reason requiring Planning review",
+                "status": "Needs Planning Review",
                 "duration_days": row.get("age_days"),
                 "priority": row.get("priority") or "—",
                 "notes": row.get("pending_reason") or "—",
