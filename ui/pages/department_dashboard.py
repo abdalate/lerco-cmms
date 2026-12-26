@@ -71,7 +71,7 @@ def render_department_dashboard(
     wo_suspended = wo_status_counts.get("Suspended", 0)
     wo_long_suspended = wo_status_counts.get("Long Suspended", 0)
     wo_awaiting_acceptance = wo_status_counts.get("Awaiting Acceptance", 0)
-    wo_closed = wo_status_counts.get("Closed", 0)
+    wo_closed = wo_status_counts.get("Complete", 0)
     wo_completion = (wo_completed / wo_total * 100) if wo_total else 0.0
     jc_today = db.query(
         "SELECT COUNT(*) AS issued, "
@@ -98,7 +98,7 @@ def render_department_dashboard(
         ("In Progress", wo_progress, "Work orders currently being executed", "blue", "work"),
         ("Suspended / Long Suspended", wo_suspended + wo_long_suspended, "Started work orders currently suspended; their exact state appears in the table", "gold", "clock"),
         ("Awaiting Acceptance", wo_awaiting_acceptance, "Execution completed and awaiting requester acceptance", "", "clock"),
-        ("Closed", wo_closed, "Work orders accepted by the requester", "", "check"),
+        ("Complete", wo_closed, "Work orders accepted by the requester", "", "check"),
     ])
     if wo_total:
         st.progress(wo_completion / 100)
