@@ -61,11 +61,9 @@ def render_department_dashboard(
             as_of=datetime.now(),
         )
     wo_status_counts = {}
-    wo_state_keys = {}
     for row in all_work_orders:
-        label, key = work_order_states[row.get("doc_no")]
+        label, _ = work_order_states[row.get("doc_no")]
         wo_status_counts[label] = wo_status_counts.get(label, 0) + 1
-        wo_state_keys[row.get("doc_no")] = key
     wo_completed = summary.get("WO", {}).get("C", 0)
     wo_new = wo_status_counts.get("New", 0)
     wo_pending = wo_status_counts.get("Pending", 0)
@@ -74,7 +72,6 @@ def render_department_dashboard(
     wo_long_suspended = wo_status_counts.get("Long Suspended", 0)
     wo_awaiting_acceptance = wo_status_counts.get("Awaiting Acceptance", 0)
     wo_closed = wo_status_counts.get("Closed", 0)
-    wo_open = sum(1 for key in wo_state_keys.values() if key != "closed")
     wo_completion = (wo_completed / wo_total * 100) if wo_total else 0.0
     jc_today = db.query(
         "SELECT COUNT(*) AS issued, "
@@ -112,13 +109,13 @@ def render_department_dashboard(
         ("Job Cards Completed Today", jc_completed_today, "Job cards completed on the selected date", "", "check"),
     ])
 
-    st.subheader("Work Order Completion Rate")
+    st.subheader("Execution Completion Rate")
     chart_rows = []
     for label, total, completed_count in (("Work Orders", wo_total, wo_completed),):
         if total:
             completed_pct = completed_count / total * 100
             chart_rows.extend([
-                {"Document Type": label, "Status": "Completed",
+                {"Document Type": label, "Status": "Execution Complete",
                  "Percentage": completed_pct, "Count": completed_count, "Total": total},
                 {"Document Type": label, "Status": "Remaining",
                  "Percentage": 100 - completed_pct, "Count": total - completed_count, "Total": total},
