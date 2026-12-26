@@ -5280,7 +5280,6 @@ def _parse_tir_report_store(t):
             }],
         }
     if (t or {}).get("status") == "C" or (t or {}).get("submitted_at"):
-        reqs = _parse_inspection_requirements(t)
         return {
             "version": 2,
             "reports": [{
@@ -5294,6 +5293,19 @@ def _parse_tir_report_store(t):
                 "sent_with_recs": bool((t or {}).get("sent_with_recs")),
                 "legacy": True,
             }],
+        }
+    if (t or {}).get("studied_at"):
+        return {
+            "version": 2,
+            "reports": [
+                {
+                    "report_no": f"{(t or {}).get('doc_no', 'TIR')}-{item['id']}",
+                    "requirement_id": item["id"], "form": {}, "status": "DRAFT",
+                    "submitted_at": None, "sent_at": None, "sent_by": None,
+                    "sent_with_recs": False,
+                }
+                for item in _parse_inspection_requirements(t)
+            ],
         }
     return {"version": 2, "reports": []}
 
