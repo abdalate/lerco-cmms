@@ -7,6 +7,17 @@ def test_new_work_order_waits_for_execution_readiness_confirmation():
     assert work_order_state({"status": "P", "stock_checked": 0}) == ("New", "awaiting_readiness")
 
 
+def test_pre_start_readiness_decision_is_pending_not_new():
+    row = {"status": "P", "stock_checked": 0, "start_date": None}
+    event = {
+        "event": "JOB_PENDING",
+        "field": "Execution readiness: Tools / Equipment",
+        "note": "Crane is not available",
+        "ts": "2026-12-01 08:00",
+    }
+    assert work_order_state(row, pending_event=event) == ("Pending", "readiness_blocked")
+
+
 def test_pre_start_readiness_hold_is_not_a_suspension():
     row = {"status": "P", "stock_checked": 0, "start_date": None}
     events = [{
