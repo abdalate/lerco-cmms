@@ -78,6 +78,25 @@ def _hours(a, b):
 def _cap(x):
     return None if x is None else round(max(0.0, min(100.0, x)), 1)
 
+def _suspension_status_label(row):
+    """Return the current canonical WO state, with fallback for legacy report rows."""
+    label = row.get("status_label")
+    if label:
+        return label
+    status = str(row.get("status") or "").upper()
+    if status == "P":
+        return "Long Suspended" if row.get("long_suspended") else "Suspended"
+    if status == "O":
+        return "In Progress"
+    if status == "C":
+        if row.get("close_reason"):
+            return "Needs Planning Review"
+        if row.get("accepted_date") or row.get("auto_closed_at"):
+            return "Closed"
+        return "Awaiting Acceptance"
+    return status or "—"
+
+
 
 def _inv_days(avg, target):
     """100 when average days <= target, falling proportionally above it."""
@@ -322,7 +341,7 @@ def _maint(D, y, m):
                   "Duration (days)", "Suspension Count", "Status", "Reason"],
             rows=[[row["doc_no"], row["wr_no"] or "—", row["start_date"],
                    row["suspension_start"], row["suspension_end"] or "Still suspended",
-                   row["duration_days"], row["suspension_count"], row["status_label"],
+                   row["duration_days"], row["suspension_count"], _suspension_status_label(row),
                    row["reason"]] for row in long_rows],
             note=("Only suspension periods after recorded execution start are included; pre-start readiness holds are excluded. "
                   "Status: Suspended = paused; Long Suspended = pause exceeded the configured threshold; "
@@ -546,7 +565,7 @@ def maintenance_period_report(start_date, end_date, dept=None):
                   "Suspension End", "Duration (days)", "Suspension Count", "Reason", "Status"],
             rows=[[row["doc_no"], row["wr_no"] or "—", db.dept_en(row["exec_dept"]),
                    row["start_date"], row["suspension_start"], row["suspension_end"] or "Still suspended",
-                   row["duration_days"], row["suspension_count"], row["reason"], row["status_label"]] for row in long_rows],
+                   row["duration_days"], row["suspension_count"], row["reason"], _suspension_status_label(row)] for row in long_rows],
             note=("Includes suspension periods overlapping the selected reporting dates; Work Orders not yet started are excluded. "
                   "Status: Suspended = paused; Long Suspended = pause exceeded the configured threshold; "
                   "Awaiting Acceptance = completed pending requester acceptance; Needs Planning Review = planning action required; Closed = accepted.")
@@ -703,7 +722,7 @@ def _plan(y, m):
             rows=[[row["doc_no"], row["wr_no"] or "—", db.dept_en(row["exec_dept"]),
                    row["start_date"], row["suspension_start"],
                    row["suspension_end"] or "Still suspended", row["duration_days"],
-                   row["suspension_count"], row["reason"], row["status_label"]] for row in long_suspended_rows],
+                   row["suspension_count"], row["reason"], _suspension_status_label(row)] for row in long_suspended_rows],
             note=("Only periods after execution started are counted; pre-start readiness holds are excluded. "
                   "Status: Suspended = paused; Long Suspended = pause exceeded the configured threshold; "
                   "Awaiting Acceptance = completed pending requester acceptance; Needs Planning Review = planning action required; Closed = accepted.")
