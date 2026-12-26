@@ -13,7 +13,7 @@ def create_technical_inspection_helpers(*, st, tir_form, db, priority_badge, fmt
         no = tir["doc_no"]
         equip_lbl = tir.get("equip") or "—"
         status = tir.get("status")
-                wr_rows = db.query(
+        wr_rows = db.query(
             "SELECT requesting_dept, requesting_entity FROM work_requests WHERE doc_no=?",
             (tir.get("wr_no"),)
         ) if tir.get("wr_no") else []
