@@ -240,7 +240,8 @@ def build_planning_daily_xlsx(report_date, works):
              None, remarks], Font(bold=True), fills["WR"])
         for c_ in w["children"]:
             put([None, cpad + c_["doc_no"], c_["kind"], w["key"], None, c_["description"],
-                 c_["party"], c_["status"], c_["start_date"], c_["end_date"],
+                 c_["party"], (c_.get("status_label") or c_["status"])
+                 if c_["kind"] == "WO" else c_["status"], c_["start_date"], c_["end_date"],
                  f"{c_['progress']}%", c_["mh_today"] or None, c_["remarks"]],
                 Font(italic=True, size=9))
 
