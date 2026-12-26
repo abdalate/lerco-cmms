@@ -801,9 +801,10 @@ def _insp(y, m):
         verdict = form.get("verdict")
         verd[verdict or "—"] = verd.get(verdict or "—", 0) + 1
     for r in rcv:
-        for t in (r["insp_types"] or r["scope"] or "").split(","):
-            if t:
-                kinds[t] = kinds.get(t, 0) + 1
+        for operation in r.get("inspection_requirements", []):
+            kind = operation.get("type")
+            if kind:
+                kinds[kind] = kinds.get(kind, 0) + 1
     # latest submitted report per equipment -> next inspection
     latest = {}
     for parent, report in sorted(
@@ -836,7 +837,7 @@ def _insp(y, m):
         sections.append(_sec("Verdicts of reports submitted", cols=["Verdict", "Reports"],
                              rows=[[tf_label(k), n] for k, n in verd.items()]))
     if kinds:
-        sections.append(_sec("Requested inspection types", cols=["Type", "Requests"],
+        sections.append(_sec("Inspection Operations", cols=["Operation", "Count"],
                              rows=[[db.INSP_TYPES.get(k, k), n] for k, n in kinds.items()]))
     comps = [
         _comp("insp", "study", "Study speed", study, _inv_days(study, study_t)),
