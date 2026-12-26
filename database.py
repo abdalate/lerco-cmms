@@ -5753,7 +5753,9 @@ def tir_view(stage, role, tir=None):
         r.get("status") == "SUBMITTED" and not r.get("sent_at") for r in reports
     ):
         return "ACT"
-    if role == "INSP" and any(r.get("status") != "SUBMITTED" for r in reports):
+    if role == "INSP" and stage == "SEND" and any(
+        r.get("status") != "SUBMITTED" for r in reports
+    ):
         return "ACT"
     return "ACT" if stage in _TIR_ACT.get(role, set()) else "WAIT"
 
