@@ -27,13 +27,35 @@ ACTIONS = {"NONE": "No action required", "BOXUP": "Box-up the vessel",
            "OTHER": "Other (see recommendations)"}
 
 
-def load(tir):
-    """Parse the stored form (dict) from an inspection_reports row; {} when none."""
+def reports(tir):
+    """Return independent report rows while retaining legacy single-form records."""
     try:
-        d = json.loads((tir or {}).get("form_json") or "{}")
-        return d if isinstance(d, dict) else {}
+        data = json.loads((tir or {}).get("form_json") or "{}")
     except (TypeError, ValueError):
-        return {}
+        return []
+    if isinstance(data, dict) and isinstance(data.get("reports"), list):
+        return [row for row in data["reports"] if isinstance(row, dict)]
+    if isinstance(data, dict) and data:
+        return [{
+            "report_no": f"{(tir or {}).get('doc_no', 'TIR')}-R01",
+            "requirement_id": "LEGACY", "form": data,
+            "status": "SUBMITTED" if (tir or {}).get("submitted_at") else "DRAFT",
+            "submitted_at": (tir or {}).get("submitted_at"),
+            "sent_at": (tir or {}).get("sent_at"),
+            "sent_with_recs": bool((tir or {}).get("sent_with_recs")),
+            "legacy": True,
+        }]
+    return []
+
+
+def load(tir, report_no=None):
+    """Load one report form; defaults to the first report for legacy read-only callers."""
+    rows = reports(tir)
+    selected = next((r for r in rows if r.get("report_no") == report_no), None) if report_no else None
+    if selected is None and rows:
+        selected = rows[0]
+    form = (selected or {}).get("form") or {}
+    return form if isinstance(form, dict) else {}
 
 
 def has_recommendations(f):
@@ -89,12 +111,12 @@ def _day(v):
         return None
 
 
-def edit_form(tir, saved):
-    """Render the one-page form (call inside a dialog) and return the form dict."""
-    saved, p = saved or {}, f"tf_{tir['doc_no']}_"
+def edit_form(tir, saved, report_no=None):
+    """Render one independent report form (call inside a dialog) and return its form dict."""
+    saved, p = saved or {}, f"tf_{report_no or tir['doc_no']}_"
     out = {}
     a, b, c = st.columns(3)
-    a.text_input("Report No.", value=tir["doc_no"], disabled=True)
+    a.text_input("Report No.", value=report_no or tir["doc_no"], disabled=True)
     b.text_input("Equipment", value=tir.get("equip") or "", disabled=True)
     c.text_input("Work Request", value=tir.get("wr_no") or "", disabled=True)
     st.caption("Inspection types requested: " + (tir.get("types_ar") or "—"))
