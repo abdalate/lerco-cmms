@@ -4579,6 +4579,7 @@ def _wr_docs(upto=None, today=None):
             "start_date": t["doc_date"], "end_date": (t.get("sent_at") or None), "mh_today": 0,
             "remarks": t["recommendations"] or "",
             "closed": bool(t["status"] == "C" and t.get("sent_at")),
+            "report_count": len(tir_reports(dict(t))) or 1,
             "done_date": (t.get("sent_at") or None)})
     return out
 
@@ -4818,10 +4819,15 @@ def _apply_daily_historical_state(docs, report_day, events):
                 )
             elif kind == "TIR":
                 if tir_report_states:
-                    all_submitted = all(
-                        state in ("SUBMITTED", "SENT") for state in tir_report_states.values()
+                    expected_reports = int(row.get("report_count") or 1)
+                    all_submitted = (
+                        len(tir_report_states) >= expected_reports
+                        and all(state in ("SUBMITTED", "SENT") for state in tir_report_states.values())
                     )
-                    all_sent = all(state == "SENT" for state in tir_report_states.values())
+                    all_sent = (
+                        len(tir_report_states) >= expected_reports
+                        and all(state == "SENT" for state in tir_report_states.values())
+                    )
                     row["status"] = "C" if all_submitted else "O"
                     row["progress"] = 100 if all_submitted else 80
                     row["closed"] = all_sent
