@@ -338,7 +338,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
             cancelled_attention.append(attention_row)
     wr_counts = {
         "new": 0, "under_review": 0, "in_progress": 0,
-        "awaiting_acceptance": 0, "returned": 0,
+        "awaiting_acceptance": 0, "needs_planning_review": 0, "returned": 0,
         "rejected": 0, "cancelled": 0, "accepted": 0, "administratively_closed": 0,
     }
     for row in all_work_requests:
