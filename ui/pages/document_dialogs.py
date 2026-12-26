@@ -335,63 +335,116 @@ def create_document_dialogs(
 
     @st.dialog("Inspection Requirements", width="large")
     def dlg_tir_study(tir):
-        """Inspection studies the request and tells Planning what must be prepared before the inspection."""
+        """Inspection records actual inspection operations separately from preparations."""
         st.markdown(f"**{tir['doc_no']}** — {tir['types_ar']}")
         if tir.get("requesting_note"):
             st.info(f"Planning Note: {tir['requesting_note']}")
-        st.caption("Record what Planning must arrange before inspection (scaffolding, opening a tank / vessel, surface "
-                   "cleaning, insulation removal, isolation...). Planning issues the Service Request or Work Order on the "
-                   "main Work Request. Leave the table empty if no preparation is needed.")
+        st.markdown("**Inspection Operations**")
+        st.caption("Define each actual inspection operation. Each operation receives its own report. "
+                   "These are separate from the preparation work listed below.")
+        operation_labels = list(db.INSP_TYPES.values())
+        operation_codes = {value: key for key, value in db.INSP_TYPES.items()}
+        operations = pd.DataFrame([
+            {"id": row.get("id"), "type": db.INSP_TYPES.get(row.get("type"), row.get("type")),
+             "detail": row.get("detail") or ""}
+            for row in tir.get("inspection_requirements", [])
+        ], columns=["id", "type", "detail"])
+        operation_edit = st.data_editor(
+            operations, key=f"tir_operations_{tir['doc_no']}", num_rows="dynamic",
+            hide_index=True, width="stretch", disabled=["id"],
+            column_config={
+                "id": st.column_config.TextColumn("Ref"),
+                "type": st.column_config.SelectboxColumn("Inspection Operation", options=operation_labels),
+                "detail": st.column_config.TextColumn("Scope / location", width="large"),
+            },
+        )
+        inspection_rows = [
+            {"id": row["id"] if isinstance(row["id"], str) and row["id"] else None,
+             "type": operation_codes.get(row["type"], ""),
+             "detail": row["detail"] if isinstance(row["detail"], str) else ""}
+            for row in operation_edit.to_dict("records")
+            if isinstance(row.get("type"), str) and row["type"]
+        ]
+
+        st.divider()
+        st.markdown("**Preparation Requirements**")
+        st.caption("Record what Planning must arrange before inspection (scaffolding, opening a tank / vessel, "
+                   "surface cleaning, insulation removal, isolation...). Planning issues the Service Request or "
+                   "Work Order on the main Work Request. Leave this table empty if no preparation is needed.")
         kinds = list(db.REQ_KINDS.values())
-        code = {v: k for k, v in db.REQ_KINDS.items()}
-        base = pd.DataFrame([{"id": r["id"], "kind": db.REQ_KINDS.get(r["kind"]), "detail": r["detail"],
-                              "state": r["state_ar"]} for r in tir["reqs"]],
-                            columns=["id", "kind", "detail", "state"])
-        ed = st.data_editor(base, key=f"treq_{tir['doc_no']}", num_rows="dynamic", hide_index=True,
-                            width="stretch", disabled=["id", "state"],
-                            column_config={"id": st.column_config.TextColumn("Ref"),
-                                           "kind": st.column_config.SelectboxColumn("Requirement", options=kinds),
-                                           "detail": st.column_config.TextColumn("Location / details", width="large"),
-                                           "state": st.column_config.TextColumn("Planning document")})
-        rows = [{"id": (r["id"] if isinstance(r["id"], str) and r["id"] else None), "kind": code.get(r["kind"], ""),
-                 "detail": r["detail"] if isinstance(r["detail"], str) else ""}
-                for r in ed.to_dict("records") if isinstance(r["kind"], str) and r["kind"]]
-        label = "📤 Send Requirements to Planning" if rows else "Confirm: no preparation required"
-        if st.button(label, type="primary", key=f"treq_send_{tir['doc_no']}"):
+        code = {value: key for key, value in db.REQ_KINDS.items()}
+        base = pd.DataFrame([
+            {"id": row["id"], "kind": db.REQ_KINDS.get(row["kind"]), "detail": row["detail"],
+             "state": row["state_ar"]}
+            for row in tir["reqs"]
+        ], columns=["id", "kind", "detail", "state"])
+        ed = st.data_editor(
+            base, key=f"treq_{tir['doc_no']}", num_rows="dynamic", hide_index=True,
+            width="stretch", disabled=["id", "state"],
+            column_config={
+                "id": st.column_config.TextColumn("Ref"),
+                "kind": st.column_config.SelectboxColumn("Requirement", options=kinds),
+                "detail": st.column_config.TextColumn("Location / details", width="large"),
+                "state": st.column_config.TextColumn("Planning document"),
+            },
+        )
+        preparation_rows = [
+            {"id": row["id"] if isinstance(row["id"], str) and row["id"] else None,
+             "kind": code.get(row["kind"], ""),
+             "detail": row["detail"] if isinstance(row["detail"], str) else ""}
+            for row in ed.to_dict("records")
+            if isinstance(row.get("kind"), str) and row["kind"]
+        ]
+        if st.button("Save Inspection Operations and Send Preparations to Planning",
+                     type="primary", key=f"tir_study_save_{tir['doc_no']}"):
             try:
-                db.tir_study(tir["doc_no"], rows, ROLE)
-                done(f"Requirements sent to Planning for {tir['doc_no']}" if rows
-                     else f"Study recorded for {tir['doc_no']} — no preparation required")
+                db.tir_study(
+                    tir["doc_no"], preparation_rows, ROLE,
+                    inspection_requirements=inspection_rows,
+                )
+                done(f"Inspection study saved for {tir['doc_no']}")
             except ValueError as e:
                 st.error(str(e))
 
 
     @st.dialog("Technical Inspection Report", width="large")
-    def dlg_tir_submit(tir):
-        """INSP records the summary of its (paper) report: save a draft or submit and close."""
-        st.markdown(f"**{tir['doc_no']}** — {tir.get('types_ar') or '—'}")
+    def dlg_tir_submit(tir, report):
+        """INSP records and submits the report for one inspection operation."""
+        report_no = report["report_no"]
+        st.markdown(f"**{tir['doc_no']}** — **{report_no}**")
+        requirement = next(
+            (x for x in tir.get("inspection_requirements", [])
+             if x.get("id") == report.get("requirement_id")), None
+        )
+        if requirement:
+            st.caption(
+                f"{db.INSP_TYPES.get(requirement.get('type'), requirement.get('type'))}"
+                + (f" — {requirement.get('detail')}" if requirement.get("detail") else "")
+            )
         if tir.get("requesting_note"):
             st.info(f"Planning Note: {tir['requesting_note']}")
-        form = tir_form.edit_form(tir, tir_form.load(tir))
+        form = tir_form.edit_form(tir, report.get("form") or {}, report_no=report_no)
         errs, warns = tir_form.validate(form)
         for e in errs:
             st.error(e)
         for w in warns:
             st.warning(w)
         c1, c2 = st.columns(2)
-        if c1.button("💾 Save Draft", key=f"tf_draft_{tir['doc_no']}", use_container_width=True):
+        if c1.button("💾 Save Draft", key=f"tf_draft_{report_no}", use_container_width=True):
             try:
-                db.save_tir_form(tir["doc_no"], form, ROLE)
-                done(f"Draft saved {tir['doc_no']}")
+                db.save_tir_form(tir["doc_no"], form, ROLE, report_id=report_no)
+                done(f"Draft saved {report_no}")
             except ValueError as e:
                 st.error(str(e))
         if c2.button("Submit Report to Planning", type="primary", disabled=bool(errs),
-                     key=f"tf_submit_{tir['doc_no']}", use_container_width=True):
-            s_ = tir_form.summarize(form)
+                     key=f"tf_submit_{report_no}", use_container_width=True):
+            summary = tir_form.summarize(form)
             try:
-                db.submit_tir(tir["doc_no"], s_["findings"], s_["recommendations"] or None, actor=ROLE,
-                              form_data=form)
-                done(f"✅ Inspection report {tir['doc_no']} submitted to Planning")
+                db.submit_tir(
+                    tir["doc_no"], summary["findings"], summary["recommendations"] or None,
+                    actor=ROLE, form_data=form, report_id=report_no,
+                )
+                done(f"Inspection Report {report_no} submitted to Planning")
             except ValueError as e:
                 st.error(str(e))
 
