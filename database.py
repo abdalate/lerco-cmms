@@ -4805,7 +4805,12 @@ def planning_daily_report(report_date):
     gmap = {g["group_no"]: g for g in query("SELECT * FROM work_groups")}
 
     def done_before(c):
-        return c["status"] == "C" and (c.get("done_date") or "") < d
+        # Execution completion alone does not close a WO/SR. Keep completed
+        # documents visible in later daily snapshots until requester acceptance.
+        return (
+            c["status"] == "C" and bool(c.get("closed"))
+            and (c.get("done_date") or "") < d
+        )
 
     def wr_hidden(e):
         """إخفاء الطلب المغلق قبل يوم التقرير، أو المرفوض، أو المكتمل سابقاً."""
