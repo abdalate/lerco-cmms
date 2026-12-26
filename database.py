@@ -3947,13 +3947,11 @@ def daily_report(dept, report_date):
             from services.work_order_state import (
                 active_pending_event, active_pending_since, work_order_state,
             )
-            try:
-                threshold_days = float(get_setting("suspension_alert_days") or 14)
-            except (TypeError, ValueError):
-                threshold_days = 14.0
+            from services.work_order_suspensions import suspension_threshold_at
             report_cutoff = _datetime.combine(
                 date.fromisoformat(d), _datetime.max.time()
             )
+            threshold_days = suspension_threshold_at(db, report_cutoff)
             r["status_label"] = work_order_state(
                 r, active_pending_since(events), active_pending_event(events),
                 long_suspended_after_days=threshold_days,
@@ -4791,17 +4789,17 @@ def _apply_daily_historical_state(docs, report_day, events):
                 from services.work_order_state import (
                     active_pending_event, active_pending_since, work_order_state,
                 )
-                threshold_value = get_setting("suspension_alert_days") or 14
-                try:
-                    threshold_days = float(threshold_value)
-                except (TypeError, ValueError):
-                    threshold_days = 14.0
+                from services.work_order_suspensions import suspension_threshold_at
+                report_cutoff = datetime.combine(
+                    date.fromisoformat(report_day), datetime.max.time()
+                )
+                threshold_days = suspension_threshold_at(db, report_cutoff)
                 current_state, _ = work_order_state(
                     row,
                     active_pending_since(by_doc.get(row["doc_no"], [])),
                     active_pending_event(by_doc.get(row["doc_no"], [])),
                     long_suspended_after_days=threshold_days,
-                    as_of=datetime.combine(date.fromisoformat(report_day), datetime.max.time()),
+                    as_of=report_cutoff,
                 )
                 row["status_label"] = current_state or "Closed"
             elif kind == "SR":
