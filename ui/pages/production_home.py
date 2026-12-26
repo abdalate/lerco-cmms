@@ -260,7 +260,7 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
             _, wo_state_key = work_order_state(
                 item, active_pending_since(history), active_pending_event(history),
                 long_suspended_after_days=threshold_days,
-                as_of=datetime.combine(today, datetime.max.time()),
+                as_of=datetime.now(),
             )
             if wo_state_key in ("awaiting_acceptance", "needs_planning_review"):
                 completion_event = (
@@ -298,7 +298,7 @@ def render_production_home(*, st, db, date, dept, show_df, table_height):
 
         status, status_date = _display_doc_status(
             kind, item, history, today, threshold_days=threshold_days,
-            as_of=datetime.combine(today, datetime.max.time()),
+            as_of=datetime.now(),
         )
         if not status:
             continue
