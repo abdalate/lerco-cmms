@@ -369,6 +369,17 @@ def test_planning_home_prioritizes_execution_readiness_follow_up():
     assert sorted(document_rows, key=_planning_home_document_sort_key)[0]["status_display"] == "New"
 
 
+def test_pre_start_readiness_block_is_pending_and_not_suspended_on_planning_home():
+    from ui.planning import _planning_document_status_display
+
+    assert _planning_document_status_display({
+        "type": "Work Order", "status": "Pending",
+    }) == "Pending"
+    assert _planning_document_status_display({
+        "type": "Work Order", "status": "Suspended",
+    }) == "Suspended"
+
+
 def test_inspection_awaiting_planning_documents_is_not_mapped_to_requester_acceptance():
     from ui.planning import _planning_document_status_display
 
