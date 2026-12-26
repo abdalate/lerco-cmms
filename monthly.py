@@ -785,7 +785,7 @@ def _insp(y, m):
     ]
     open_end = [
         r for r in rows if r["doc_date"] <= e
-        and not (r.get("submitted_at") and str(r["submitted_at"])[:10] <= e)
+        and not (r.get("sent_at") and str(r["sent_at"])[:10] <= e)
     ]
     study = _avg([_days(r["doc_date"], r["studied_at"]) for r in rows
                   if r["studied_at"] and s <= r["studied_at"][:10] <= e])
