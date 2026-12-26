@@ -174,6 +174,52 @@ def test_requester_return_follow_up_remains_until_execution_resumes():
 
 
 
+def test_production_home_does_not_show_prestart_readiness_pending_as_suspended():
+    from datetime import date, datetime
+    from ui.pages.production_home import _display_doc_status
+
+    row = {"status": "P", "start_date": None, "stock_checked": 0}
+    history = [{
+        "event": "JOB_PENDING",
+        "field": "Execution readiness: Permits / Safety",
+        "note": "Permit not available",
+        "ts": "2026-12-20 08:00:00",
+    }]
+
+    assert _display_doc_status(
+        "WO", row, history, date(2026, 12, 20),
+        threshold_days=14, as_of=datetime(2026, 12, 20, 12, 0),
+    ) == ("Not Started", None)
+
+
+def test_production_home_distinguishes_suspended_and_long_suspended_work_orders():
+    from datetime import date, datetime
+    from ui.pages.production_home import _display_doc_status
+
+    row = {"status": "P", "start_date": "2026-11-30"}
+    history = [{
+        "event": "JOB_PENDING", "note": "Waiting for external support",
+        "ts": "2026-12-01 08:00:00",
+    }]
+
+    assert _display_doc_status(
+        "WO", row, history, date(2026, 12, 10),
+        threshold_days=14, as_of=datetime(2026, 12, 10, 8, 0),
+    ) == ("Suspended", "2026-12-01 08:00:00")
+    assert _display_doc_status(
+        "WO", row, history, date(2026, 12, 15),
+        threshold_days=14, as_of=datetime(2026, 12, 15, 8, 0),
+    ) == ("Long Suspended", "2026-12-01 08:00:00")
+
+
+def test_production_dashboard_hides_internal_readiness_categories_from_requester():
+    from ui.pages.production_dashboard import _production_work_order_label
+
+    assert _production_work_order_label("awaiting_readiness", "New") == "Not Started"
+    assert _production_work_order_label("readiness_blocked", "Pending") == "Not Started"
+    assert _production_work_order_label("suspended", "Long Suspended") == "Long Suspended"
+
+
 def test_returned_work_request_is_visible_as_correction_required_for_requester():
     from datetime import date
     from ui.pages.production_home import _work_request_home_status
