@@ -67,9 +67,10 @@ def _planning_home_document_sort_key(row):
     priority_rank = {"Emergency": 0, "Urgent": 1, "Shutdown": 2, "Normal": 3}
     status_rank = {
         "New": 0,
-        "In Progress": 1,
-        "Suspended": 2,
-        "Awaiting Acceptance": 3,
+        "Pending": 1,
+        "In Progress": 2,
+        "Suspended": 3,
+        "Awaiting Acceptance": 4,
     }
     return (
         priority_rank.get(row.get("priority"), 4),
