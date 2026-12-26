@@ -264,41 +264,64 @@ def create_technical_inspection_helpers(*, st, tir_form, db, priority_badge, fmt
                             dlg_sr(wr=w[0])
     
         with report_tab:
-            st.markdown("**Inspection Report**")
-            if data:
-                tir_form.view_ui(data)
-            else:
-                st.caption("No inspection report has been saved yet.")
-    
-            if tir.get("submitted_at"):
-                st.caption(f"Report submitted to Planning: {tir['submitted_at']}")
-            if tir.get("sent_at"):
-                st.caption(f"Sent to the requesting department: {tir['sent_at']}")
-    
-            if not read_only and ROLE == "INSP" and status != "C":
-                if st.button(
-                    "📋 Fill / Submit Report", type="primary", key=f"tir_sub_{no}",
-                ):
-                    dlg_tir_submit(tir)
-    
-            if not read_only and ROLE == "PLN" and status == "C" and not tir.get("sent_at"):
-                has_rec = tir_form.has_recommendations(data)
-                st.info(
-                    "Review the report above, then send it to the requesting department."
-                    + (" It contains recommendations: the requester will be able to raise a Work Request."
-                       if has_rec else "")
+            st.markdown("**Independent Inspection Reports**")
+            reports = tir.get("reports") or []
+            if not reports:
+                st.caption("Inspection operations have not yet been defined.")
+            for report in reports:
+                report_no = report.get("report_no") or "—"
+                requirement = next(
+                    (item for item in tir.get("inspection_requirements", [])
+                     if item.get("id") == report.get("requirement_id")), None
                 )
-                note = st.text_input("Note to the requester (optional)", key=f"tirsend_note_{no}")
-                if st.button(
-                    "📤 Send to Requesting Department",
-                    type="primary", key=f"tirsend_{no}",
-                ):
-                    try:
-                        db.tir_send(no, ROLE, note, has_rec)
-                        done(f"Report {no} sent to the requesting department")
-                    except ValueError as e:
-                        st.error(str(e))
-    
+                operation = (
+                    db.INSP_TYPES.get(requirement.get("type"), requirement.get("type"))
+                    if requirement else "Legacy inspection report"
+                )
+                if requirement and requirement.get("detail"):
+                    operation += f" — {requirement['detail']}"
+                with st.expander(f"{report_no} — {operation}", expanded=not report.get("sent_at")):
+                    report_status = report.get("status") or "DRAFT"
+                    if report_status == "SUBMITTED":
+                        st.caption(f"Status: Submitted to Planning · {report.get('submitted_at') or '—'}")
+                    else:
+                        st.caption("Status: Draft — awaiting Inspection completion")
+                    report_form = report.get("form") or {}
+                    if report_form:
+                        tir_form.view_ui(report_form)
+                    else:
+                        st.caption("No report form has been saved for this operation.")
+                    if report.get("sent_at"):
+                        st.success(f"Sent to requesting department: {report['sent_at']}")
+                    elif not read_only and ROLE == "INSP" and report_status != "SUBMITTED":
+                        if st.button(
+                            "📋 Fill / Submit this Inspection Report",
+                            type="primary", key=f"tir_report_edit_{report_no}",
+                        ):
+                            dlg_tir_submit(tir, report)
+                    elif not read_only and ROLE == "PLN" and report_status == "SUBMITTED":
+                        note = st.text_input(
+                            "Note to the requester (optional)",
+                            key=f"tirsend_note_{report_no}",
+                        )
+                        has_rec = tir_form.has_recommendations(report_form)
+                        st.info(
+                            "Review this report, then send it to the requesting department."
+                            + (" It contains recommendations." if has_rec else "")
+                        )
+                        if st.button(
+                            "📤 Send this Report to Requesting Department",
+                            type="primary", key=f"tirsend_{report_no}",
+                        ):
+                            try:
+                                db.tir_send(
+                                    no, ROLE, note, has_rec, report_id=report_no
+                                )
+                                done(f"Report {report_no} sent to the requesting department")
+                            except ValueError as e:
+                                st.error(str(e))
+            if tir.get("sent_at"):
+                st.caption("All required Inspection Reports have been sent to the requesting department.")
         with documents_tab:
             st.markdown("**Related Documents**")
             if tir.get("wr_no"):
