@@ -403,8 +403,15 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
                         "date": document.get("doc_date") or document.get("from_date") or "",
                     })
             elif any(
+                j.get("doc_type") == "WO" and j.get("status") == "C"
+                and j.get("close_reason") for j in jobs
+            ):
+                state_key, state_label = "needs_planning_review", "Needs Planning Review"
+                action = "Review the Work Order closure reason"
+            elif any(
                 j.get("status") == "C" and not j.get("accepted_date")
-                and not j.get("auto_closed_at") for j in jobs
+                and not j.get("auto_closed_at") and not j.get("close_reason")
+                for j in jobs
             ) or any(
                 s.get("status") == "C" and not s.get("accepted_date") for s in srs
             ):
