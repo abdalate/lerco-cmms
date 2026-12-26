@@ -8,9 +8,9 @@ from datetime import datetime
 from services.work_order_state import work_order_state
 
 
-def _work_order_followup_state(row, pending_since=None):
+def _work_order_followup_state(row, pending_since=None, pending_event=None):
     """Compatibility wrapper for the shared Work Order follow-up state rules."""
-    return work_order_state(row, pending_since)
+    return work_order_state(row, pending_since, pending_event)
 
 
 def _latest_unresolved_return(events, return_event, execution_events):
@@ -507,7 +507,10 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
     open_work_orders = []
     for row in all_jobs:
         pending_since = pending_starts.get(row["doc_no"])
-        current_status, status_key = work_order_state(row, pending_since)
+        pending_detail = pending_event_details.get(row.get("doc_no"))
+        current_status, status_key = work_order_state(
+            row, pending_since, pending_detail
+        )
         if current_status is None:
             continue
         pending_dt = _parse_event_time(pending_since)
@@ -702,7 +705,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
                 "reason": (
                     "Execution not ready — Work Order is Pending"
                     if blocked else
-                    "New Work Order — awaiting execution readiness confirmation"
+                    "New Work Order"
                 ),
                 "duration_days": row.get("age_days"),
                 "priority": row.get("priority") or "—",
@@ -711,7 +714,7 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
                         row.get("pending_category"), row.get("pending_reason")
                     ) if value)
                     if blocked else
-                    "Awaiting confirmation of materials, tools, manpower, permits, operating conditions, or external support."
+                    "Newly issued Work Order — no maintenance readiness decision has been recorded yet."
                 ),
                 "date": row.get("date") or "",
             })
