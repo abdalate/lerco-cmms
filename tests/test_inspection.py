@@ -89,6 +89,11 @@ def test_independent_reports_and_single_request_dispatch(today):
     after_first_send = db.get_tir(t)
     assert after_first_send["sent_at"] is None
     assert after_first_send["stage"] == "INSP"
+    assert len(db.tir_sent_for_wr(wr)) == 1
+
+    wr2 = db.create_wr(today, "REF", "M", "Follow-up for first inspection report",
+                       tag_no="V-1", actor="REF")
+    db.link_wr_to_tir(wr2, t, "REF", report_no=first["report_no"])
 
     second_summary = tf.summarize(second_form)
     db.submit_tir(t, second_summary["findings"], second_summary["recommendations"],
@@ -106,8 +111,6 @@ def test_independent_reports_and_single_request_dispatch(today):
     }
     assert {x["report_form"]["paper_ref"] for x in sent} == {"57/26-A", "57/26-B"}
 
-    wr2 = db.create_wr(today, "REF", "M", "Per inspection report", tag_no="V-1", actor="REF")
-    db.link_wr_to_tir(wr2, t, "REF", report_no=first["report_no"])
 
 
 def test_legacy_single_report_remains_readable_and_dispatchable(today):
