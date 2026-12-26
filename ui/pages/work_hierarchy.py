@@ -5,9 +5,23 @@ def create_work_hierarchy_helpers(*, db, fmt_status):
     """Build shared work hierarchy callbacks from application services."""
 
     def _wr_label(w):
-        """Work Request status: before conversion it reflects the request itself; after conversion it reflects all issued documents."""
+        """Show requester acceptance as a distinct parent state after execution documents complete."""
         if w["wr_status"] in ("NEW", "STUDY", "REJECTED", "CLOSED"):
             return db.WR_STATUS.get(w["wr_status"], w["wr_status"])
+        children = w.get("children") or []
+        if any(
+            child.get("kind") == "WO"
+            and child.get("status_label") == "Needs Planning Review"
+            for child in children
+        ):
+            return "Needs Planning Review"
+        if any(
+            child.get("kind") in ("WO", "SR")
+            and child.get("status") == "C"
+            and not child.get("closed")
+            for child in children
+        ):
+            return "Awaiting Acceptance"
         return fmt_status(w["status"])
     
     
