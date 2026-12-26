@@ -341,7 +341,7 @@ def test_inspection_report_records_recommendations_and_equipment_changes(today):
     events = db.timeline(tir)
     submitted = [e for e in events if e["event"] == "TIR_SUBMITTED"]
     assert submitted and "Monitor during next shutdown" in submitted[-1]["note"]
-    assert submitted[-1]["old_value"] == "O" and submitted[-1]["new_value"] == "C"
+    assert submitted[-1]["old_value"] == "DRAFT" and submitted[-1]["new_value"] == "SUBMITTED"
 
     equipment_events = [e for e in events if e["event"] == "TIR_EQUIPMENT_UPDATED"]
     assert any(e["field"] == "Equipment condition" and e["new_value"] == "FAIR"
