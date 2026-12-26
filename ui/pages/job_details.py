@@ -1,4 +1,4 @@
-from services.work_order_state import display_work_order_note
+from services.work_order_state import active_pending_event, display_work_order_note
 
 """Work Order and Job Card detail rendering helpers."""
 
@@ -138,6 +138,9 @@ def create_job_detail_helpers(
             0, min(100, int(job.get("progress") or 0))
         )
         status = fmt_status(job.get("status")) or "—"
+        if job.get("doc_type") == "WO" and job.get("status") == "P" and not job.get("start_date"):
+            if not active_pending_event(db.timeline(job.get("doc_no"))):
+                status = "New"
         with st.container(border=True):
             st.markdown("**Current Status**")
             status_col, progress_col, priority_col = st.columns(3)
