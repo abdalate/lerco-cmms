@@ -132,12 +132,7 @@ def render_maintenance_home(
             if event.get("event") not in ("WO_INSPECTED", "WO_STOCK_CHECK_REVOKED")
         ]
         latest = workflow_history[-1] if workflow_history else None
-        active_pending_event = None
-        for event in workflow_history:
-            if event.get("event") == "JOB_PENDING":
-                active_pending_event = event
-            elif event.get("event") in ("JOB_STARTED", "JOB_REOPENED"):
-                active_pending_event = None
+        active_pending_event = get_active_pending_event(workflow_history)
         doc_type = job.get("doc_type")
         if job.get("_home_group") == "waiting_sr":
             current_status = "Awaiting Supporting Service"
