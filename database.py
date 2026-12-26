@@ -5272,6 +5272,7 @@ def _parse_tir_report_store(t):
                 "sent_at": (t or {}).get("sent_at"),
                 "sent_by": (t or {}).get("sent_by"),
                 "sent_with_recs": bool((t or {}).get("sent_with_recs")),
+                "legacy": True,
             }],
         }
     if (t or {}).get("status") == "C" or (t or {}).get("submitted_at"):
