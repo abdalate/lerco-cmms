@@ -66,6 +66,13 @@ def render_maintenance_home(
     # Only Work Requests submitted by this maintenance department belong in its
     # follow-up queue. Delays while Planning processes them are not maintenance alerts.
     wr_model = planning_home_view_model() if planning_home_view_model else {}
+    try:
+        suspension_threshold_days = float(
+            wr_model.get("suspension_threshold_days")
+            or db.get_setting("suspension_alert_days") or 14
+        )
+    except (TypeError, ValueError):
+        suspension_threshold_days = 14.0
     work_request_rows = []
     wr_numbers = []
     for request in (wr_model.get("work_requests_follow_up") or []):
@@ -117,7 +124,9 @@ def render_maintenance_home(
     def _work_order_state(job):
         history = events_by_doc.get(job.get("doc_no"), [])
         return work_order_state(
-            job, active_pending_since(history), get_active_pending_event(history)
+            job, active_pending_since(history), get_active_pending_event(history),
+            long_suspended_after_days=suspension_threshold_days,
+            as_of=datetime.now(),
         )
 
     # Department Follow-up: every open WO/JC assigned to this department,
@@ -141,7 +150,7 @@ def render_maintenance_home(
             current_status = {
                 "awaiting_acceptance": "Awaiting Requester Acceptance",
                 "in_progress": "In Progress",
-                "suspended": "Suspended",
+                "suspended": _work_order_state(job)[0],
                 "awaiting_readiness": "New",
                 "readiness_blocked": "Pending",
                 "needs_planning_review": "Closed — Needs Planning Review",
@@ -198,7 +207,7 @@ def render_maintenance_home(
         elif _work_order_state(job)[1] == "suspended" and active_pending_event:
             # A WO that has already started can be suspended for any reason,
             # not only an initial execution-readiness blocker.
-            attention_status = "Execution Suspended"
+            attention_status = _work_order_state(job)[0]
             state_start = active_pending_event.get("ts")
             attention_notes = display_work_order_event_note(active_pending_event.get("note") or notes)
 
