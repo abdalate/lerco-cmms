@@ -33,7 +33,9 @@ def create_work_hierarchy_helpers(*, db, fmt_status):
                 w["progress"], None, w["start_date"], w["end_date"])
             for c in w["children"]:
                 row(cpad, c["kind"], c["doc_no"], c["description"], c.get("notes"), "", c["party"],
-                    fmt_status(c["status"]), c["progress"], c["mh_today"],
+                    (c.get("status_label") or fmt_status(c["status"]))
+                    if c["kind"] == "WO" else fmt_status(c["status"]),
+                    c["progress"], c["mh_today"],
                     c["start_date"], c["end_date"])
     
         for w in works:
