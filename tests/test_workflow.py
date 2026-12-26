@@ -307,7 +307,7 @@ def test_execution_readiness_categories_are_validated_and_logged(today):
     events = db.timeline(wo)
     blocked = next(event for event in events if event["event"] == "JOB_PENDING")
     assert blocked["field"] == "Execution readiness: Tools / Equipment"
-    assert blocked["new_value"] == "Not ready"
+    assert blocked["new_value"] == "Pending — execution not ready"
     assert blocked["note"] == reason
 
 
