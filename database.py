@@ -5020,7 +5020,7 @@ def create_tir(doc_date, wr_no, scope, tag_no=None, equipment_name=None,
     return no
 
 
-def _tir_report_rows_for_update(t, report_id=None):
+def _tir_report_rows_for_update(t, report_id=None, action="edit"):
     store = _parse_tir_report_store(dict(t))
     rows = [dict(x) for x in store.get("reports", []) if isinstance(x, dict)]
     if not rows:
@@ -5042,7 +5042,11 @@ def _tir_report_rows_for_update(t, report_id=None):
     if report_id:
         selected = next((x for x in rows if x.get("report_no") == report_id), None)
     else:
-        selected = next((x for x in rows if x.get("status") != "SUBMITTED"), None)
+        if action == "send":
+            selected = next((x for x in rows
+                             if x.get("status") == "SUBMITTED" and not x.get("sent_at")), None)
+        else:
+            selected = next((x for x in rows if x.get("status") != "SUBMITTED"), None)
         if selected is None and len(rows) == 1:
             selected = rows[0]
     if not selected:
@@ -5579,7 +5583,7 @@ def tir_send(doc_no, actor=None, note=None, has_recs=False, report_id=None):
             raise ValueError("Inspection Request does not exist")
         if not t["wr_no"]:
             raise ValueError("The report is not linked to a Work Request")
-        store, reports, selected = _tir_report_rows_for_update(t, report_id)
+        store, reports, selected = _tir_report_rows_for_update(t, report_id, action="send")
         if selected.get("status") != "SUBMITTED":
             raise ValueError("Inspection has not submitted this report yet")
         if selected.get("sent_at"):
