@@ -521,7 +521,9 @@ def build_planning_view_model(*, cdb, db, job_rows, fmt_prio, fmt_status):
         )
         if current_status is None:
             continue
-        pending_dt = _parse_event_time(pending_since)
+        pending_dt = _parse_event_time(
+            pending_since or (pending_detail.get("ts") if pending_detail else None)
+        )
         pending_days = (
             int((now - pending_dt).total_seconds() / 86400)
             if pending_dt else None
