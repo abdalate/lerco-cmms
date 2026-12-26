@@ -127,6 +127,9 @@ def _continuous_pending_starts(db, jobs):
             for event in history
         )
         started = bool(row.get("start_date")) and not has_start_event
+        legacy_start_day = (
+            str(row.get("start_date") or "")[:10] if started else None
+        )
         for event in history:
             name = event.get("event")
             if (
@@ -134,8 +137,12 @@ def _continuous_pending_starts(db, jobs):
                 or (name == "JOB_STATUS" and event.get("new_value") == "O")
             ):
                 started = True
+                legacy_start_day = None
                 active.pop(doc_no, None)
             elif name in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE") and started:
+                event_day = str(event.get("ts") or "")[:10]
+                if legacy_start_day and event_day and event_day < legacy_start_day:
+                    continue
                 if doc_no not in active:
                     active[doc_no] = event.get("ts")
     return active
