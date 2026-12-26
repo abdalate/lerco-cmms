@@ -333,6 +333,29 @@ def test_planning_cancelled_work_request_without_event_is_not_added_to_attention
 
 
 
+def test_external_work_summary_distinguishes_awaiting_acceptance_from_completed():
+    from ui.pages.other_work_request import _external_work_status
+
+    request = {"status": "CONVERTED"}
+    jobs = [{
+        "doc_type": "WO", "status": "C", "status_label": "Awaiting Acceptance",
+        "accepted_date": None, "auto_closed_at": None,
+    }]
+
+    assert _external_work_status(request, jobs, [], []) == "Awaiting Acceptance"
+
+
+def test_external_work_summary_preserves_long_suspended_state():
+    from ui.pages.other_work_request import _external_work_status
+
+    request = {"status": "CONVERTED"}
+    jobs = [{
+        "doc_type": "WO", "status": "P", "status_label": "Long Suspended",
+    }]
+
+    assert _external_work_status(request, jobs, [], []) == "Long Suspended"
+
+
 def test_planning_home_loads_same_day_cancellation_events_directly():
     from datetime import date
     from ui.planning import _today_cancelled_work_requests
