@@ -131,9 +131,9 @@ def render_planning_dashboard(
                 for r in wo_rows]
             render_bar_chart(st, pd, chart_rows, "Department", "Work Orders",
                                  color_col="Status",
-                                 color_domain=["Complete", "Awaiting Acceptance", "Needs Planning Review",
-                                               "In Progress", "Long Suspended", "Suspended", "Pending", "New"],
-                                 color_range=["#4E7A3E", "#79A9D1", "#C68D54", "#A6CC3A",
+                                 color_domain=["Complete", "Awaiting Acceptance", "In Progress",
+                                               "Long Suspended", "Suspended", "Pending", "New"],
+                                 color_range=["#4E7A3E", "#79A9D1", "#A6CC3A",
                                               "#B56B39", "#D8A34D", "#87957D", "#C9D6C7"],
                                  height=330, chart_width=850, bar_size=60,
                                  chart_background="#FFFFFF", band_padding_inner=0.0)
