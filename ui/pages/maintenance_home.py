@@ -148,12 +148,12 @@ def render_maintenance_home(
         elif doc_type == "WO":
             _, state_key = _work_order_state(job)
             current_status = {
-                "awaiting_acceptance": "Awaiting Requester Acceptance",
+                "awaiting_acceptance": "Awaiting Acceptance",
                 "in_progress": "In Progress",
                 "suspended": _work_order_state(job)[0],
                 "awaiting_readiness": "New",
                 "readiness_blocked": "Pending",
-                "needs_planning_review": "Closed — Needs Planning Review",
+                "needs_planning_review": "Needs Planning Review",
             }.get(state_key, "Ready for Execution")
         elif doc_type == "JC":
             current_status = "Closed" if job.get("status") == "C" else "Open"
@@ -191,7 +191,7 @@ def render_maintenance_home(
         attention_notes = notes
 
         if _work_order_state(job)[1] == "awaiting_acceptance":
-            attention_status = "Awaiting Requester Acceptance"
+            attention_status = "Awaiting Acceptance"
             state_start = _event_date(history, "JOB_COMPLETED") or job.get("completed_at") or job.get("end_date")
         elif latest and latest.get("event") == "JOB_RETURNED":
             attention_status = "Returned by Requester"
