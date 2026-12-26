@@ -1,7 +1,7 @@
 """Requester-facing detail renderers and labels for My Requests."""
 
 
-def create_my_request_helpers(*, st, db, fmt_status, fmt_cat, NEED_LABELS):
+def create_my_request_helpers(*, st, db, fmt_status, fmt_cat, NEED_LABELS, dlg_wr=None):
     """Create My Requests detail formatters and supporting renderers."""
     detail_labels = {
         "doc_no": "Document Number", "doc_date": "Issue Date", "requesting_dept": "Requesting Department",
@@ -110,6 +110,19 @@ def create_my_request_helpers(*, st, db, fmt_status, fmt_cat, NEED_LABELS):
                     st.write(form.get("recommendations") or "No recommendations recorded.")
                     if report.get("report_sent_with_recs"):
                         st.info("This report was sent with recommendations.")
+                        if dlg_wr and st.button(
+                            "➕ Raise Work Request for these recommendations",
+                            key=f"tir_followup_wr_{report_no}",
+                            type="primary",
+                        ):
+                            dlg_wr(from_tir={
+                                "doc_no": report["doc_no"],
+                                "report_no": report_no,
+                                "tag_no": report.get("tag_no"),
+                                "equipment_name": report.get("equipment_name"),
+                                "location": report.get("location"),
+                                "recommendations": form.get("recommendations") or "",
+                            })
                     else:
                         st.caption("This report was sent without recommendations.")
 
