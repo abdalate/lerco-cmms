@@ -4,7 +4,7 @@ from services.planning import _continuous_pending_starts
 
 
 def test_new_work_order_waits_for_execution_readiness_confirmation():
-    assert work_order_state({"status": "P", "stock_checked": 0})[1] == "awaiting_readiness"
+    assert work_order_state({"status": "P", "stock_checked": 0}) == ("New", "awaiting_readiness")
 
 
 def test_pre_start_readiness_hold_is_not_a_suspension():
@@ -15,7 +15,7 @@ def test_pre_start_readiness_hold_is_not_a_suspension():
         "note": "Required gasket is not available",
         "ts": "2026-12-01 08:00",
     }]
-    assert work_order_state(row, active_pending_since(events))[1] == "awaiting_readiness"
+    assert work_order_state(row, active_pending_since(events), events[0]) == ("Pending", "readiness_blocked")
 
 
 def test_post_start_pending_is_a_suspended_work_order():
