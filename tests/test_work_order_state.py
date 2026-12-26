@@ -145,10 +145,8 @@ def test_long_suspension_report_keeps_awaiting_acceptance_at_historical_cutoff()
          "event": "JOB_PENDING", "note": "Waiting for external support", "id": 2},
         {"doc_no": "WO-5", "ts": f"{completed} 08:00:00", "event": "JOB_STATUS",
          "new_value": "C", "id": 3},
-        {"doc_no": "WO-5", "ts": f"{completed} 08:00:01", "event": "JOB_COMPLETED",
-         "new_value": "C", "id": 4},
         {"doc_no": "WO-5", "ts": f"{accepted_later} 08:00:00", "event": "JOB_ACCEPTED",
-         "id": 5},
+         "id": 4},
     ]
     fake = _SuspensionDb([{
         "doc_no": "WO-5", "doc_type": "WO", "doc_date": started.isoformat(),
