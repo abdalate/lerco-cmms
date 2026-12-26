@@ -315,7 +315,7 @@ def test_historical_suspension_uses_new_threshold_after_admin_change():
     from datetime import date, timedelta
 
     end = date.today() - timedelta(days=2)
-    start = end - timedelta(days=20)
+    start = end - timedelta(days=10)
     events = [
         {"doc_no": "WO-HIST-2", "ts": f"{start} 08:00:00", "event": "JOB_STARTED", "id": 1},
         {"doc_no": "WO-HIST-2", "ts": f"{start + timedelta(days=1)} 08:00:00",
