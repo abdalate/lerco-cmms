@@ -793,6 +793,7 @@ def test_daily_report_distinguishes_awaiting_acceptance_from_closed(today, monke
         fixed_now = datetime.combine(work_day, datetime.min.time()).replace(hour=hour)
         monkeypatch.setattr(db, "NOW_FN", lambda value=fixed_now: value)
 
+    set_clock(day_one)
     wr = db.create_wr(
         day_one, "REF", "M", "Daily report acceptance state",
         tag_no="DAILY-ACCEPT-STATE-01", actor="REF",
