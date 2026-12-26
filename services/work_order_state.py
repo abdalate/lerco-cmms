@@ -1,6 +1,7 @@
-"""Shared work-order state classification used by all operational and reporting views."""
+"""Shared work-order state classification used by operational and reporting views."""
 
 import re
+from datetime import datetime
 
 
 def display_work_order_note(note, status=None):
@@ -35,26 +36,62 @@ def display_work_order_event_note(note):
     return value
 
 
-def work_order_state(row, pending_since=None, pending_event=None):
-    """Return the canonical short label and workflow key for a Work Order."""
-    if row.get("status") == "C":
+def _event_datetime(value):
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def work_order_state(
+    row, pending_since=None, pending_event=None,
+    long_suspended_after_days=None, as_of=None,
+):
+    """Return the canonical short label and workflow key for a Work Order.
+
+    Long Suspended is a display classification of an active post-start
+    suspension. The configured threshold and report cutoff are optional so
+    historical reports can classify the state as it stood at period end.
+    """
+    status = str(row.get("status") or "").upper()
+    if status == "C":
         if row.get("close_reason"):
             return "Needs Planning Review", "needs_planning_review"
-        if not row.get("accepted_date") and not row.get("auto_closed_at"):
-            return "Awaiting Acceptance", "awaiting_acceptance"
-        return "Closed", "closed"
-    if row.get("status") == "O":
+        if row.get("accepted_date") or row.get("auto_closed_at"):
+            return "Closed", "closed"
+        return "Awaiting Acceptance", "awaiting_acceptance"
+    if status == "O":
         return "In Progress", "in_progress"
+
     # Before execution starts, an explicit readiness obstacle is Pending;
     # otherwise the issued Work Order remains New.
     if not row.get("start_date"):
         if pending_event or pending_since:
             return "Pending", "readiness_blocked"
         return "New", "awaiting_readiness"
-    # A started Work Order is Suspended only while its event history contains
+
+    # A started Work Order is suspended only while its event history contains
     # a current, unresolved suspension period. A start_date alone is not enough.
     if pending_since or pending_event:
-        return "Suspended", "suspended"
+        label = "Suspended"
+        try:
+            threshold = float(long_suspended_after_days)
+        except (TypeError, ValueError):
+            threshold = None
+        since = _event_datetime(
+            pending_since or (pending_event or {}).get("ts")
+        )
+        cutoff = as_of or datetime.now()
+        if isinstance(cutoff, str):
+            cutoff = _event_datetime(cutoff) or datetime.now()
+        if threshold is not None and threshold > 0 and since and cutoff:
+            elapsed_days = (cutoff - since).total_seconds() / 86400
+            if elapsed_days >= threshold:
+                label = "Long Suspended"
+        return label, "suspended"
+
     # Legacy rows may have status=P and start_date without a matching active
     # suspension event. Do not invent a suspension: show the execution as active.
     return "In Progress", "in_progress"
