@@ -1,5 +1,11 @@
 """Daily maintenance report for maintenance departments."""
 
+from datetime import datetime, time
+
+from services.work_order_state import (
+    active_pending_event, active_pending_since, work_order_state,
+)
+
 
 def render_maintenance_daily_report(
     *, st, pd, date, db, role, maint_depts, select_department,
@@ -63,12 +69,50 @@ def render_maintenance_daily_report(
         )
 
     rows = db.daily_report(dept, d)
+    wo_numbers = [
+        row.get("doc_no") for row in rows
+        if row.get("doc_type") == "WO" and row.get("doc_no")
+    ]
+    events_by_doc = {}
+    for offset in range(0, len(wo_numbers), 400):
+        chunk = wo_numbers[offset:offset + 400]
+        marks = ",".join("?" for _ in chunk)
+        for event in db.query(
+            f"SELECT doc_no,ts,event,field,note,new_value FROM events "
+            f"WHERE doc_no IN ({marks}) AND substr(ts,1,10)<=? "
+            "AND event IN ('JOB_PENDING','WO_MATERIALS_UNAVAILABLE','JOB_STARTED',"
+            "'JOB_REOPENED','JOB_STATUS','JOB_ACCEPTED') ORDER BY ts,id",
+            (*chunk, d.isoformat()),
+        ):
+            events_by_doc.setdefault(event.get("doc_no"), []).append(event)
+    try:
+        suspension_threshold_days = float(db.get_setting("suspension_alert_days") or 14)
+    except (TypeError, ValueError):
+        suspension_threshold_days = 14.0
+    report_cutoff = datetime.combine(d, time.max)
+    for row in rows:
+        if row.get("doc_type") != "WO":
+            continue
+        history = events_by_doc.get(row.get("doc_no"), [])
+        accepted = [
+            event.get("ts") for event in history
+            if event.get("event") == "JOB_ACCEPTED" and event.get("ts")
+        ]
+        row["accepted_date"] = accepted[-1][:10] if accepted else None
+        auto_closed_at = row.get("auto_closed_at")
+        if auto_closed_at and str(auto_closed_at)[:10] > d.isoformat():
+            row["auto_closed_at"] = None
+        row["status_label"] = work_order_state(
+            row, active_pending_since(history), active_pending_event(history),
+            long_suspended_after_days=suspension_threshold_days,
+            as_of=report_cutoff,
+        )[0]
     st.subheader(f"Jobs — {db.dept_en(dept)} on {d.isoformat()}")
     view = [
         dict(
             r,
             status=("Closed" if r["status"] == "C" else "Open")
-                   if r["doc_type"] == "JC" else r["status"],
+                   if r["doc_type"] == "JC" else r.get("status_label", r["status"]),
             cat_pm="*" if r["category"] == "PM" else "",
             cat_cm="*" if r["category"] == "CM" else "",
             cat_pd="*" if r["category"] == "PD" else "",
