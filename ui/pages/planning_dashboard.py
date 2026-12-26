@@ -1,5 +1,7 @@
 """Detailed read-only overview dashboard for Maintenance Planning."""
 
+from datetime import datetime
+
 from services.work_order_state import (
     active_pending_event, active_pending_since, work_order_state,
 )
@@ -43,26 +45,28 @@ def render_planning_dashboard(
         for event in events:
             events_by_doc.setdefault(event.get("doc_no"), []).append(event)
 
+    try:
+        suspension_threshold_days = float(db.get_setting("suspension_alert_days") or 14)
+    except (TypeError, ValueError):
+        suspension_threshold_days = 14.0
+    wo_states = {}
     wo_counts_by_dept_status = {}
     for row in wo_jobs:
-        status_code = row.get("status")
-        if status_code == "C":
-            status_label = "Completed"
-        elif status_code == "O":
-            status_label = "In Progress"
-        else:
-            history = events_by_doc.get(row.get("doc_no"), [])
-            status_label, _ = work_order_state(
-                row, active_pending_since(history), active_pending_event(history)
-            )
-        key = (row.get("exec_dept"), status_label or "Completed")
+        history = events_by_doc.get(row.get("doc_no"), [])
+        status_label, state_key = work_order_state(
+            row, active_pending_since(history), active_pending_event(history),
+            long_suspended_after_days=suspension_threshold_days,
+            as_of=datetime.now(),
+        )
+        wo_states[row.get("doc_no")] = state_key
+        key = (row.get("exec_dept"), status_label or "Closed")
         wo_counts_by_dept_status[key] = wo_counts_by_dept_status.get(key, 0) + 1
     wo_rows = [
         {"exec_dept": dept, "status": status, "n": count}
         for (dept, status), count in sorted(wo_counts_by_dept_status.items())
     ]
     wo_total = len(wo_jobs)
-    wo_open = sum(1 for row in wo_jobs if row.get("status") != "C")
+    wo_open = sum(1 for row in wo_jobs if wo_states.get(row.get("doc_no")) != "closed")
     wo_completed = sum(1 for row in wo_jobs if row.get("status") == "C")
 
     sr_rows = db.query("SELECT status, COUNT(*) n FROM service_requests GROUP BY status")
@@ -127,13 +131,15 @@ def render_planning_dashboard(
                 for r in wo_rows]
             render_bar_chart(st, pd, chart_rows, "Department", "Work Orders",
                                  color_col="Status",
-                                 color_domain=["Completed", "In Progress", "Suspended", "Pending", "New"],
-                                 color_range=["#4E7A3E", "#A6CC3A", "#D8A34D", "#87957D", "#C9D6C7"],
+                                 color_domain=["Closed", "Awaiting Acceptance", "Needs Planning Review",
+                                               "In Progress", "Long Suspended", "Suspended", "Pending", "New"],
+                                 color_range=["#4E7A3E", "#79A9D1", "#C68D54", "#A6CC3A",
+                                              "#B56B39", "#D8A34D", "#87957D", "#C9D6C7"],
                                  height=330, chart_width=850, bar_size=60,
                                  chart_background="#FFFFFF", band_padding_inner=0.0)
         else:
             st.info("No Work Orders recorded.")
-        st.caption(f"Completed Work Orders: {wo_completed} · Open Work Orders: {wo_open} · "
+        st.caption(f"Execution complete: {wo_completed} · Not yet closed: {wo_open} · "
             f"Average response time: {ov['avg_response_h'] if ov['avg_response_h'] is not None else '—'} hours")
     with t3:
         rows = [{"Status": fmt_status(status), "Count": count}
