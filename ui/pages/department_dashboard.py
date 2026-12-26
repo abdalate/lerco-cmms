@@ -115,7 +115,7 @@ def render_department_dashboard(
         if total:
             completed_pct = completed_count / total * 100
             chart_rows.extend([
-                {"Document Type": label, "Status": "Execution Complete",
+                {"Document Type": label, "Status": "Completed",
                  "Percentage": completed_pct, "Count": completed_count, "Total": total},
                 {"Document Type": label, "Status": "Remaining",
                  "Percentage": 100 - completed_pct, "Count": total - completed_count, "Total": total},
