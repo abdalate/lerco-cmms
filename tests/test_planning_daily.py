@@ -249,6 +249,44 @@ def test_planning_daily_report_uses_requester_return_status_for_selected_day(tod
     assert completed_wo["closed_today"] is True
 
 
+def test_completed_work_order_stays_visible_until_requester_acceptance(today, monkeypatch):
+    day_one = today + timedelta(days=8200)
+    day_two = day_one + timedelta(days=1)
+    day_three = day_one + timedelta(days=2)
+
+    for work_day in (day_one, day_two, day_three):
+        _ensure_normal_test_day(work_day)
+
+    _set_test_clock(monkeypatch, day_one)
+    wr = db.create_wr(
+        day_one, "REF", "M", "Completed WO awaiting requester acceptance",
+        tag_no="PLAN-AWAIT-ACCEPT-01", actor="REF",
+    )
+    wo = db.create_job(
+        "WO", day_one, "M", "Completed WO awaiting requester acceptance",
+        wr_no=wr, actor="PLN", requesting_dept="REF",
+        tag_no="PLAN-AWAIT-ACCEPT-01",
+    )
+    db.set_stock_checked(wo, True, actor="M")
+    db.set_job_status(wo, "O", 0, on_date=day_one, actor="M")
+
+    _set_test_clock(monkeypatch, day_two)
+    db.set_job_status(wo, "C", 100, remarks="Execution completed", actor="M")
+
+    _set_test_clock(monkeypatch, day_three)
+    work = next(
+        item for item in db.planning_daily_report(day_three)
+        if item["kind"] == "WR" and item["key"] == wr
+    )
+    completed_wo = next(
+        item for item in work["children"] if item["doc_no"] == wo
+    )
+
+    assert completed_wo["status"] == "C"
+    assert completed_wo["status_label"] == "Awaiting Acceptance"
+    assert completed_wo["closed"] is False
+
+
 def test_planning_daily_report_uses_work_request_state_for_selected_day(today, monkeypatch):
     day_one = today + timedelta(days=8100)
     day_two = day_one + timedelta(days=1)
