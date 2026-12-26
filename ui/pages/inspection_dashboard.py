@@ -56,11 +56,11 @@ def render_inspection_dashboard(*, st, pd, db, render_kpi_cards, render_bar_char
         else:
             st.info("No inspection requests available.")
     with right:
-        st.subheader("Requested Inspection Types")
+        st.subheader("Inspection Operations by Type")
         if types:
             render_bar_chart(
-                st, pd, [{"Inspection Type": label, "Requests": count} for label, count in types.items()],
-                "Inspection Type", "Requests", height=210
+                st, pd, [{"Inspection Operation": label, "Count": count} for label, count in types.items()],
+                "Inspection Operation", "Count", height=210
             )
         else:
             st.info("No inspection types recorded.")
