@@ -2312,7 +2312,7 @@ def sr_inspection_links(doc_no):
 
 
 def accept_sr(doc_no, actor=None, accept=True, note=None):
-    """Requester accepts a completed Service Request or returns it with a mandatory reason."""
+    """The authorized requester or Inspection accepts/returns a completed Service Request."""
     _require_daily_workday_type(_today(), actor, "accepting or returning Service Requests")
     with tx() as conn:
         sr = conn.execute(
@@ -2346,9 +2346,13 @@ def accept_sr(doc_no, actor=None, accept=True, note=None):
                 else actor == sr["requesting_dept"]
             )
         if not actor or not authorized_requester:
+            if linked_to_inspection:
+                raise ValueError(
+                    "Only Inspection can accept or return this Service Request because it is linked "
+                    "to an Inspection preparation requirement"
+                )
             raise ValueError(
-                "Only the requesting department can accept or return this Service Request; "
-                "Inspection may do so only for a Service Request linked to its inspection requirements"
+                "Only the requesting department can accept or return this Service Request"
             )
         who = actor
         if accept:
