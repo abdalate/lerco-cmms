@@ -11,8 +11,8 @@ def render_service_requests(
     _h, priority_badge, ltr, seg, show_df, show_timeline, rerun_current_page, _dept_user,
 ):
     st.subheader("Service Requests (SR)")
-    st.caption("Service Requests are issued from Work Request Review after the Work Request has been reviewed. "
-               "Track their status and record daily work hours and consumed materials here.")
+    st.caption("Planning issues Service Requests from reviewed Work Requests or to satisfy Inspection preparation requirements. "
+               "Track execution, daily work hours and consumed materials here.")
     flt_col, sort_col = st.columns([2, 3], gap="medium")
     flt = flt_col.selectbox("View", ["Open", "All"], index=0, key="sr_flt")
     sr_sort = sort_col.selectbox(
@@ -27,9 +27,16 @@ def render_service_requests(
     for r in rows:
         r["service_ar"] = db.SERVICE_TYPES.get(r["service_type"], r["service_type"])
         r["priority"] = fmt_prio(r.get("priority"))
-        r["status_ar"] = ("Awaiting Requester Acceptance"
-                          if r["status"] == "C" and not r.get("accepted_date")
-                          else fmt_status(r["status"]))
+        if r["status"] == "C" and not r.get("accepted_date"):
+            if r.get("requesting_dept") == "INSP":
+                acceptance_owner = "Inspection"
+            elif r.get("requesting_dept") == "OTH":
+                acceptance_owner = "Planning"
+            else:
+                acceptance_owner = "Requester"
+            r["status_ar"] = f"Awaiting {acceptance_owner} Acceptance"
+        else:
+            r["status_ar"] = fmt_status(r["status"])
     sel, detail = record_browser(rows, {"doc_no": "No.", "wr_no": "Work Request",
                                         "doc_date": "Date", "service_ar": "Service",
                                         "equip": "Equipment", "description": "Description",
@@ -43,6 +50,13 @@ def render_service_requests(
             no = sel["doc_no"]
             closed = sel["status"] == "C"
             accepted = bool(sel.get("accepted_date"))
+            inspection_links = db.sr_inspection_links(no)
+            if inspection_links:
+                acceptance_owner = "Inspection"
+            elif sel.get("requesting_dept") == "OTH":
+                acceptance_owner = "Planning"
+            else:
+                acceptance_owner = "Requester"
     
             # Document Header
             st.markdown("**Document Header**")
@@ -122,7 +136,7 @@ def render_service_requests(
             with status_tab:
                 st.markdown("**Current Status**")
                 status_label = (
-                    "Awaiting Requester Acceptance"
+                    f"Awaiting {acceptance_owner} Acceptance"
                     if closed and not accepted else fmt_status(sel.get("status"))
                 )
                 status_col, progress_col = st.columns(2)
@@ -136,7 +150,7 @@ def render_service_requests(
                 st.progress(progress_value / 100)
     
                 if closed and not accepted:
-                    st.warning("Service completed — awaiting acceptance by the requesting department.")
+                    st.warning(f"Service completed — awaiting acceptance by {acceptance_owner}.")
                 elif closed and accepted:
                     st.success(
                         f"Service accepted by {db.dept_en(sel.get('accepted_by')) or sel.get('accepted_by')} "
@@ -227,6 +241,14 @@ def render_service_requests(
                         st.markdown(f"**{label}**")
                         st.write(value)
                         displayed = True
+                if inspection_links:
+                    st.markdown("**Inspection Requests**")
+                    for link in inspection_links:
+                        st.write(link["tir_no"])
+                    st.markdown("**Inspection Preparation Requirements**")
+                    for link in inspection_links:
+                        st.write(f'{link["tir_no"]} / {link["requirement_id"]}')
+                    displayed = True
                 if not displayed:
                     st.caption("No related documents have been recorded for this Service Request.")
     
