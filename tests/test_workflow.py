@@ -2552,7 +2552,7 @@ def test_inspection_linked_service_request_has_inspection_acceptance_and_links(t
     db.set_sr_status(
         sr, "C", remarks="Access platform installed", actor="PLN"
     )
-    with pytest.raises(ValueError, match="Only the requesting department"):
+    with pytest.raises(ValueError, match="Only Inspection"):
         db.accept_sr(sr, "REF", True)
 
     db.accept_sr(sr, "INSP", False, "Access platform needs a guardrail")
