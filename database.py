@@ -6261,15 +6261,18 @@ def _plan_groups(extra_sql="", params=()):
             it["notes"] = r["notes"]
         if r["wr_no"] and r["wr_no"] not in ("PENDING",) and r["wr_no"] not in it["wr_nos"]:
             it["wr_nos"].append(r["wr_no"])
-    all_nos = {no for item in items.values() for no in item["wr_nos"]}
-    statuses = {
-        row["doc_no"]: row for row in query(
-            "SELECT doc_no, status, reject_reason FROM work_requests "
-            "WHERE doc_no IN (" + ",".join("?" for _ in all_nos) + ")",
-            tuple(all_nos),
-        )
-    } if all_nos else {}
+    refs = list(items)
+    linked = query(
+        "SELECT doc_no, plan_ref, status, reject_reason FROM work_requests "
+        "WHERE plan_ref IN (" + ",".join("?" for _ in refs) + ") "
+        "AND status NOT IN ('CANCELLED','REJECTED')",
+        tuple(refs),
+    ) if refs else []
+    statuses = {row["doc_no"]: row for row in linked}
     for item in items.values():
+        for row in linked:
+            if row["plan_ref"] == item["ref"] and row["doc_no"] not in item["wr_nos"]:
+                item["wr_nos"].append(row["doc_no"])
         active = [
             no for no in item["wr_nos"]
             if statuses.get(no, {}).get("status") not in ("CANCELLED", "REJECTED")
