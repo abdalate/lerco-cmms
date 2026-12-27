@@ -315,7 +315,7 @@ def create_maintenance_plan_helpers(
         sel, detail = record_browser(rows, {"code": "Item Code", "month_ar": "Month", "eq_type": "Equipment Type",
                                             "tags_s": "Equipment", "loc_s": "Location", "plan_ar": "Plan",
                                             "depts_s": "Executing Party", "wr": "Work Request", "state": "Status",
-                                            "reason": "Retention Reason", "notes": "Notes"},
+                                            "reason": "Planning Note", "notes": "Notes"},
                                      f"pmi_{year}_{prod}_{dept}_{ptype}", title="Annual Plan Items",
                                      height=_h(len(rows), 380),
                                      panel_height=1200 if ROLE in MAINT else 900,
@@ -364,7 +364,7 @@ def create_maintenance_plan_helpers(
                         ("Executing Departments", sel.get("depts_s")),
                         ("Work Request", sel.get("wr") if sel.get("wr") != "—" else None),
                         ("Decision", sel.get("decision")),
-                        ("Retention Reason", sel.get("reason")),
+                        ("Planning Note", sel.get("reason")),
                         ("Notes", sel.get("notes")),
                     ]
                     for start in range(0, len(full_details), 2):
@@ -375,7 +375,7 @@ def create_maintenance_plan_helpers(
                                 st.write(value if value not in (None, "") else "—")
 
                 status_tab, documents_tab, history_tab = st.tabs(
-                    ["Status", "Related Documents", "Planning Decisions"]
+                    ["Status", "Related Documents", "Planning Notes"]
                 )
                 with status_tab:
                     st.markdown("**Current Status**")
@@ -389,8 +389,8 @@ def create_maintenance_plan_helpers(
                         st.caption("Schedule State")
                         st.write(sel.get("state") or "—")
                     with decision_col:
-                        st.caption("Planning Decision")
-                        st.write(sel.get("decision") or "No retention decision")
+                        st.caption("Planning Note")
+                        st.write(sel.get("decision") or "No Planning Note recorded")
                         st.caption("Work Request")
                         st.write(sel.get("wr") if sel.get("wr") != "—" else "Not submitted")
                     if sel.get("wr_status") == "RETURNED":
@@ -398,15 +398,10 @@ def create_maintenance_plan_helpers(
                         if sel.get("wr_reason"):
                             st.markdown("**Return Reason**")
                             st.write(sel["wr_reason"])
-                    if sel.get("unexec"):
-                        if sel.get("decision") == "KEPT":
-                            st.info("This overdue item was retained in the approved plan.")
-                        else:
-                            st.warning("This item is overdue and is awaiting a Planning retention decision.")
-                        if sel.get("reason"):
-                            st.markdown("**Retention Reason**")
-                            st.write(sel["reason"])
-                    elif sel.get("status") == "C":
+                    if sel.get("reason"):
+                        st.markdown("**Planning Note**")
+                        st.write(sel["reason"])
+                    if sel.get("status") == "C":
                         st.success("All linked work for this plan item is complete.")
                     if sel.get("notes"):
                         st.markdown("**Plan Notes**")
