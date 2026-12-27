@@ -142,10 +142,11 @@ PLAN_TYPES = {"OVERHAUL": "Overhaul", "PM": "Preventive Maintenance (PM)"}
 # معيار اختيار المعدات للخطة: ساعات التشغيل منذ آخر عمرة + الاهتزاز + حالة التفتيش
 PM_WEIGHTS = {"hours": 0.5, "vib": 0.3, "cond": 0.2}
 VIB_ALARM = 7.1   # mm/s: حد الإنذار الافتراضي للاهتزاز (يُعدَّل هنا)
-PM_SYMBOL = {"PLANNED": "🟦", "REQ": "📨", "RETURNED": "↩️", "WO": "📋", "O": "🔧", "C": "✅"}
+PM_SYMBOL = {"PLANNED": "🟦", "REQ": "📨", "RETURNED": "↩️", "WO": "📋",
+             "O": "🔧", "C": "✅", "REJ": "⛔"}
 PM_STATUS_AR = {"PLANNED": "Planned", "REQ": "Work Request Sent",
                 "RETURNED": "Returned for Correction", "WO": "Work Order Issued",
-                "O": "In Progress", "C": "Completed"}
+                "O": "In Progress", "C": "Completed", "REJ": "Legacy Rejected Request"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS departments(
@@ -5941,7 +5942,9 @@ def pm_status_cache():
             status = "O"
         docs.setdefault(sr["wr_no"], []).append((status, 0))
     for tir in query(
-        "SELECT wr_no, status, sent_at FROM inspection_reports WHERE wr_no IS NOT NULL"
+        "SELECT COALESCE(ir.wr_no, j.wr_no) AS wr_no, ir.status, ir.sent_at "
+        "FROM inspection_reports ir LEFT JOIN jobs j ON j.doc_no=ir.job_no "
+        "WHERE COALESCE(ir.wr_no, j.wr_no) IS NOT NULL"
     ):
         # Parent Inspection Request is complete only after Planning has sent every
         # independent report. Submitted-but-undispatched reports are not complete.
