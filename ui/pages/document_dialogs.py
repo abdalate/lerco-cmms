@@ -140,7 +140,7 @@ def create_document_dialogs(
 
 
     @st.dialog("Issue Work Order (WO)", width="large")
-    def dlg_wo(wr=None):
+    def dlg_wo(wr=None, inspection_tir=None):
         if not wr or not wr.get("doc_no"):
             st.error("A Work Order cannot be issued without a Work Request.")
             return
@@ -148,6 +148,12 @@ def create_document_dialogs(
         st.info(f"Additional Work Order for request {wr['doc_no']}" if extra
                 else f"Convert request {wr['doc_no']} to a Work Order")
         pinfo = db.plan_wr_info(wr["doc_no"])
+        _req_rows = db.tir_open_reqs(wr.get("doc_no"))
+        if inspection_tir:
+            _req_rows = [r for r in _req_rows if r["tir_no"] == inspection_tir]
+            if not _req_rows:
+                st.error("This Inspection Request has no unlinked preparation requirement available.")
+                return
         if pinfo:
             st.info("🗓️ Annual Plan — Required Departments: "
                     + " + ".join(db.plan_dept_en(x) for x in pinfo["depts"])
@@ -176,11 +182,16 @@ def create_document_dialogs(
             trans = h4.checkbox("Transport")
             planning_note = st.text_input("Planning Notes")
             notes = st.text_area("Notes", height=60)
-            _reqs = {r["tir_no"] + "|" + r["id"]: r["label"] for r in db.tir_open_reqs(wr.get("doc_no"))}
-            sel_req = st.selectbox("Satisfies Inspection requirement (optional)", [""] + list(_reqs),
-                                   format_func=lambda k: "—" if not k else _reqs[k]) if _reqs else ""
+            _reqs = {r["tir_no"] + "|" + r["id"]: r["label"] for r in _req_rows}
+            req_options = list(_reqs) if inspection_tir else [""] + list(_reqs)
+            req_label = "Satisfies Inspection requirement *" if inspection_tir else "Satisfies Inspection requirement (optional)"
+            sel_req = st.selectbox(req_label, req_options,
+                                   format_func=lambda k: _reqs[k] if k else "—") if _reqs else ""
             if st.form_submit_button("Issue Work Order", type="primary"):
                 try:
+                    if inspection_tir and not sel_req:
+                        st.error("Select the Inspection preparation requirement before issuing this Work Order.")
+                        return
                     _register_equipment_master_values(tag, ename, loc)
                     no = db.create_job("WO", d, ex, desc, wr_no=wr.get("doc_no"), actor=ROLE,
                                        requesting_dept=req, tag_no=tag, equipment_name=ename,
@@ -198,7 +209,7 @@ def create_document_dialogs(
 
 
     @st.dialog("Issue Service Request (SR)", width="large")
-    def dlg_sr(wr=None, job_no=None):
+    def dlg_sr(wr=None, job_no=None, inspection_tir=None):
         if not wr or not wr.get("doc_no"):
             st.error("A Service Request cannot be issued without a Work Request.")
             return
@@ -208,6 +219,12 @@ def create_document_dialogs(
             st.info(f"Additional Service Request for request {wr['doc_no']}" if extra
                     else f"Convert request {wr['doc_no']} directly to a Service Request (without a Work Order)")
         pinfo = db.plan_wr_info(wr["doc_no"])
+        _req_rows = db.tir_open_reqs(wr.get("doc_no"))
+        if inspection_tir:
+            _req_rows = [r for r in _req_rows if r["tir_no"] == inspection_tir]
+            if not _req_rows:
+                st.error("This Inspection Request has no unlinked preparation requirement available.")
+                return
         if pinfo and "OTH" in pinfo["depts"]:
             st.info("🗓️ Annual Plan item maintained by an external party"
                     + (f" — Plan Notes (company): {pinfo['notes']}" if pinfo["notes"] else ""))
@@ -246,11 +263,16 @@ def create_document_dialogs(
             desc = st.text_area("Required Service Description", value=wr.get("description") or "", height=70)
             note = st.text_input("Planning Notes")
             notes = st.text_area("Notes", height=60)
-            _reqs = {r["tir_no"] + "|" + r["id"]: r["label"] for r in db.tir_open_reqs(wr.get("doc_no"))}
-            sel_req = st.selectbox("Satisfies Inspection requirement (optional)", [""] + list(_reqs),
-                                   format_func=lambda k: "—" if not k else _reqs[k]) if _reqs else ""
+            _reqs = {r["tir_no"] + "|" + r["id"]: r["label"] for r in _req_rows}
+            req_options = list(_reqs) if inspection_tir else [""] + list(_reqs)
+            req_label = "Satisfies Inspection requirement *" if inspection_tir else "Satisfies Inspection requirement (optional)"
+            sel_req = st.selectbox(req_label, req_options,
+                                   format_func=lambda k: _reqs[k] if k else "—") if _reqs else ""
             if st.form_submit_button("Issue Service Request", type="primary"):
                 try:
+                    if inspection_tir and not sel_req:
+                        st.error("Select the Inspection preparation requirement before issuing this Service Request.")
+                        return
                     if not phone_is_valid(contact):
                         st.error("Contact / Phone must contain digits only.")
                         return
