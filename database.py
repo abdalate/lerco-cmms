@@ -6261,24 +6261,15 @@ def _plan_groups(extra_sql="", params=()):
             it["notes"] = r["notes"]
         if r["wr_no"] and r["wr_no"] not in ("PENDING",) and r["wr_no"] not in it["wr_nos"]:
             it["wr_nos"].append(r["wr_no"])
-    refs = list(items)
-    all_nos = {no for item in items.values() for no in item["wr_nos"]}
-    clauses, params = [], []
-    if all_nos:
-        clauses.append("doc_no IN (" + ",".join("?" for _ in all_nos) + ")")
-        params.extend(all_nos)
-    if refs:
-        clauses.append("plan_ref IN (" + ",".join("?" for _ in refs) + ")")
-        params.extend(refs)
     linked = query(
-        "SELECT doc_no, plan_ref, status, reject_reason FROM work_requests WHERE "
-        + " OR ".join(clauses), tuple(params)
-    ) if clauses else []
+        "SELECT doc_no, plan_ref, status, reject_reason FROM work_requests"
+    )
     statuses = {row["doc_no"]: row for row in linked}
+    for row in linked:
+        item = items.get(row["plan_ref"])
+        if item is not None and row["doc_no"] not in item["wr_nos"]:
+            item["wr_nos"].append(row["doc_no"])
     for item in items.values():
-        for row in linked:
-            if row["plan_ref"] == item["ref"] and row["doc_no"] not in item["wr_nos"]:
-                item["wr_nos"].append(row["doc_no"])
         active = [
             no for no in item["wr_nos"]
             if statuses.get(no, {}).get("status") not in ("CANCELLED", "REJECTED")
