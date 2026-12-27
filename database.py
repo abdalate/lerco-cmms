@@ -2292,6 +2292,25 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
 
 
 
+def sr_inspection_links(doc_no):
+    """Return the Inspection Request and preparation requirement(s) linked to an SR."""
+    sr_rows = query("SELECT wr_no FROM service_requests WHERE doc_no=?", (doc_no,))
+    if not sr_rows or not sr_rows[0].get("wr_no"):
+        return []
+    links = []
+    for row in query(
+        "SELECT doc_no, reqs_json FROM inspection_reports WHERE wr_no=? ORDER BY doc_no",
+        (sr_rows[0]["wr_no"],),
+    ):
+        for requirement in _parse_reqs(row):
+            if requirement.get("doc_no") == doc_no:
+                links.append({
+                    "tir_no": row["doc_no"],
+                    "requirement_id": requirement.get("id") or "—",
+                })
+    return links
+
+
 def accept_sr(doc_no, actor=None, accept=True, note=None):
     """Requester accepts a completed Service Request or returns it with a mandatory reason."""
     _require_daily_workday_type(_today(), actor, "accepting or returning Service Requests")
@@ -2400,6 +2419,8 @@ def add_sr_material(sr_no, stock_no, description, unit, qty, returned=0, actor=N
         raise ValueError("Material description is required")
     if (qty or 0) < 0 or (returned or 0) < 0:
         raise ValueError("Values cannot be negative")
+    if (returned or 0) > (qty or 0):
+        raise ValueError("Returned quantity cannot exceed the recorded quantity")
     with tx() as conn:
         sr = conn.execute("SELECT status FROM service_requests WHERE doc_no=?",
                           (sr_no,)).fetchone()
