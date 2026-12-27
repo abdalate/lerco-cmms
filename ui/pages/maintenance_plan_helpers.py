@@ -64,8 +64,8 @@ def create_maintenance_plan_helpers(
         if not types:
             st.info("No items for this department and plan type.")
             return
-        st.caption("🟦 Planned · 📨 Work Request Sent · 📋 Work Order Issued · 🔧 In Progress · ✅ Completed · ⛔ Rejected · "
-                   "🟥 Overdue, awaiting Planning decision · 🟧 Overdue, retained by Planning decision")
+        st.caption("🟦 Planned · 📨 Work Request Sent · 📋 Work Order Issued · 🔧 In Progress · ✅ Completed · "
+                   "🟥 Overdue")
         for i, (tab, et) in enumerate(zip(st.tabs([t or "Other" for t in types]), types)):
             with tab:
                 _pm_type_table(year, prod, dept, ptype, et, hdr, i)
