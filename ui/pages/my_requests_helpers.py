@@ -121,19 +121,6 @@ def create_my_request_helpers(*, st, db, fmt_status, fmt_cat, NEED_LABELS, dlg_w
                     st.write(recommendation_text or "No recommendations recorded.")
                     if report.get("report_sent_with_recs"):
                         st.info("This report was sent with recommendations.")
-                        if dlg_wr and st.button(
-                            "➕ Raise Work Request for these recommendations",
-                            key=f"tir_followup_wr_{report_no}",
-                            type="primary",
-                        ):
-                            dlg_wr(from_tir={
-                                "doc_no": report["doc_no"],
-                                "report_no": report_no,
-                                "tag_no": report.get("tag_no"),
-                                "equipment_name": report.get("equipment_name"),
-                                "location": report.get("location"),
-                                "recommendations": recommendation_text,
-                            })
                     else:
                         st.caption("This report was sent without recommendations.")
 
