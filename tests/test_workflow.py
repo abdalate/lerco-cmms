@@ -2696,6 +2696,8 @@ def test_annual_plan_completion_waits_for_inspection_report_dispatch(today):
     )
     assert db.pm_status(wr) == "WO"
 
+    db.tir_study(tir, [], "INSP")
+    db.set_tir_status(tir, "O", "INSP")
     db.submit_tir(tir, "Inspection findings", actor="INSP")
     assert db.pm_status(wr) == "O"
 
