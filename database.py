@@ -142,9 +142,10 @@ PLAN_TYPES = {"OVERHAUL": "Overhaul", "PM": "Preventive Maintenance (PM)"}
 # معيار اختيار المعدات للخطة: ساعات التشغيل منذ آخر عمرة + الاهتزاز + حالة التفتيش
 PM_WEIGHTS = {"hours": 0.5, "vib": 0.3, "cond": 0.2}
 VIB_ALARM = 7.1   # mm/s: حد الإنذار الافتراضي للاهتزاز (يُعدَّل هنا)
-PM_SYMBOL = {"PLANNED": "🟦", "REQ": "📨", "WO": "📋", "O": "🔧", "C": "✅", "REJ": "⛔"}
-PM_STATUS_AR = {"PLANNED": "Planned", "REQ": "Work Request Sent", "WO": "Work Order Issued",
-                "O": "In Progress", "C": "Completed", "REJ": "Work Request Rejected"}
+PM_SYMBOL = {"PLANNED": "🟦", "REQ": "📨", "RETURNED": "↩️", "WO": "📋", "O": "🔧", "C": "✅"}
+PM_STATUS_AR = {"PLANNED": "Planned", "REQ": "Work Request Sent",
+                "RETURNED": "Returned for Correction", "WO": "Work Order Issued",
+                "O": "In Progress", "C": "Completed"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS departments(
@@ -5958,6 +5959,8 @@ def pm_status(wr_no, cache=None):
         return "PLANNED"
     if wr[wr_no] in ("CANCELLED", "REJECTED"):
         return "PLANNED"
+    if wr[wr_no] == "RETURNED":
+        return "RETURNED"
     d = docs.get(wr_no, [])
     if not d:
         return "REQ"
