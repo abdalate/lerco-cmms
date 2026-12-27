@@ -310,9 +310,8 @@ def create_maintenance_plan_helpers(
                      wr=it["wr_no"] or "—", loc_s=", ".join(it["locations"]),
                      cancelled_wr=it.get("cancelled_wr_no") or "—",
                      cancel_reason=it.get("cancelled_wr_reason") or "—",
-                     state=((("🟧 " if it["decision"] == "KEPT" else "🟥 ") + "Overdue — ")
-                            if it["unexec"] else f"{db.PM_SYMBOL[it['status']]} ")
-                           + db.PM_STATUS_AR[it["status"]])
+                     state=(f"Overdue — {db.PM_STATUS_AR[it['status']]}" if it["unexec"]
+                             else f"{db.PM_SYMBOL[it['status']]} {db.PM_STATUS_AR[it['status']]}")
                 for it in items]
         sel, detail = record_browser(rows, {"code": "Item Code", "month_ar": "Month", "eq_type": "Equipment Type",
                                             "tags_s": "Equipment", "loc_s": "Location", "plan_ar": "Plan",
@@ -368,8 +367,7 @@ def create_maintenance_plan_helpers(
                         ("Work Request", sel.get("wr") if sel.get("wr") != "—" else None),
                          ("Cancelled Work Request", sel.get("cancelled_wr")),
                          ("Cancellation Reason", sel.get("cancel_reason")),
-                        ("Decision", sel.get("decision")),
-                        ("Planning Note", sel.get("reason")),
+                                                ("Planning Note", sel.get("reason")),
                         ("Notes", sel.get("notes")),
                     ]
                     for start in range(0, len(full_details), 2):
