@@ -308,13 +308,16 @@ def create_maintenance_plan_helpers(
                      plan_ar=db.PLAN_TYPES[it["plan_type"]].split(" (")[0],
                      depts_s=" + ".join(db.plan_dept_en(x) for x in it["depts"]),
                      wr=it["wr_no"] or "—", loc_s=", ".join(it["locations"]),
+                     cancelled_wr=it.get("cancelled_wr_no") or "—",
+                     cancel_reason=it.get("cancelled_wr_reason") or "—",
                      state=((("🟧 " if it["decision"] == "KEPT" else "🟥 ") + "Overdue — ")
                             if it["unexec"] else f"{db.PM_SYMBOL[it['status']]} ")
                            + db.PM_STATUS_AR[it["status"]])
                 for it in items]
         sel, detail = record_browser(rows, {"code": "Item Code", "month_ar": "Month", "eq_type": "Equipment Type",
                                             "tags_s": "Equipment", "loc_s": "Location", "plan_ar": "Plan",
-                                            "depts_s": "Executing Party", "wr": "Work Request", "state": "Status",
+                                            "depts_s": "Executing Party", "wr": "Work Request", "cancelled_wr": "Cancelled WR",
+                                             "cancel_reason": "Cancellation Reason", "state": "Status",
                                             "reason": "Planning Note", "notes": "Notes"},
                                      f"pmi_{year}_{prod}_{dept}_{ptype}", title="Annual Plan Items",
                                      height=_h(len(rows), 380),
@@ -363,6 +366,8 @@ def create_maintenance_plan_helpers(
                         ("Plan Type", sel.get("plan_ar")),
                         ("Executing Departments", sel.get("depts_s")),
                         ("Work Request", sel.get("wr") if sel.get("wr") != "—" else None),
+                         ("Cancelled Work Request", sel.get("cancelled_wr")),
+                         ("Cancellation Reason", sel.get("cancel_reason")),
                         ("Decision", sel.get("decision")),
                         ("Planning Note", sel.get("reason")),
                         ("Notes", sel.get("notes")),
@@ -390,9 +395,14 @@ def create_maintenance_plan_helpers(
                         st.write(sel.get("state") or "—")
                     with decision_col:
                         st.caption("Planning Note")
-                        st.write(sel.get("decision") or "No Planning Note recorded")
+                        st.write(sel.get("reason") or "No Planning Note recorded")
                         st.caption("Work Request")
                         st.write(sel.get("wr") if sel.get("wr") != "—" else "Not submitted")
+                    if sel.get("cancelled_wr") and sel.get("cancelled_wr") != "—":
+                        st.info(f"Previous Work Request {sel['cancelled_wr']} was cancelled by the requester.")
+                        if sel.get("cancel_reason") and sel.get("cancel_reason") != "—":
+                            st.markdown("**Requester Cancellation Reason**")
+                            st.write(sel["cancel_reason"])
                     if sel.get("wr_status") == "RETURNED":
                         st.warning("The Work Request was returned to Production for correction.")
                         if sel.get("wr_reason"):
