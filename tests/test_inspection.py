@@ -283,6 +283,15 @@ def test_inspection_can_only_accept_service_requests_linked_to_its_requirements(
     unrelated_sr = db.create_sr(today, "SCAFFOLD", "Other service", "REF",
                                  wr_no=wr, actor="PLN", executor="Vendor B")
     db.tir_link_req(tir, "R1", linked_sr, "PLN")
+    sr_requesters = {
+        row["doc_no"]: row["requesting_dept"]
+        for row in db.query(
+            "SELECT doc_no, requesting_dept FROM service_requests WHERE doc_no IN (?, ?)",
+            (linked_sr, unrelated_sr),
+        )
+    }
+    assert sr_requesters[linked_sr] == "INSP"
+    assert sr_requesters[unrelated_sr] == "REF"
     for sr in (linked_sr, unrelated_sr):
         db.set_sr_status(
             sr, "C", remarks="Service completed; no separate labor entry", actor="PLN"
@@ -393,6 +402,10 @@ def test_inspection_alone_accepts_work_orders_linked_to_its_requirements(today):
         actor="PLN", requesting_dept="REF", tag_no="V-1",
     )
     db.tir_link_req(tir, "R1", wo, "PLN")
+    wo_requester = db.query(
+        "SELECT requesting_dept FROM jobs WHERE doc_no=?", (wo,)
+    )[0]["requesting_dept"]
+    assert wo_requester == "INSP"
     db.set_stock_checked(wo, True, "M")
     db.set_job_status(
         wo, "C", 100,
