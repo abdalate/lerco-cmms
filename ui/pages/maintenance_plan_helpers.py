@@ -10,7 +10,8 @@ def create_maintenance_plan_helpers(
 
     DUE_COLS = {"code": "Item Code", "month_ar": "Month", "eq_type": "Equipment Type", "tags_s": "Equipment",
                 "loc_s": "Location", "plan_ar": "Plan", "depts_s": "Executing Party",
-                "state_ar": "Status", "reason": "Retention Reason", "notes": "Notes"}
+                "state_ar": "Status", "wr_reason": "Return Reason",
+                "reason": "Retention Reason", "notes": "Notes"}
 
     def _pm_type_table(year, prod, dept, ptype, etype, hdr, idx):
         grid = cdb("plan_grid", year, prod, dept, ptype, etype)
@@ -203,14 +204,14 @@ def create_maintenance_plan_helpers(
     def _due_rows(items):
         out = []
         for it in items:
-            if it["state"] == "SENT":
+            if it.get("wr_status") == "RETURNED":
+                state = f"Returned {it['wr_no']} — awaiting requester correction"
+            elif it["state"] == "SENT":
                 state = f"Submitted {it['wr_no']} {db.PM_SYMBOL[it['status']]}"
             elif it["state"] == "OVERDUE":
                 state = f"Overdue by {it['late']} month(s)"
             else:
                 state = "Due"
-            if it.get("rejected_wr"):
-                state += f" (rejected {it['rejected_wr']} — resubmit)"
             if it.get("unexec"):
                 state += " · 🟧 Retained by Planning decision" if it.get("decision") == "KEPT" \
                     else " · 🟥 Overdue — awaiting decision"
@@ -218,6 +219,7 @@ def create_maintenance_plan_helpers(
                             plan_ar=db.PLAN_TYPES[it["plan_type"]].split(" (")[0],
                             tags_s=", ".join(it["tags"]), depts_s=" + ".join(
                                 db.plan_dept_en(x) for x in it["depts"]), state_ar=state,
+                            wr_reason=it.get("wr_reason") or "—",
                             loc_s=", ".join(it["locations"])))
         return out
 
@@ -372,7 +374,7 @@ def create_maintenance_plan_helpers(
                                 st.write(value if value not in (None, "") else "—")
 
                 status_tab, documents_tab, history_tab = st.tabs(
-                    ["Status", "Related Documents", "Plan History"]
+                    ["Status", "Related Documents", "Planning Decisions"]
                 )
                 with status_tab:
                     st.markdown("**Current Status**")
@@ -390,6 +392,11 @@ def create_maintenance_plan_helpers(
                         st.write(sel.get("decision") or "No retention decision")
                         st.caption("Work Request")
                         st.write(sel.get("wr") if sel.get("wr") != "—" else "Not submitted")
+                    if sel.get("wr_status") == "RETURNED":
+                        st.warning("The Work Request was returned to Production for correction.")
+                        if sel.get("wr_reason"):
+                            st.markdown("**Return Reason**")
+                            st.write(sel["wr_reason"])
                     if sel.get("unexec"):
                         if sel.get("decision") == "KEPT":
                             st.info("This overdue item was retained in the approved plan.")
