@@ -1664,6 +1664,9 @@ def cancel_returned_wr(doc_no, actor, reason):
             "UPDATE work_requests SET status='CANCELLED', reject_reason=? WHERE doc_no=?",
             (reason.strip(), doc_no),
         )
+        # Release only the active document pointer. The cancelled WR and its
+        # permanent plan_code remain intact in the document history.
+        conn.execute("UPDATE plan_items SET wr_no=NULL WHERE wr_no=?", (doc_no,))
         log_event(conn, doc_no, "WR_CANCELLED", actor, reason.strip())
 
 
@@ -5916,32 +5919,51 @@ def pm_equipment(dept):
 
 
 def pm_status_cache():
-    """حالات كل طلبات العمل ومستنداتها بثلاثة استعلامات فقط (بدل ثلاثة لكل بند)."""
-    wr = {r["doc_no"]: r["status"] for r in query("SELECT doc_no, status FROM work_requests")}
+    """حالات WR ومستنداته التابعة؛ لا يكتمل البند قبل قبول WO/SR وإرسال تقارير التفتيش."""
+    wr = {r["doc_no"]: r["status"] for r in query(
+        "SELECT doc_no, status FROM work_requests"
+    )}
     docs = {}
-    for j in query("SELECT wr_no, status, progress FROM jobs WHERE wr_no IS NOT NULL"):
-        docs.setdefault(j["wr_no"], []).append((j["status"], j["progress"] or 0))
-    for s_ in query("SELECT wr_no, status FROM service_requests WHERE wr_no IS NOT NULL"):
-        docs.setdefault(s_["wr_no"], []).append((s_["status"], 0))
+    for j in query(
+        "SELECT wr_no, status, progress, accepted_date, auto_closed_at "
+        "FROM jobs WHERE wr_no IS NOT NULL"
+    ):
+        status = j["status"]
+        if status == "C" and not (j.get("accepted_date") or j.get("auto_closed_at")):
+            status = "O"
+        docs.setdefault(j["wr_no"], []).append((status, j["progress"] or 0))
+    for sr in query(
+        "SELECT wr_no, status, accepted_date FROM service_requests WHERE wr_no IS NOT NULL"
+    ):
+        status = sr["status"]
+        if status == "C" and not sr.get("accepted_date"):
+            status = "O"
+        docs.setdefault(sr["wr_no"], []).append((status, 0))
+    for tir in query(
+        "SELECT wr_no, status, sent_at FROM inspection_reports WHERE wr_no IS NOT NULL"
+    ):
+        # Parent Inspection Request is complete only after Planning has sent every
+        # independent report. Submitted-but-undispatched reports are not complete.
+        status = tir["status"] if tir["status"] != "C" or tir.get("sent_at") else "O"
+        docs.setdefault(tir["wr_no"], []).append((status, 0))
     return wr, docs
 
 
 def pm_status(wr_no, cache=None):
-    """حالة البند من طلب العمل ومستنداته: مخطط / طلب / أمر / قيد التنفيذ / مكتمل.
-    مرّر cache=pm_status_cache() عند الحساب لعدة بنود."""
+    """حالة بند الخطة من طلبه ومستنداته التابعة."""
     if not wr_no or wr_no == "PENDING":
         return "PLANNED"
     wr, docs = cache or pm_status_cache()
     if wr_no not in wr:
         return "PLANNED"
-    if wr[wr_no] == "REJECTED":
-        return "REJ"
+    if wr[wr_no] in ("CANCELLED", "REJECTED"):
+        return "PLANNED"
     d = docs.get(wr_no, [])
     if not d:
         return "REQ"
-    if all(s_ == "C" for s_, _ in d):
+    if all(status == "C" for status, _ in d):
         return "C"
-    if any(s_ == "O" or p > 0 for s_, p in d):
+    if any(status == "O" or progress > 0 for status, progress in d):
         return "O"
     return "WO"
 
@@ -6216,7 +6238,8 @@ def _plan_groups(extra_sql="", params=()):
         it = items.setdefault(ref, {
             "ref": ref, "year": r["year"], "month": r["month"], "prod_dept": r["prod_dept"],
             "eq_type": r["eq_type"] or "", "plan_type": r["plan_type"], "tags": [],
-            "locations": [], "depts": [], "notes": "", "wr_no": None, "code": None,
+            "locations": [], "depts": [], "notes": "", "wr_no": None, "wr_nos": [],
+            "wr_status": None, "wr_reason": "", "wr_conflict": False, "code": None,
             "decision": None, "reason": ""})
         if r["decision"] and not it["decision"]:
             it["decision"], it["reason"] = r["decision"], r["decision_note"] or ""
@@ -6230,8 +6253,27 @@ def _plan_groups(extra_sql="", params=()):
             it["depts"].append(r["dept"])
         if r["notes"] and not it["notes"]:
             it["notes"] = r["notes"]
-        if r["wr_no"] and r["wr_no"] != "PENDING":
-            it["wr_no"] = r["wr_no"]
+        if r["wr_no"] and r["wr_no"] not in ("PENDING",) and r["wr_no"] not in it["wr_nos"]:
+            it["wr_nos"].append(r["wr_no"])
+    all_nos = {no for item in items.values() for no in item["wr_nos"]}
+    statuses = {
+        row["doc_no"]: row for row in query(
+            "SELECT doc_no, status, reject_reason FROM work_requests "
+            "WHERE doc_no IN (" + ",".join("?" for _ in all_nos) + ")",
+            tuple(all_nos),
+        )
+    } if all_nos else {}
+    for item in items.values():
+        active = [
+            no for no in item["wr_nos"]
+            if statuses.get(no, {}).get("status") not in ("CANCELLED", "REJECTED")
+        ]
+        item["wr_conflict"] = len(active) > 1
+        item["wr_no"] = active[0] if active else None
+        if item["wr_no"]:
+            row = statuses.get(item["wr_no"], {})
+            item["wr_status"] = row.get("status")
+            item["wr_reason"] = row.get("reject_reason") or ""
     return items
 
 
@@ -6245,11 +6287,7 @@ def plan_due_items(prod_dept=None, on_date=None):
         sql += " AND i.prod_dept=?"
         par.append(prod_dept)
     out, pc = [], pm_status_cache()
-    rejected = {r["doc_no"] for r in query("SELECT doc_no FROM work_requests WHERE status='REJECTED'")}
     for it in _plan_groups(sql, par).values():
-        it["rejected_wr"] = None
-        if it["wr_no"] in rejected:        # رفض التخطيط الطلب: يُعاد إرساله من الإنتاج
-            it["rejected_wr"], it["wr_no"] = it["wr_no"], None
         it["late"] = cur - (it["year"] * 12 + it["month"])
         it["state"] = "SENT" if it["wr_no"] else ("OVERDUE" if it["late"] > 0 else "DUE")
         it["status"] = pm_status(it["wr_no"], pc) if it["wr_no"] else "PLANNED"
@@ -6272,14 +6310,29 @@ def plan_send_wr(ref, actor, note=None):
         raise ValueError("This item is not yet due (due date is the first day of the month), or the item does not exist")
     if it["wr_no"]:
         raise ValueError(f"A Work Request has already been submitted for this item ({it['wr_no']})")
+    if it.get("wr_conflict"):
+        raise ValueError("Multiple active Work Requests are linked to this plan item; Planning review is required")
     year, month, key = int(parts[0]), int(parts[-1]), "|".join(parts[2:-1])
     where = (" WHERE year=? AND prod_dept=? AND month=? AND"
              " COALESCE(item_key, 'E'||equipment_id||'|'||plan_type)=?")
     par = (year, prod, month, key)
-    with tx() as conn:       # حجز البند حتى لا يصدر له طلبان
-        if conn.execute("UPDATE plan_items SET wr_no='PENDING'" + where +
-                        " AND (wr_no IS NULL OR wr_no IN (SELECT doc_no FROM work_requests"
-                        " WHERE status='REJECTED'))", par).rowcount == 0:
+    with tx() as conn:       # تحقق من المستندات النشطة ثم احجز جميع صفوف البند
+        active = conn.execute(
+            "SELECT doc_no FROM work_requests WHERE plan_ref=? "
+            "AND status NOT IN ('CANCELLED','REJECTED') ORDER BY created_at, doc_no",
+            (ref,),
+        ).fetchall()
+        if active:
+            raise ValueError(
+                f"A Work Request is already active for this item ({active[0]['doc_no']})"
+            )
+        changed = conn.execute(
+            "UPDATE plan_items SET wr_no='PENDING'" + where +
+            " AND (wr_no IS NULL OR wr_no IN (SELECT doc_no FROM work_requests "
+            "WHERE status IN ('CANCELLED','REJECTED')))",
+            par,
+        ).rowcount
+        if changed == 0:
             raise ValueError("A Work Request has already been submitted for this item")
     try:
         internal = [x for x in it["depts"] if x in ("M", "E", "I")]
@@ -6302,8 +6355,7 @@ def plan_send_wr(ref, actor, note=None):
                          (no,) + par)
     except Exception:
         with tx() as conn:
-            conn.execute("UPDATE plan_items SET wr_no=?" + where + " AND wr_no='PENDING'",
-                         (it["rejected_wr"],) + par)
+            conn.execute("UPDATE plan_items SET wr_no=NULL" + where + " AND wr_no='PENDING'", par)
         raise
     return no
 
