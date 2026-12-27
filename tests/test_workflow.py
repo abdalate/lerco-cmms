@@ -2524,3 +2524,88 @@ def test_timeline_records_authenticated_department_username(today):
         assert events[-1]["actor"] == "Refinery Supervisor [ref.supervisor] — REF"
     finally:
         db.set_event_actor_identity(None, None, None)
+
+def test_inspection_linked_service_request_has_inspection_acceptance_and_links(today):
+    set_normal_workday(today)
+    wr = db.create_wr(
+        today, "REF", "M", "Prepare equipment for inspection",
+        tag_no="SR-TIR-LINK-01", actor="REF",
+    )
+    tir = db.create_tir(today, wr, "Visual inspection", actor="PLN")
+    db.tir_study(
+        tir, [{"kind": "SCAFFOLD", "detail": "Access platform"}], actor="INSP"
+    )
+    sr = db.create_sr(
+        today, "OTHER", "Provide access platform", wr_no=wr,
+        actor="PLN", executor="Scaffolding Contractor",
+        tag_no="SR-TIR-LINK-01",
+    )
+    db.tir_link_req(tir, "R1", sr, actor="PLN")
+
+    assert db.sr_inspection_links(sr) == [
+        {"tir_no": tir, "requirement_id": "R1"}
+    ]
+    assert db.query(
+        "SELECT requesting_dept FROM service_requests WHERE doc_no=?", (sr,)
+    )[0]["requesting_dept"] == "INSP"
+
+    db.set_sr_status(
+        sr, "C", remarks="Access platform installed", actor="PLN"
+    )
+    with pytest.raises(ValueError, match="Only the requesting department"):
+        db.accept_sr(sr, "REF", True)
+
+    db.accept_sr(sr, "INSP", False, "Access platform needs a guardrail")
+    returned = db.query(
+        "SELECT status, accepted_date FROM service_requests WHERE doc_no=?", (sr,)
+    )[0]
+    assert returned["status"] == "O"
+    assert returned["accepted_date"] is None
+    assert any(
+        event["event"] == "SR_RETURNED"
+        and event["actor"] == "INSP"
+        and event["note"] == "Access platform needs a guardrail"
+        for event in db.timeline(sr)
+    )
+
+    db.set_sr_status(
+        sr, "C", remarks="Guardrail installed", actor="PLN"
+    )
+    db.accept_sr(sr, "INSP", True)
+    accepted = db.query(
+        "SELECT accepted_by, accepted_date FROM service_requests WHERE doc_no=?",
+        (sr,),
+    )[0]
+    assert accepted["accepted_by"] == "INSP"
+    assert accepted["accepted_date"]
+
+
+def test_service_request_returned_material_cannot_exceed_quantity(today):
+    set_normal_workday(today)
+    wr = db.create_wr(
+        today, "REF", "M", "Service material quantity validation",
+        tag_no="SR-MAT-RETURN-01", actor="REF",
+    )
+    sr = db.create_sr(
+        today, "OTHER", "External service", wr_no=wr,
+        actor="PLN", executor="Service Contractor",
+        tag_no="SR-MAT-RETURN-01",
+    )
+
+    with pytest.raises(ValueError, match="Returned quantity cannot exceed"):
+        db.add_sr_material(
+            sr, "MAT-RETURN-01", "Consumable material", "kg",
+            qty=2, returned=3, actor="PLN",
+        )
+    assert not db.query("SELECT 1 FROM sr_materials WHERE sr_no=?", (sr,))
+
+    db.add_sr_material(
+        sr, "MAT-RETURN-01", "Consumable material", "kg",
+        qty=2, returned=2, actor="PLN",
+    )
+    material = db.query(
+        "SELECT qty, returned FROM sr_materials WHERE sr_no=?", (sr,)
+    )[0]
+    assert material["qty"] == 2
+    assert material["returned"] == 2
+
