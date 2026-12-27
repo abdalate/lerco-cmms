@@ -2345,11 +2345,15 @@ def accept_sr(doc_no, actor=None, accept=True, note=None):
                 actor == "PLN" if sr["requesting_dept"] == "OTH"
                 else actor == sr["requesting_dept"]
             )
+        if actor == "INSP" and not linked_to_inspection:
+            raise ValueError(
+                "Inspection may do so only for a Service Request linked to its inspection requirements"
+            )
         if not actor or not authorized_requester:
             if linked_to_inspection:
                 raise ValueError(
-                    "Only Inspection can accept or return this Service Request because it is linked "
-                    "to an Inspection preparation requirement"
+                    "Only the requesting department can accept or return this Service Request; "
+                    "for an Inspection-linked Service Request, only Inspection may do so"
                 )
             raise ValueError(
                 "Only the requesting department can accept or return this Service Request"
