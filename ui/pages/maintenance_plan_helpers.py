@@ -311,7 +311,7 @@ def create_maintenance_plan_helpers(
                      cancelled_wr=it.get("cancelled_wr_no") or "—",
                      cancel_reason=it.get("cancelled_wr_reason") or "—",
                      state=(f"Overdue — {db.PM_STATUS_AR[it['status']]}" if it["unexec"]
-                             else f"{db.PM_SYMBOL[it['status']]} {db.PM_STATUS_AR[it['status']]}")
+                             else f"{db.PM_SYMBOL[it['status']]} {db.PM_STATUS_AR[it['status']]}"))
                 for it in items]
         sel, detail = record_browser(rows, {"code": "Item Code", "month_ar": "Month", "eq_type": "Equipment Type",
                                             "tags_s": "Equipment", "loc_s": "Location", "plan_ar": "Plan",
