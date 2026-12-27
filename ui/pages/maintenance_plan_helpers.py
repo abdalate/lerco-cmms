@@ -270,7 +270,7 @@ def create_maintenance_plan_helpers(
                 ("Request Submitted", sum(1 for i in its if i["state"] == "SENT"), "Plan items with a work request submitted", "", "check"),
             ])
         due = [dict(r, prod_s=db.dept_en(r["prod_dept"])) for r in _due_rows(
-            [i for p in PROD for i in cdb("plan_due_items", p)])]
+            [i for p in PROD for i in cdb("plan_due_items", p) if i["status"] != "C"])]
         if not due:
             st.success("No due plan items to follow up.")
             return
