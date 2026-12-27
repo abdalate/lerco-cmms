@@ -6246,6 +6246,7 @@ def _plan_groups(extra_sql="", params=()):
             "eq_type": r["eq_type"] or "", "plan_type": r["plan_type"], "tags": [],
             "locations": [], "depts": [], "notes": "", "wr_no": None, "wr_nos": [],
             "wr_status": None, "wr_reason": "", "wr_conflict": False, "code": None,
+            "cancelled_wr_no": None, "cancelled_wr_reason": "", "cancelled_wr_nos": [],
             "decision": None, "reason": ""})
         if r["decision"] and not it["decision"]:
             it["decision"], it["reason"] = r["decision"], r["decision_note"] or ""
@@ -6262,7 +6263,8 @@ def _plan_groups(extra_sql="", params=()):
         if r["wr_no"] and r["wr_no"] not in ("PENDING",) and r["wr_no"] not in it["wr_nos"]:
             it["wr_nos"].append(r["wr_no"])
     linked = query(
-        "SELECT doc_no, plan_ref, status, reject_reason FROM work_requests"
+        "SELECT doc_no, plan_ref, status, reject_reason, created_at FROM work_requests "
+        "ORDER BY created_at, doc_no"
     )
     statuses = {row["doc_no"]: row for row in linked}
     for row in linked:
@@ -6280,6 +6282,16 @@ def _plan_groups(extra_sql="", params=()):
             row = statuses.get(item["wr_no"], {})
             item["wr_status"] = row.get("status")
             item["wr_reason"] = row.get("reject_reason") or ""
+        cancelled = [
+            no for no in item["wr_nos"]
+            if statuses.get(no, {}).get("status") == "CANCELLED"
+        ]
+        item["cancelled_wr_nos"] = cancelled
+        if cancelled:
+            item["cancelled_wr_no"] = cancelled[-1]
+            item["cancelled_wr_reason"] = (
+                statuses.get(cancelled[-1], {}).get("reject_reason") or ""
+            )
     return items
 
 
@@ -6479,30 +6491,43 @@ def _backfill_plan_codes(conn):
 # (لا ترحيل ولا إلغاء). يبقى البند في مكانه ويظهر بسببه في الجدول وقوائم المتابعة.
 # ----------------------------------------------------------------------------
 def plan_unexecuted(prod_dept=None):
-    """البنود التي مضى شهرها ولم تكتمل، ومعها قرار التخطيط وسببه إن وُجد."""
+    """البنود التي مضى شهرها ولم تكتمل."""
     return [i for i in plan_due_items(prod_dept) if i["unexec"]]
 
 
-def plan_keep(code, reason, actor):
-    """يسجل قرار التخطيط: البند غير المنفذ يبقى في خطته مع السبب (يمكن تحديث السبب لاحقاً)."""
+def plan_add_note(code, note, actor):
+    """يسجل ملاحظة متابعة من Planning دون تأجيل البند أو تغيير حالته."""
     if actor != "PLN":
-        raise ValueError("Only Planning & Programming can decide on overdue plan items")
-    _require_daily_workday_type(_today(), actor, "recording annual-plan retention decisions")
-    reason = " ".join((reason or "").split())
-    if not reason:
-        raise ValueError("Enter a retention reason — required")
-    if not any(i["code"] == code for i in plan_unexecuted()):
-        raise ValueError("This item is not overdue (its month has not elapsed or it is already complete)")
+        raise ValueError("Only Planning & Programming can record annual-plan notes")
+    _require_daily_workday_type(_today(), actor, "recording annual-plan notes")
+    note = " ".join((note or "").split())
+    if not note:
+        raise ValueError("Enter a Planning Note — required")
     with tx() as conn:
-        conn.execute("UPDATE plan_items SET decision='KEPT', decision_note=? WHERE plan_code=?",
-                     (reason, code))
-        log_event(conn, code, "PLAN_KEPT", actor, reason)
+        exists = conn.execute(
+            "SELECT 1 FROM plan_items WHERE plan_code=? LIMIT 1", (code,)
+        ).fetchone()
+        if not exists:
+            raise ValueError("Annual plan item does not exist")
+        conn.execute(
+            "UPDATE plan_items SET decision='NOTE', decision_note=? WHERE plan_code=?",
+            (note, code),
+        )
+        log_event(conn, code, "PLAN_NOTE", actor, note)
+
+
+def plan_keep(code, reason, actor):
+    """Compatibility wrapper: old retention action now records a Planning Note."""
+    return plan_add_note(code, reason, actor)
 
 
 def plan_events(code):
-    """سجل قرارات البند (من قرر ومتى ولماذا)."""
-    return query("SELECT ts, actor, note FROM events WHERE doc_no=? AND event='PLAN_KEPT'"
-                 " ORDER BY id", (code,))
+    """سجل ملاحظات وقرارات التخطيط السابقة للبند."""
+    return query(
+        "SELECT ts, actor, note, event FROM events WHERE doc_no=? "
+        "AND event IN ('PLAN_NOTE','PLAN_KEPT') ORDER BY id",
+        (code,),
+    )
 
 
 # ----------------------------------------------------------------------------
