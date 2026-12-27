@@ -2683,7 +2683,7 @@ def test_annual_plan_completion_waits_for_inspection_report_dispatch(today):
         today, wr, "Annual plan inspection", actor="PLN",
         types=["VISUAL"], reason="PLAN",
     )
-    assert db.pm_status(wr) == "O"
+    assert db.pm_status(wr) == "WO"
 
     db.submit_tir(tir, "Inspection findings", actor="INSP")
     assert db.pm_status(wr) == "O"
