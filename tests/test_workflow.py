@@ -2609,3 +2609,84 @@ def test_service_request_returned_material_cannot_exceed_quantity(today):
     assert material["qty"] == 2
     assert material["returned"] == 2
 
+
+
+def test_annual_plan_return_cancel_and_manual_resubmission_keep_document_history(today):
+    equipment_id = db.save_equipment(
+        "PLAN-LIFECYCLE-01", "Annual plan lifecycle equipment", "Test Area"
+    )
+    plan_code = "AP-LIFECYCLE-01"
+    item_key = "PUMP|1"
+    with db.tx() as conn:
+        conn.execute(
+            "INSERT INTO plan_items(year, prod_dept, dept, plan_type, equipment_id, "
+            "month, notes, item_key, plan_code) VALUES(?,?,?,?,?,?,?,?,?)",
+            (today.year, "REF", "M", "PM", equipment_id, today.month,
+             "Lifecycle test", item_key, plan_code),
+        )
+    ref = f"{today.year}|REF|{item_key}|{today.month}"
+
+    first_wr = db.plan_send_wr(ref, "REF")
+    db.wr_review(first_wr, "RETURN", "PLN", "Clarify inspection scope")
+
+    returned = next(
+        item for item in db.plan_due_items("REF", today)
+        if item["ref"] == ref
+    )
+    assert returned["state"] == "SENT"
+    assert returned["wr_no"] == first_wr
+    assert returned["wr_status"] == "RETURNED"
+    assert returned["wr_reason"] == "Clarify inspection scope"
+
+    db.cancel_returned_wr(first_wr, "REF", "Work no longer required")
+    due = next(
+        item for item in db.plan_due_items("REF", today)
+        if item["ref"] == ref
+    )
+    assert due["state"] == "DUE"
+    assert due["wr_no"] is None
+
+    history = db.plan_code_docs(plan_code)
+    assert any(row["doc_no"] == first_wr and row["status"] == "CANCELLED"
+               for row in history)
+
+    second_wr = db.plan_send_wr(ref, "REF")
+    assert second_wr != first_wr
+    assert db.query(
+        "SELECT plan_code, plan_ref FROM work_requests WHERE doc_no=?",
+        (second_wr,),
+    )[0] == {"plan_code": plan_code, "plan_ref": ref}
+    history = db.plan_code_docs(plan_code)
+    assert {row["doc_no"] for row in history if row["kind"] == "Work Request"} == {
+        first_wr, second_wr
+    }
+    active = db.query(
+        "SELECT doc_no FROM work_requests WHERE plan_ref=? "
+        "AND status NOT IN ('CANCELLED','REJECTED')",
+        (ref,),
+    )
+    assert [row["doc_no"] for row in active] == [second_wr]
+
+
+def test_annual_plan_completion_waits_for_inspection_report_dispatch(today):
+    wr = db.create_wr(
+        today, "REF", "M", "Annual plan inspection completion",
+        tag_no="PLAN-INSP-COMPLETE-01", actor="REF",
+    )
+    plan_code = "AP-INSP-COMPLETE-01"
+    with db.tx() as conn:
+        conn.execute(
+            "UPDATE work_requests SET plan_code=? WHERE doc_no=?",
+            (plan_code, wr),
+        )
+    tir = db.create_tir(
+        today, wr, "Annual plan inspection", actor="PLN",
+        types=["VISUAL"], reason="PLAN",
+    )
+    assert db.pm_status(wr) == "O"
+
+    db.submit_tir(tir, "Inspection findings", actor="INSP")
+    assert db.pm_status(wr) == "O"
+
+    db.tir_send(tir, "PLN")
+    assert db.pm_status(wr) == "C"
