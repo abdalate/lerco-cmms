@@ -2660,6 +2660,17 @@ def test_annual_plan_return_cancel_and_manual_resubmission_keep_document_history
     assert {row["doc_no"] for row in history if row["kind"] == "Work Request"} == {
         first_wr, second_wr
     }
+    # The permanent plan_ref must still reveal an active WR if a legacy or
+    # inconsistent plan_items pointer is missing.
+    with db.tx() as conn:
+        conn.execute("UPDATE plan_items SET wr_no=NULL WHERE plan_code=?", (plan_code,))
+    linked = next(
+        item for item in db.plan_due_items("REF", today)
+        if item["ref"] == ref
+    )
+    assert linked["wr_no"] == second_wr
+    with pytest.raises(ValueError, match="already been submitted"):
+        db.plan_send_wr(ref, "REF")
     active = db.query(
         "SELECT doc_no FROM work_requests WHERE plan_ref=? "
         "AND status NOT IN ('CANCELLED','REJECTED')",
