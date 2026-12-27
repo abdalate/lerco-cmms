@@ -4058,7 +4058,8 @@ def _tir_step(tir):
 def _sr_step(sr):
     if sr["status"] == "C":
         if not sr.get("accepted_date"):
-            return 5, f"Service completed — awaiting requester acceptance ({sr['doc_no']})"
+            owner = "Inspection" if sr.get("requesting_dept") == "INSP" else "requester"
+            return 5, f"Service completed — awaiting {owner} acceptance ({sr['doc_no']})"
         return 6, f"Service accepted ({sr['doc_no']})"
     if sr["status"] == "O":
         return 4, f"Service in progress ({sr['doc_no']})"
@@ -4182,9 +4183,8 @@ def awaiting_count(dept):
         "  ON w.doc_no=j.wr_no WHERE w.requesting_dept=? AND w.status IN ('CONVERTED','SERVICE')"
         "  AND j.status='C' AND j.accepted_date IS NULL AND j.auto_closed_at IS NULL)"
         " + (SELECT COUNT(*) FROM service_requests s WHERE s.status='C' AND s.accepted_date IS NULL"
-        "  AND (s.requesting_dept=? OR s.wr_no IN"
-        "   (SELECT doc_no FROM work_requests WHERE requesting_dept=?))) AS n",
-        (dept, dept, dept))[0]["n"]
+        "  AND s.requesting_dept=?) AS n",
+        (dept, dept))[0]["n"]
 
 
 def new_wo_count(dept):
