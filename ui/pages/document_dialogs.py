@@ -183,7 +183,7 @@ def create_document_dialogs(
             planning_note = st.text_input("Planning Notes")
             notes = st.text_area("Notes", height=60)
             _reqs = {r["tir_no"] + "|" + r["id"]: r["label"] for r in _req_rows}
-            req_options = list(_reqs) if inspection_tir else [""] + list(_reqs)
+            req_options = [""] + list(_reqs)
             req_label = "Satisfies Inspection requirement *" if inspection_tir else "Satisfies Inspection requirement (optional)"
             sel_req = st.selectbox(req_label, req_options,
                                    format_func=lambda k: _reqs[k] if k else "—") if _reqs else ""
