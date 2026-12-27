@@ -255,11 +255,11 @@ def create_technical_inspection_helpers(*, st, tir_form, db, priority_badge, fmt
                         if c[0].button(
                             "📋 Issue Work Order", key=f"tirwo_{no}", use_container_width=True
                         ):
-                            dlg_wo(w[0])
+                            dlg_wo(w[0], inspection_tir=no)
                         if c[1].button(
                             "🚧 Issue Service Request", key=f"tirsr_{no}", use_container_width=True
                         ):
-                            dlg_sr(wr=w[0])
+                            dlg_sr(wr=w[0], inspection_tir=no)
     
         with report_tab:
             st.markdown("**Independent Inspection Reports**")
