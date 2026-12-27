@@ -2270,7 +2270,7 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
                       field="Status", old_value=old_status, new_value=status)
             if status == "C":
                 log_event(conn, doc_no, "SR_COMPLETED", who,
-                          reason or "Service completed — awaiting requester acceptance",
+                          reason or "Service completed — awaiting acceptance",
                           field="Status", old_value=old_status, new_value=status)
             elif status == "P":
                 log_event(conn, doc_no, "SR_PENDING", who, reason,
