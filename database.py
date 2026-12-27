@@ -2352,8 +2352,8 @@ def accept_sr(doc_no, actor=None, accept=True, note=None):
         if not actor or not authorized_requester:
             if linked_to_inspection:
                 raise ValueError(
-                    "Only the requesting department can accept or return this Service Request; "
-                    "for an Inspection-linked Service Request, only Inspection may do so"
+                    "Only Inspection can accept or return this Service Request because it is linked "
+                    "to an Inspection preparation requirement"
                 )
             raise ValueError(
                 "Only the requesting department can accept or return this Service Request"
