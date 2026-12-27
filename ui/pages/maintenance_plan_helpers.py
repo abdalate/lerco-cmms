@@ -11,7 +11,8 @@ def create_maintenance_plan_helpers(
     DUE_COLS = {"code": "Item Code", "month_ar": "Month", "eq_type": "Equipment Type", "tags_s": "Equipment",
                 "loc_s": "Location", "plan_ar": "Plan", "depts_s": "Executing Party",
                 "state_ar": "Status", "wr_reason": "Return Reason",
-                "reason": "Retention Reason", "notes": "Notes"}
+                "cancelled_wr_no": "Cancelled WR", "cancelled_wr_reason": "Cancellation Reason",
+                "reason": "Planning Note", "notes": "Plan Notes"}
 
     def _pm_type_table(year, prod, dept, ptype, etype, hdr, idx):
         grid = cdb("plan_grid", year, prod, dept, ptype, etype)
@@ -212,14 +213,16 @@ def create_maintenance_plan_helpers(
                 state = f"Overdue by {it['late']} month(s)"
             else:
                 state = "Due"
-            if it.get("unexec"):
-                state += " · 🟧 Retained by Planning decision" if it.get("decision") == "KEPT" \
-                    else " · 🟥 Overdue — awaiting decision"
+            if it.get("cancelled_wr_no"):
+                state += f" · Previous request {it['cancelled_wr_no']} cancelled by requester"
             out.append(dict(it, month_ar=f"{db.MONTHS_EN[it['month'] - 1]} {it['year']}",
                             plan_ar=db.PLAN_TYPES[it["plan_type"]].split(" (")[0],
                             tags_s=", ".join(it["tags"]), depts_s=" + ".join(
                                 db.plan_dept_en(x) for x in it["depts"]), state_ar=state,
                             wr_reason=it.get("wr_reason") or "—",
+                            cancelled_wr_no=it.get("cancelled_wr_no") or "—",
+                            cancelled_wr_reason=it.get("cancelled_wr_reason") or "—",
+                            reason=it.get("reason") or "—",
                             loc_s=", ".join(it["locations"])))
         return out
 
@@ -255,10 +258,9 @@ def create_maintenance_plan_helpers(
             st.caption("Only the operating Production department is authorized to submit these requests.")
 
     def _pm_follow_tab():
-        """Planning: monitor items and record decisions for overdue items (retain in the plan with a reason). No documents are issued before a Production request."""
-        st.caption("Planning does not issue a Work Order, Service Request, or Inspection until Work Request(s) are received from the Production department "
-                   "(through Work Request Review). An overdue incomplete item remains in the plan, "
-                   "and Planning records the reason for retaining it.")
+        """Planning: monitor due items and record execution-obstacle notes without changing plan dates or status."""
+        st.caption("Planning records execution constraints here (for example, unavailable spare parts or an external specialist not currently available). "
+                   "These notes inform Production; they do not postpone the item, change its due month, or change its status.")
         for p in PROD:
             its = cdb("plan_due_items", p)
             render_kpi_cards(st, [
@@ -267,33 +269,32 @@ def create_maintenance_plan_helpers(
                 ("Overdue — Unexecuted", sum(1 for i in its if i["unexec"]), "Items still unexecuted after their planned month", "gold", "alert"),
                 ("Request Submitted", sum(1 for i in its if i["state"] == "SENT"), "Plan items with a work request submitted", "", "check"),
             ])
-        un = [dict(r, prod_s=db.dept_en(r["prod_dept"])) for r in _due_rows(
-            [i for p in PROD for i in cdb("plan_due_items", p) if i["unexec"]])]
-        if not un:
-            st.success("No overdue items.")
+        due = [dict(r, prod_s=db.dept_en(r["prod_dept"])) for r in _due_rows(
+            [i for p in PROD for i in cdb("plan_due_items", p)])]
+        if not due:
+            st.success("No due plan items to follow up.")
             return
-        waiting = sum(1 for r in un if r.get("decision") != "KEPT")
-        st.markdown(f"**Overdue Incomplete Items ({len(un)}) — Awaiting Planning Decision:  {waiting}**")
-        sel = pick_multi(un, {"prod_s": "Production", **DUE_COLS}, "pmf", _h(len(un), 360))
+        st.markdown(f"**Due Plan Items for Planning Follow-up ({len(due)})**")
+        sel = pick_multi(due, {"prod_s": "Production", **DUE_COLS}, "pmf", _h(len(due), 420))
         with st.form("pmf_form", clear_on_submit=True, border=False):
-            reason = st.text_input("Retention Reason (required), e.g. shutdown unavailable, awaiting spare parts...")
-            if st.form_submit_button(f"📝 Retain Selected Items with Reason ({len(sel)})", type="primary"):
+            note = st.text_input("Planning Note (required), e.g. spare parts unavailable; specialist company unavailable at present...")
+            if st.form_submit_button(f"📝 Record Planning Note for Selected Items ({len(sel)})", type="primary"):
                 if not sel:
-                    st.error("Select at least one item from the table.")
-                elif not reason.strip():
-                    st.error("Retention reason is required.")
+                    st.error("Select at least one plan item from the table.")
+                elif not note.strip():
+                    st.error("Planning Note is required.")
                 else:
                     errs, ok = [], 0
                     for r in sel:
                         try:
-                            db.plan_keep(r["code"], reason, ROLE)
+                            db.plan_add_note(r["code"], note, ROLE)
                             ok += 1
                         except ValueError as e:
                             errs.append(f"{r['tags_s']}: {e}")
                     for e in errs:
                         st.error(e)
                     if ok:
-                        done(f"Retention reason recorded for {ok} plan item(s)")
+                        done(f"Planning Note recorded for {ok} plan item(s)")
 
     def _pm_items_tab(year, prod, dept, ptype):
         """Plan items by code: search by equipment or code to find the item and all its documents."""
@@ -434,8 +435,8 @@ def create_maintenance_plan_helpers(
                         history_rows = [{
                             "Date / Time": event.get("ts") or "—",
                             "Recorded By": db.dept_en(event.get("actor")) or event.get("actor") or "—",
-                            "Decision": "Retained in Annual Plan",
-                            "Reason": event.get("note") or "—",
+                            "Decision": "Planning Note" if event.get("event") == "PLAN_NOTE" else "Legacy Retention Record",
+                            "Note": event.get("note") or "—",
                         } for event in history]
                         show_df(history_rows, None, _h(len(history_rows), 300))
                     else:
