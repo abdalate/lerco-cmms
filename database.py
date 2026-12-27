@@ -5655,6 +5655,25 @@ def tir_link_req(tir_no, req_id, doc_no, actor=None):
         if not d or d["wr_no"] != t["wr_no"]:
             raise ValueError("The document must be issued on the same Work Request")
         r["doc_no"] = doc_no
+        # A document issued to satisfy an Inspection preparation requirement
+        # belongs to Inspection for requester acceptance, while retaining the
+        # original WR link and requester unchanged.
+        job_row = conn.execute(
+            "SELECT doc_type FROM jobs WHERE doc_no=?", (doc_no,)
+        ).fetchone()
+        if job_row and job_row["doc_type"] == "WO":
+            conn.execute(
+                "UPDATE jobs SET requesting_dept='INSP' WHERE doc_no=?", (doc_no,)
+            )
+        else:
+            sr_row = conn.execute(
+                "SELECT 1 FROM service_requests WHERE doc_no=?", (doc_no,)
+            ).fetchone()
+            if sr_row:
+                conn.execute(
+                    "UPDATE service_requests SET requesting_dept='INSP' WHERE doc_no=?",
+                    (doc_no,),
+                )
         inspection_operations = _parse_inspection_requirements(dict(t))
         reqs_store = {
             "preparations": reqs,
