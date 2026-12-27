@@ -2645,6 +2645,8 @@ def test_annual_plan_return_cancel_and_manual_resubmission_keep_document_history
     )
     assert due["state"] == "DUE"
     assert due["wr_no"] is None
+    assert due["cancelled_wr_no"] == first_wr
+    assert due["cancelled_wr_reason"] == "Work no longer required"
 
     history = db.plan_code_docs(plan_code)
     assert any(row["doc_no"] == first_wr and row["status"] == "CANCELLED"
@@ -2677,6 +2679,53 @@ def test_annual_plan_return_cancel_and_manual_resubmission_keep_document_history
         (ref,),
     )
     assert [row["doc_no"] for row in active] == [second_wr]
+
+
+
+def test_annual_plan_planning_notes_record_obstacles_without_changing_due_state(today):
+    set_normal_workday(today)
+    equipment_id = db.save_equipment(
+        "PLAN-NOTE-01", "Annual plan note equipment", "Test Area"
+    )
+    plan_code = "AP-PLANNING-NOTE-01"
+    item_key = "PUMP|1"
+    with db.tx() as conn:
+        conn.execute(
+            "INSERT INTO plan_items(year, prod_dept, dept, plan_type, equipment_id, "
+            "month, item_key, plan_code) VALUES(?,?,?,?,?,?,?,?)",
+            (today.year, "REF", "M", "PM", equipment_id, today.month,
+             item_key, plan_code),
+        )
+
+    before = next(
+        item for item in db.plan_due_items("REF", today)
+        if item["code"] == plan_code
+    )
+    db.plan_add_note(plan_code, "Spare parts are not available", "PLN")
+    after_first = next(
+        item for item in db.plan_due_items("REF", today)
+        if item["code"] == plan_code
+    )
+    assert after_first["state"] == before["state"]
+    assert after_first["status"] == before["status"]
+    assert after_first["year"] == before["year"]
+    assert after_first["month"] == before["month"]
+    assert after_first["decision"] == "NOTE"
+    assert after_first["reason"] == "Spare parts are not available"
+
+    db.plan_add_note(plan_code, "Specialist company is unavailable this month", "PLN")
+    history = db.plan_events(plan_code)
+    assert [event["event"] for event in history] == ["PLAN_NOTE", "PLAN_NOTE"]
+    assert [event["note"] for event in history] == [
+        "Spare parts are not available",
+        "Specialist company is unavailable this month",
+    ]
+    latest = next(
+        item for item in db.plan_due_items("REF", today)
+        if item["code"] == plan_code
+    )
+    assert latest["state"] == before["state"]
+    assert latest["reason"] == "Specialist company is unavailable this month"
 
 
 def test_annual_plan_completion_waits_for_inspection_report_dispatch(today):
