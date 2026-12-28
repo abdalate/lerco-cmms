@@ -208,7 +208,8 @@ def build_planning_daily_xlsx(report_date, works):
         c = ws.cell(hr, i, h)
         c.font, c.fill, c.alignment = Font(bold=True), HEAD_FILL, CENTER
 
-    wr_state = {"NEW": "New", "STUDY": "Under study", "REJECTED": "Rejected"}
+    wr_state = {"NEW": "New", "STUDY": "Under study", "REJECTED": "Legacy rejected",
+                 "RETURNED": "Returned — awaiting correction", "CANCELLED": "Cancelled"}
     fills = {"WG": PatternFill("solid", fgColor="D9E1F2"),
              "WR": PatternFill("solid", fgColor="F2F2F2")}
     LEFT_COLS = (5, 6, 13)
