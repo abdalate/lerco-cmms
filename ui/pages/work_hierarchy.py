@@ -6,7 +6,9 @@ def create_work_hierarchy_helpers(*, db, fmt_status):
 
     def _wr_label(w):
         """Show requester acceptance as a distinct parent state after execution documents complete."""
-        if w["wr_status"] in ("NEW", "STUDY", "REJECTED", "CLOSED"):
+        if w["wr_status"] in ("NEW", "STUDY", "REJECTED", "RETURNED", "CANCELLED", "CLOSED"):
+            if w["wr_status"] == "RETURNED":
+                return "Returned — awaiting requester correction"
             return db.WR_STATUS.get(w["wr_status"], w["wr_status"])
         children = w.get("children") or []
         if any(
