@@ -54,9 +54,9 @@ def create_work_hierarchy_helpers(*, db, fmt_status):
                         ).strftime("%d-%b-%Y")
                     except ValueError:
                         cancelled_date = str(cancelled_date)
-                    notes = (notes + "\\n" if notes else "") + f"Cancelled on: {cancelled_date}"
+                    notes = (notes + "\n" if notes else "") + f"Cancelled on: {cancelled_date}"
                 if w.get("reject_reason"):
-                    notes = (notes + "\\n" if notes else "") + (
+                    notes = (notes + "\n" if notes else "") + (
                         f"Cancellation reason: {w['reject_reason']}"
                     )
             # Hours are displayed only on the execution document rows below.
