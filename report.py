@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Generate the daily Excel report using the IMD paper-form layout."""
 import re
+from datetime import datetime
 from io import BytesIO
 
 from openpyxl import Workbook, load_workbook
@@ -233,11 +234,22 @@ def build_planning_daily_xlsx(report_date, works):
         state = wr_state.get(w["wr_status"], w["status"])
         party = db.dept_en(w["requesting_dept"]) + (
             f" > {db.dept_en(w['exec_dept'])}" if w["exec_dept"] else "")
-        remarks = (
-            f"{'Cancelled' if w['wr_status'] == 'CANCELLED' else 'Returned' if w['wr_status'] == 'RETURNED' else 'Legacy rejected'}: "
-            f"{w['reject_reason']}"
-            if w["wr_status"] in ("CANCELLED", "RETURNED", "REJECTED") and w["reject_reason"] else ""
-        )
+        remarks_parts = []
+        if w["wr_status"] == "CANCELLED":
+            if w.get("cancelled_date"):
+                try:
+                    cancelled_date = datetime.strptime(
+                        str(w["cancelled_date"])[:10], "%Y-%m-%d"
+                    ).strftime("%d-%b-%Y")
+                except ValueError:
+                    cancelled_date = str(w["cancelled_date"])
+                remarks_parts.append(f"Cancelled on: {cancelled_date}")
+            if w.get("reject_reason"):
+                remarks_parts.append(f"Cancellation reason: {w['reject_reason']}")
+        elif w["wr_status"] in ("RETURNED", "REJECTED") and w.get("reject_reason"):
+            label = "Returned" if w["wr_status"] == "RETURNED" else "Legacy rejected"
+            remarks_parts.append(f"{label}: {w['reject_reason']}")
+        remarks = " | ".join(remarks_parts)
         # The WR value is a roll-up of its child documents. Keep it blank here
         # so exported M/H totals count only the source WO/SR entries once.
         put([n, pad + w["key"], "WR", w["key"], w["equip"], w["title"], party, state,
