@@ -2817,3 +2817,42 @@ def test_annual_plan_completion_waits_for_inspection_report_dispatch(today):
 
     db.tir_send(tir, "PLN")
     assert db.pm_status(wr) == "C"
+
+
+def test_work_group_progress_uses_work_request_progress_and_excludes_cancelled():
+    requests = [
+        {"wr_status": "CONVERTED", "status": "O", "progress": 60, "children": []},
+        {"wr_status": "CLOSED", "status": "C", "progress": 100, "children": []},
+        {"wr_status": "CANCELLED", "status": "P", "progress": 0, "children": []},
+    ]
+    summary = db._group_summary(requests)
+    assert summary["progress"] == 80
+    assert summary["status"] == "O"
+
+
+def test_work_group_returned_new_and_study_requests_block_completion():
+    complete = {"wr_status": "CLOSED", "status": "C", "progress": 100, "children": []}
+    for state in ("RETURNED", "NEW", "STUDY"):
+        pending = {"wr_status": state, "status": "P", "progress": 0, "children": []}
+        assert db.suggest_group_status([], [complete, pending]) == "P"
+
+
+def test_work_group_cancelled_request_is_excluded_but_does_not_complete_empty_group():
+    cancelled = {"wr_status": "CANCELLED", "status": "P", "progress": 0, "children": []}
+    summary = db._group_summary([cancelled])
+    assert summary["progress"] == 0
+    assert summary["status"] == "P"
+
+
+def test_closed_work_request_is_one_hundred_percent_without_execution_children():
+    request = {
+        "doc_no": "WR-M-26-999", "description": "Accepted work",
+        "doc_date": "2026-12-28", "tag_no": None, "equipment_name": None,
+        "location": None, "requesting_dept": "REF", "exec_dept": "M",
+        "status": "CLOSED", "group_no": "WG-PLN-26-001",
+        "reject_reason": None, "accepted_date": "2026-12-28",
+        "accepted_by": "REF", "notes": None,
+    }
+    entry = db._wr_entry(request, [])
+    assert entry["progress"] == 100
+    assert entry["status"] == "C"
