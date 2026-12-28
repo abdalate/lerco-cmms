@@ -42,9 +42,26 @@ def create_work_hierarchy_helpers(*, db, fmt_status):
         def wr_rows(w, wpad, cpad):
             party = db.dept_en(w["requesting_dept"]) + (
                 f" → {db.dept_en(w['exec_dept'])}" if w["exec_dept"] else "")
+            # Preserve the original WR notes and append cancellation audit details.
+            notes = w.get("notes") or ""
+            if w.get("wr_status") == "CANCELLED":
+                cancelled_date = w.get("cancelled_date")
+                if cancelled_date:
+                    try:
+                        from datetime import datetime
+                        cancelled_date = datetime.strptime(
+                            str(cancelled_date)[:10], "%Y-%m-%d"
+                        ).strftime("%d-%b-%Y")
+                    except ValueError:
+                        cancelled_date = str(cancelled_date)
+                    notes = (notes + "\\n" if notes else "") + f"Cancelled on: {cancelled_date}"
+                if w.get("reject_reason"):
+                    notes = (notes + "\\n" if notes else "") + (
+                        f"Cancellation reason: {w['reject_reason']}"
+                    )
             # Hours are displayed only on the execution document rows below.
             # WR hours are a roll-up of its children and would duplicate those values.
-            row(wpad, "WR", w["key"], w["title"], w.get("notes"), w["equip"], party, _wr_label(w),
+            row(wpad, "WR", w["key"], w["title"], notes, w["equip"], party, _wr_label(w),
                 w["progress"], None, w["start_date"], w["end_date"])
             for c in w["children"]:
                 row(cpad, c["kind"], c["doc_no"], c["description"], c.get("notes"), "", c["party"],
