@@ -5060,7 +5060,9 @@ def planning_daily_report(report_date):
             "start_date": sm["start_date"], "end_date": sm["end_date"],
             "remarks": g["remarks"] or "",
             "wr_list": [e["key"] for e in ents if e["wr_status"] != "REJECTED"],
-            "wrs": [show(e) for e in ents if not wr_hidden(e)], "children": []})
+            # Keep every non-legacy request visible beneath its group, including
+            # previously accepted and cancelled requests, for group traceability.
+            "wrs": [show(e) for e in ents if e["wr_status"] != "REJECTED"], "children": []})
     works.sort(key=lambda x: (x["doc_date"], x["key"]))
     return works
 
