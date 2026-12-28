@@ -4645,7 +4645,8 @@ def _wr_entry(w, ch):
         "equip": equipment_label(w["tag_no"], w["equipment_name"], w["location"]),
         "requesting_dept": w["requesting_dept"], "exec_dept": w["exec_dept"],
         "wr_status": wr_status, "status": overall, "group_no": w["group_no"],
-        "reject_reason": w["reject_reason"], "accepted_date": w.get("accepted_date"),
+        "reject_reason": w["reject_reason"], "cancelled_date": w.get("cancelled_date"),
+        "accepted_date": w.get("accepted_date"),
         "accepted_by": w.get("accepted_by"), "notes": w.get("notes") or "", "children": ch,
         "progress": progress,
         "mh_today": sum(c["mh_today"] for c in ch),
@@ -4921,6 +4922,7 @@ def _apply_daily_work_request_history(work_requests, events):
         status = "NEW"
         reviewed_at = None
         reject_reason = None
+        cancelled_date = None
         accepted_date = None
         accepted_by = None
 
@@ -4948,9 +4950,11 @@ def _apply_daily_work_request_history(work_requests, events):
             elif name == "WR_RESUBMITTED":
                 status = "NEW"
                 reject_reason = None
+                cancelled_date = None
             elif name == "WR_CANCELLED":
                 status = "CANCELLED"
                 reject_reason = event.get("note") or ""
+                cancelled_date = event_day
             elif name == "WR_CONVERTED":
                 status = "CONVERTED"
                 if reviewed_at is None:
@@ -4967,6 +4971,7 @@ def _apply_daily_work_request_history(work_requests, events):
         request["status"] = status
         request["reviewed_at"] = reviewed_at
         request["reject_reason"] = reject_reason
+        request["cancelled_date"] = cancelled_date
         request["accepted_date"] = accepted_date
         request["accepted_by"] = accepted_by
 
