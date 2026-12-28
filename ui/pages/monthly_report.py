@@ -35,14 +35,75 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
             if dept == "ALL-MAINT" else
             f"Maintenance manpower and work-hours report for {db.dept_en(dept)}."
         )
-        start_default = date(today.year, today.month, 1)
-        range_cols = st.columns(2)
-        start_date = range_cols[0].date_input(
-            "From date", value=start_default, key=f"mr_period_start_{dept}"
+        from services.reporting_periods import resolve_reporting_period
+
+        period_type = st.selectbox(
+            "Reporting period",
+            ["Custom date range", "Monthly", "Quarterly", "Half-yearly", "Annual"],
+            index=0,
+            format_func=lambda value: {
+                "Custom date range": "Custom date range",
+                "Monthly": "Monthly",
+                "Quarterly": "Quarterly",
+                "Half-yearly": "Half-yearly",
+                "Annual": "Annual",
+            }[value],
+            key=f"mr_period_type_{dept}",
         )
-        end_date = range_cols[1].date_input(
-            "To date", value=today, key=f"mr_period_end_{dept}"
-        )
+        period_key = period_type.lower().replace(" ", "_")
+        period_year = today.year
+        period_kwargs = {}
+        if period_type != "Custom date range":
+            year_col, selection_col = st.columns(2)
+            period_year = int(year_col.number_input(
+                "Year", min_value=2000, max_value=2100, value=today.year,
+                step=1, key=f"mr_period_year_{dept}_{period_key}",
+            ))
+            period_kwargs["year"] = period_year
+            if period_type == "Monthly":
+                month = int(selection_col.selectbox(
+                    "Month", list(range(1, 13)), index=today.month - 1,
+                    format_func=lambda value: calendar.month_name[value],
+                    key=f"mr_period_month_{dept}",
+                ))
+                period_kwargs["month"] = month
+            elif period_type == "Quarterly":
+                current_quarter = (today.month - 1) // 3 + 1
+                period_kwargs["quarter"] = int(selection_col.selectbox(
+                    "Quarter", [1, 2, 3, 4], index=current_quarter - 1,
+                    format_func=lambda value: f"Q{value}",
+                    key=f"mr_period_quarter_{dept}",
+                ))
+            elif period_type == "Half-yearly":
+                current_half = 1 if today.month <= 6 else 2
+                period_kwargs["half_year"] = int(selection_col.selectbox(
+                    "Half-year", [1, 2], index=current_half - 1,
+                    format_func=lambda value: f"H{value}",
+                    key=f"mr_period_half_{dept}",
+                ))
+        if period_type == "Custom date range":
+            start_default = date(today.year, today.month, 1)
+            range_cols = st.columns(2)
+            start_date = range_cols[0].date_input(
+                "From date", value=start_default, key=f"mr_period_start_{dept}"
+            )
+            end_date = range_cols[1].date_input(
+                "To date", value=today, key=f"mr_period_end_{dept}"
+            )
+            start_date, end_date = resolve_reporting_period(
+                today, "custom", start_date=start_date, end_date=end_date
+            )
+        else:
+            period_map = {
+                "Monthly": "monthly",
+                "Quarterly": "quarterly",
+                "Half-yearly": "half_yearly",
+                "Annual": "annual",
+            }
+            start_date, end_date = resolve_reporting_period(
+                today, period_map[period_type], **period_kwargs
+            )
+            st.caption(f"Selected period: {start_date.isoformat()} to {end_date.isoformat()}")
         if start_date > end_date:
             st.error("The start date must not be later than the end date.")
             return
