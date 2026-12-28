@@ -4656,6 +4656,11 @@ def _wr_entry(w, ch):
 def suggest_group_status(docs, wrs=()):
     """حالة المجموعة مشتقة من طلباتها؛ الملغى خارج نطاق التنفيذ والمرتجع/الجديد يمنع الاكتمال."""
     if not wrs:
+        # Backward-compatible document-only use; group summaries pass their WR rows.
+        if docs and all(x["status"] == "C" and x.get("closed", True) for x in docs):
+            return "C"
+        if any(x["status"] in ("O", "C") or (x.get("progress") or 0) > 0 for x in docs):
+            return "O"
         return "P"
     active_wrs = [w for w in wrs if w.get("wr_status") not in ("CANCELLED", "REJECTED")]
     if any(w.get("wr_status") in ("NEW", "STUDY", "RETURNED") for w in active_wrs):
