@@ -4663,6 +4663,8 @@ def suggest_group_status(docs, wrs=()):
             return "O"
         return "P"
     active_wrs = [w for w in wrs if w.get("wr_status") not in ("CANCELLED", "REJECTED")]
+    if not active_wrs:
+        return "P"
     if any(w.get("wr_status") in ("NEW", "STUDY", "RETURNED") for w in active_wrs):
         return "P"
     if all(
