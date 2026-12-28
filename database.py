@@ -4617,19 +4617,26 @@ def _wr_docs(upto=None, today=None):
 
 
 def _wr_entry(w, ch):
-    """صف طلب عمل مع المستندات الصادرة عليه (children)."""
+    """صف طلب العمل؛ نسبة الطلب مشتقة من مستنداته، مع احترام حالة الطلب الأم."""
+    wr_status = w["status"]
     sts = [c["status"] for c in ch]
-    if not ch:
-        overall = "P"
-    elif all(
-        child.get("status") == "C" and child.get("closed", True)
-        for child in ch
-    ):
-        overall = "C"
-    elif any(s_ in ("O", "C") for s_ in sts):
-        overall = "O"
+    if wr_status == "CLOSED":
+        overall, progress = "C", 100
+    elif wr_status in ("CANCELLED", "REJECTED", "RETURNED", "NEW", "STUDY"):
+        overall, progress = "P", 0
     else:
-        overall = "P"
+        if not ch:
+            overall = "P"
+        elif all(
+            child.get("status") == "C" and child.get("closed", True)
+            for child in ch
+        ):
+            overall = "C"
+        elif any(s_ in ("O", "C") for s_ in sts):
+            overall = "O"
+        else:
+            overall = "P"
+        progress = calc_progress(ch) if ch else 0
     starts = [c["start_date"] for c in ch if c["start_date"]]
     ends = [c["end_date"] for c in ch if c["end_date"]]
     return {
@@ -4637,34 +4644,46 @@ def _wr_entry(w, ch):
         "doc_date": w["doc_date"],
         "equip": equipment_label(w["tag_no"], w["equipment_name"], w["location"]),
         "requesting_dept": w["requesting_dept"], "exec_dept": w["exec_dept"],
-        "wr_status": w["status"], "status": overall, "group_no": w["group_no"],
+        "wr_status": wr_status, "status": overall, "group_no": w["group_no"],
         "reject_reason": w["reject_reason"], "accepted_date": w.get("accepted_date"),
         "accepted_by": w.get("accepted_by"), "notes": w.get("notes") or "", "children": ch,
-        "progress": calc_progress(ch) if ch else 0,
+        "progress": progress,
         "mh_today": sum(c["mh_today"] for c in ch),
         "start_date": min(starts) if starts else None,
         "end_date": max(ends) if overall == "C" and ends else None}
 
 
 def suggest_group_status(docs, wrs=()):
-    """حالة العمل الرئيسي تُؤخذ من الأعمال المرتبطة به (لا تُدخل يدوياً): لا يكتمل إلا إذا
-    اكتملت كل المستندات الصادرة على كل طلباته ولم يبقَ طلب لم يُعالَج. الطلبات المرفوضة
-    لا تُحتسب."""
-    pending = any(w["wr_status"] in ("NEW", "STUDY") for w in wrs)
-    if docs and not pending and all(x["status"] == "C" and x.get("closed", True) for x in docs):
+    """حالة المجموعة مشتقة من طلباتها؛ الملغى خارج نطاق التنفيذ والمرتجع/الجديد يمنع الاكتمال."""
+    if not wrs:
+        return "P"
+    active_wrs = [w for w in wrs if w.get("wr_status") not in ("CANCELLED", "REJECTED")]
+    if any(w.get("wr_status") in ("NEW", "STUDY", "RETURNED") for w in active_wrs):
+        return "P"
+    if all(
+        w.get("wr_status") == "CLOSED"
+        or (w.get("status") == "C" and (w.get("progress") or 0) >= 100)
+        for w in active_wrs
+    ):
         return "C"
-    if any(x["status"] in ("O", "C") or (x.get("progress") or 0) > 0 for x in docs):
+    if any((w.get("progress") or 0) > 0 or w.get("status") == "O" for w in active_wrs):
         return "O"
     return "P"
 
 
 def _group_summary(ents):
-    """الحالة والنسبة والتواريخ المشتقة لعمل رئيسي من كل طلباته (قبل أي إخفاء للعرض)."""
+    """تجميع نسب WR الحالية؛ الطلب الملغى يحتفظ بسجله لكنه لا يدخل في مقام النسبة."""
     docs = [c for e in ents for c in e["children"]]
+    active_wrs = [e for e in ents if e.get("wr_status") not in ("CANCELLED", "REJECTED")]
     status = suggest_group_status(docs, ents)
-    starts = [c["start_date"] for c in docs if c["start_date"]]
-    dones = [c["done_date"] for c in docs if c.get("done_date")]
-    return {"docs": docs, "status": status, "progress": calc_progress(docs),
+    progress = (
+        int(round(sum(int(e.get("progress") or 0) for e in active_wrs) / len(active_wrs)))
+        if active_wrs else 0
+    )
+    active_docs = [c for e in active_wrs for c in e["children"]]
+    starts = [c["start_date"] for c in active_docs if c["start_date"]]
+    dones = [c["done_date"] for c in active_docs if c.get("done_date")]
+    return {"docs": docs, "status": status, "progress": progress,
             "start_date": min(starts) if starts else None,
             "end_date": max(dones) if status == "C" and dones else None}
 
