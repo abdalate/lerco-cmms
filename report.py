@@ -271,8 +271,8 @@ def build_planning_daily_xlsx(report_date, works):
                       "Needs Planning Review=Planning action required ; Complete=requester accepted. "
                       "Completed Work Orders remain "
                       "listed until requester acceptance. Previously closed documents are not listed. "
-                      "A main work's status and Ach. % come from ALL its linked documents (weighted by "
-                      "estimated hours); it is completed only when all of them are completed and accepted. "
+                      "A Work Group's Ach. % is the average of the current progress values of its linked, non-cancelled Work Requests. "
+                      "Cancelled requests remain listed for traceability but are excluded from group progress. "
                       "M/H today is shown only on WO/SR execution rows; parent WR/WG rows are blank "
                       "to avoid double-counting."
             ).font = Font(italic=True, size=9)
