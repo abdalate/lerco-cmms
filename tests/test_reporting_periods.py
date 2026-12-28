@@ -14,16 +14,16 @@ from services.reporting_periods import resolve_reporting_period
         ("quarterly", {"year": 2026, "quarter": 3},
          (date(2026, 7, 1), date(2026, 9, 30))),
         ("half_yearly", {"year": 2026, "half_year": 2},
-         (date(2026, 7, 1), date(2026, 12, 31))),
+         (date(2026, 7, 1), date(2026, 12, 28))),
         ("annual", {"year": 2026},
-         (date(2026, 1, 1), date(2026, 12, 31))),
+         (date(2026, 1, 1), date(2026, 12, 28))),
     ],
 )
 def test_preset_reporting_periods(period_type, kwargs, expected):
     assert resolve_reporting_period(date(2026, 12, 28), period_type, **kwargs) == expected
 
 
-def test_current_month_and_quarter_are_to_date_not_future_projections():
+def test_current_month_quarter_half_year_and_annual_are_to_date():
     today = date(2026, 12, 28)
     assert resolve_reporting_period(
         today, "monthly", year=2026, month=12
@@ -34,6 +34,9 @@ def test_current_month_and_quarter_are_to_date_not_future_projections():
     assert resolve_reporting_period(
         today, "annual", year=2026
     ) == (date(2026, 1, 1), today)
+    assert resolve_reporting_period(
+        today, "half_yearly", year=2026, half_year=2
+    ) == (date(2026, 7, 1), today)
 
 
 def test_custom_reporting_period_is_inclusive_and_unchanged():
