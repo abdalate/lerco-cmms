@@ -31,8 +31,7 @@ def render_planning_daily_report(*, st, date, cached_report, excel_builder, rend
                          file_name=f"Planning_Daily_{d.isoformat()}.xlsx",
                          mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                          type="primary")
-    st.caption("Work Group (if any) ← Work Request ← Work Orders, Service Requests, and Inspections. "
-               "The Work Group has its own status and progress; progress is weighted by estimated duration.")
+    st.caption("Work Group ← Work Request ← Work Orders, Service Requests, and Inspections. Each Work Request supplies its current progress to the group summary; cancelled requests remain listed but are excluded from group progress.")
     if not works:
         st.info("No open jobs on this date.")
         return
