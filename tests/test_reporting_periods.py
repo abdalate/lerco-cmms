@@ -23,6 +23,19 @@ def test_preset_reporting_periods(period_type, kwargs, expected):
     assert resolve_reporting_period(date(2026, 12, 28), period_type, **kwargs) == expected
 
 
+def test_current_month_and_quarter_are_to_date_not_future_projections():
+    today = date(2026, 12, 28)
+    assert resolve_reporting_period(
+        today, "monthly", year=2026, month=12
+    ) == (date(2026, 12, 1), today)
+    assert resolve_reporting_period(
+        today, "quarterly", year=2026, quarter=4
+    ) == (date(2026, 10, 1), today)
+    assert resolve_reporting_period(
+        today, "annual", year=2026
+    ) == (date(2026, 1, 1), today)
+
+
 def test_custom_reporting_period_is_inclusive_and_unchanged():
     start, end = date(2026, 10, 12), date(2026, 11, 7)
     assert resolve_reporting_period(
