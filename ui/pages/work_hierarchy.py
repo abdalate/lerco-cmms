@@ -1,4 +1,5 @@
 """Shared hierarchical row builder for work group and planning reports."""
+from datetime import datetime
 
 
 def create_work_hierarchy_helpers(*, db, fmt_status):
@@ -48,7 +49,6 @@ def create_work_hierarchy_helpers(*, db, fmt_status):
                 cancelled_date = w.get("cancelled_date")
                 if cancelled_date:
                     try:
-                        from datetime import datetime
                         cancelled_date = datetime.strptime(
                             str(cancelled_date)[:10], "%Y-%m-%d"
                         ).strftime("%d-%b-%Y")
