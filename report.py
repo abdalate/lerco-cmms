@@ -232,8 +232,11 @@ def build_planning_daily_xlsx(report_date, works):
         state = wr_state.get(w["wr_status"], w["status"])
         party = db.dept_en(w["requesting_dept"]) + (
             f" > {db.dept_en(w['exec_dept'])}" if w["exec_dept"] else "")
-        remarks = (f"Rejected: {w['reject_reason']}"
-                   if w["wr_status"] == "REJECTED" and w["reject_reason"] else "")
+        remarks = (
+            f"{'Cancelled' if w['wr_status'] == 'CANCELLED' else 'Returned' if w['wr_status'] == 'RETURNED' else 'Legacy rejected'}: "
+            f"{w['reject_reason']}"
+            if w["wr_status"] in ("CANCELLED", "RETURNED", "REJECTED") and w["reject_reason"] else ""
+        )
         # The WR value is a roll-up of its child documents. Keep it blank here
         # so exported M/H totals count only the source WO/SR entries once.
         put([n, pad + w["key"], "WR", w["key"], w["equip"], w["title"], party, state,
