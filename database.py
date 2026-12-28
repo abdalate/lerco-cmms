@@ -6272,12 +6272,19 @@ def _plan_groups(extra_sql="", params=()):
         if item is not None and row["doc_no"] not in item["wr_nos"]:
             item["wr_nos"].append(row["doc_no"])
     for item in items.values():
+        # CLOSED requests remain visible as completed history, but do not block
+        # a new request when a new maintenance need is approved for this item.
         active = [
             no for no in item["wr_nos"]
-            if statuses.get(no, {}).get("status") not in ("CANCELLED", "REJECTED")
+            if statuses.get(no, {}).get("status") not in ("CANCELLED", "REJECTED", "CLOSED")
         ]
+        completed = [
+            no for no in item["wr_nos"]
+            if statuses.get(no, {}).get("status") == "CLOSED"
+        ]
+        item["active_wr_no"] = active[0] if active else None
         item["wr_conflict"] = len(active) > 1
-        item["wr_no"] = active[0] if active else None
+        item["wr_no"] = item["active_wr_no"] or (completed[-1] if completed else None)
         if item["wr_no"]:
             row = statuses.get(item["wr_no"], {})
             item["wr_status"] = row.get("status")
@@ -6326,10 +6333,12 @@ def plan_send_wr(ref, actor, note=None):
     it = next((x for x in plan_due_items(prod) if x["ref"] == ref), None)
     if not it:
         raise ValueError("This item is not yet due (due date is the first day of the month), or the item does not exist")
-    if it["wr_no"]:
-        raise ValueError(f"A Work Request has already been submitted for this item ({it['wr_no']})")
     if it.get("wr_conflict"):
         raise ValueError("Multiple active Work Requests are linked to this plan item; Planning review is required")
+    if it.get("active_wr_no"):
+        raise ValueError(
+            f"A Work Request has already been submitted for this item ({it['active_wr_no']})"
+        )
     year, month, key = int(parts[0]), int(parts[-1]), "|".join(parts[2:-1])
     where = (" WHERE year=? AND prod_dept=? AND month=? AND"
              " COALESCE(item_key, 'E'||equipment_id||'|'||plan_type)=?")
@@ -6337,7 +6346,7 @@ def plan_send_wr(ref, actor, note=None):
     with tx() as conn:       # تحقق من المستندات النشطة ثم احجز جميع صفوف البند
         active = conn.execute(
             "SELECT doc_no FROM work_requests WHERE plan_ref=? "
-            "AND status NOT IN ('CANCELLED','REJECTED') ORDER BY created_at, doc_no",
+            "AND status NOT IN ('CANCELLED','REJECTED','CLOSED') ORDER BY created_at, doc_no",
             (ref,),
         ).fetchall()
         if active:
@@ -6347,7 +6356,7 @@ def plan_send_wr(ref, actor, note=None):
         changed = conn.execute(
             "UPDATE plan_items SET wr_no='PENDING'" + where +
             " AND (wr_no IS NULL OR wr_no IN (SELECT doc_no FROM work_requests "
-            "WHERE status IN ('CANCELLED','REJECTED')))",
+            "WHERE status IN ('CANCELLED','REJECTED','CLOSED')))",
             par,
         ).rowcount
         if changed == 0:
