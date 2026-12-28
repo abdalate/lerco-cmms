@@ -65,4 +65,8 @@ def resolve_reporting_period(
 
     if start > end:
         raise ValueError("The start date must not be later than the end date")
+    # Current reporting periods are month/quarter/half-year/year-to-date,
+    # not projections into future calendar days.
+    if period_type != "custom" and start <= today <= end:
+        end = today
     return start, end
