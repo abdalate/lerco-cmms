@@ -2682,13 +2682,78 @@ def test_annual_plan_return_cancel_and_manual_resubmission_keep_document_history
 
 
 
+def test_annual_plan_closed_work_request_does_not_block_new_request(today):
+    set_normal_workday(today)
+    tag = "PLAN-CLOSED-REISSUE-01"
+    equipment_id = db.save_equipment(
+        tag, "Annual plan completed equipment", "Test Area"
+    )
+    plan_code = "AP-CLOSED-REISSUE-01"
+    item_key = "PUMP|CLOSED-REISSUE-1"
+    with db.tx() as conn:
+        conn.execute(
+            "INSERT INTO plan_items(year, prod_dept, dept, plan_type, equipment_id, "
+            "month, item_key, plan_code) VALUES(?,?,?,?,?,?,?,?)",
+            (today.year, "REF", "M", "PM", equipment_id, today.month,
+             item_key, plan_code),
+        )
+    ref = f"{today.year}|REF|{item_key}|{today.month}"
+
+    completed_wr = db.create_wr(
+        today, "REF", "M", "Completed annual plan work",
+        tag_no=tag, actor="REF", plan_ref=ref, plan_code=plan_code,
+    )
+    completed_wo = db.create_job(
+        "WO", today, "M", "Completed annual plan work order",
+        actor="PLN", wr_no=completed_wr, tag_no=tag, plan_code=plan_code,
+    )
+    with db.tx() as conn:
+        conn.execute(
+            "UPDATE jobs SET status='C', accepted_date=?, accepted_by='REF' WHERE doc_no=?",
+            (today.isoformat(), completed_wo),
+        )
+        conn.execute(
+            "UPDATE work_requests SET status='CLOSED', accepted_date=?, accepted_by='REF' "
+            "WHERE doc_no=?",
+            (today.isoformat(), completed_wr),
+        )
+        conn.execute(
+            "UPDATE plan_items SET wr_no=? WHERE plan_code=?",
+            (completed_wr, plan_code),
+        )
+
+    completed = next(
+        item for item in db.plan_due_items("REF", today)
+        if item["code"] == plan_code
+    )
+    assert completed["wr_no"] == completed_wr
+    assert completed["wr_status"] == "CLOSED"
+    assert completed["status"] == "C"
+
+    new_wr = db.plan_send_wr(ref, "REF")
+    assert new_wr != completed_wr
+    current = next(
+        item for item in db.plan_due_items("REF", today)
+        if item["code"] == plan_code
+    )
+    assert current["wr_no"] == new_wr
+    assert current["wr_status"] == "NEW"
+    assert current["status"] == "REQ"
+    assert {
+        row["doc_no"] for row in db.plan_code_docs(plan_code)
+        if row["kind"] == "Work Request"
+    } == {completed_wr, new_wr}
+
+
 def test_annual_plan_planning_notes_record_obstacles_without_changing_due_state(today):
     set_normal_workday(today)
     equipment_id = db.save_equipment(
         "PLAN-NOTE-01", "Annual plan note equipment", "Test Area"
     )
     plan_code = "AP-PLANNING-NOTE-01"
-    item_key = "PUMP|1"
+    # item_key is the grouping key for multi-equipment plan rows; keep this
+    # fixture distinct from the lifecycle test's plan item.
+    item_key = "PUMP|PLANNING-NOTE-1"
     with db.tx() as conn:
         conn.execute(
             "INSERT INTO plan_items(year, prod_dept, dept, plan_type, equipment_id, "
