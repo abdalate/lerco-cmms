@@ -2819,6 +2819,52 @@ def test_annual_plan_completion_waits_for_inspection_report_dispatch(today):
     assert db.pm_status(wr) == "C"
 
 
+def test_daily_work_request_history_preserves_cancellation_date_and_reason():
+    request = {"doc_no": "WR-CANCEL-HISTORY-01"}
+    events = [
+        {
+            "doc_no": "WR-CANCEL-HISTORY-01",
+            "event": "WR_RETURNED_FOR_CORRECTION",
+            "ts": "2026-12-27 09:00:00",
+            "note": "Clarify scope",
+        },
+        {
+            "doc_no": "WR-CANCEL-HISTORY-01",
+            "event": "WR_CANCELLED",
+            "ts": "2026-12-28 11:35:00",
+            "note": "Work is no longer required",
+        },
+    ]
+
+    result = db._apply_daily_work_request_history([request], events)[0]
+    assert result["status"] == "CANCELLED"
+    assert result["reject_reason"] == "Work is no longer required"
+    assert result["cancelled_date"] == "2026-12-28"
+
+    entry = db._wr_entry(
+        {
+            "doc_no": "WR-CANCEL-HISTORY-01",
+            "description": "Cancellation audit",
+            "doc_date": "2026-12-26",
+            "tag_no": None,
+            "equipment_name": None,
+            "location": None,
+            "requesting_dept": "REF",
+            "exec_dept": "M",
+            "status": result["status"],
+            "group_no": "WG-CANCEL-HISTORY-01",
+            "reject_reason": result["reject_reason"],
+            "cancelled_date": result["cancelled_date"],
+            "accepted_date": None,
+            "accepted_by": None,
+            "notes": "Original request note",
+        },
+        [],
+    )
+    assert entry["cancelled_date"] == "2026-12-28"
+    assert entry["reject_reason"] == "Work is no longer required"
+
+
 def test_work_group_progress_uses_work_request_progress_and_excludes_cancelled():
     requests = [
         {"wr_status": "CONVERTED", "status": "O", "progress": 60, "children": []},
