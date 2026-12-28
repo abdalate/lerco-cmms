@@ -19,9 +19,7 @@ def render_work_groups(
     h[0].subheader("Work Groups (Link Work Requests)")
     if h[1].button("➕ Work Group", type="primary"):
         dlg_group()
-    st.caption("A Work Group combines Work Requests related to the same job. Its Work Orders and "
-               "Service Requests and Inspections appear under it. Its status and progress are tracked independently: completing one order does not mean "
-               "the overall job is complete while other documents remain open.")
+    st.caption("A Work Group combines related Work Requests. Each request keeps its own workflow and progress calculation; the group takes the current progress of each linked request and summarizes those values. Cancelled requests remain in the record but are excluded from group progress.")
     show_closed = st.toggle("Show Closed", key="wg_closed")
     groups = cdb("list_groups", show_closed)
     if not groups:
