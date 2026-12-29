@@ -2248,14 +2248,14 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None, delay
         if status == "P" and not reason:
             raise ValueError("Enter a reason when a Service Request is set to Pending")
         if status == "C":
-            if delay_evaluation not in ("Service Delivered on Time", "Service Delayed"):
-                raise ValueError("Select whether the service was delivered on time or delayed")
             completion_day = _today().isoformat()
             hours_row = conn.execute(
                 "SELECT COALESCE(SUM(hours),0) AS total FROM sr_labor_log "
                 "WHERE sr_no=? AND work_date=?", (doc_no, completion_day)).fetchone()
             if not float(hours_row["total"] or 0) and not reason:
                 raise ValueError("Enter a reason when completing a Service Request without recorded work hours on the completion date")
+            if delay_evaluation not in ("Service Delivered on Time", "Service Delayed"):
+                raise ValueError("Select whether the service was delivered on time or delayed")
             new_progress = 100
         elif progress is None:
             new_progress = int(sr["progress"] or 0)
@@ -6146,7 +6146,7 @@ def plan_import(year, prod_dept, preview, links=None, approved_on=None, minutes_
         for r in conn.execute(
                 "SELECT plan_code, eq_type, plan_type, month, equipment_id FROM plan_items"
                 f" WHERE year=? AND prod_dept=? AND plan_code IS NOT NULL "
-                "AND plan_type IN ('OVERHAUL','PM') AND eq_type IN ({marks})",
+                f"AND plan_type IN ('OVERHAUL','PM') AND eq_type IN ({marks})",
                 [year, prod_dept] + types):
             g = grp.setdefault(r["plan_code"], {"b": (r["eq_type"], r["plan_type"], r["month"]),
                                                 "e": set()})
