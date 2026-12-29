@@ -106,10 +106,14 @@ def test_annual_inspection_plan_template_round_trip():
         "Equipment Number", "Location", "Inspection Type",
         "Executing Department", "Required Execution Month", "Notes",
     ]
-    sheet.append(["EQ-TEST-2098", "Tank Farm", "Thickness Measurement",
-                  "Inspection", "September", "Routine"])
-    sheet.append(["EQ-TEST-2099", "Tank Farm", "New Future Inspection Type",
-                  "Inspection", "October", "Open-ended type"])
+    first_row = ["EQ-TEST-2098", "Tank Farm", "Thickness Measurement",
+                  "Inspection", "September", "Routine"]
+    second_row = ["EQ-TEST-2099", "Tank Farm", "New Future Inspection Type",
+                   "Inspection", "October", "Open-ended type"]
+    for col, value in enumerate(first_row, 1):
+        sheet.cell(2, col, value)
+    for col, value in enumerate(second_row, 1):
+        sheet.cell(3, col, value)
     buffer = BytesIO()
     workbook.save(buffer)
 
