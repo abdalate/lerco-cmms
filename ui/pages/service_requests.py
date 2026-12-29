@@ -168,10 +168,18 @@ def render_service_requests(
                         "Notes / Reason (required for Pending or completion without hours)",
                         value=sel.get("remarks") or "", key=f"sr_reason_{no}"
                     )
+                    delay_evaluation = None
+                    if ns == "C":
+                        delay_evaluation = st.radio(
+                            "Service Delivery Evaluation",
+                            ["Service Delivered on Time", "Service Delayed"],
+                            horizontal=True, key=f"sr_delay_{no}"
+                        )
                     if st.button("Update Status and Progress", type="primary", key=f"srb_{no}"):
                         try:
                             db.set_sr_status(no, ns, remarks=reason or None,
-                                             actor=ROLE, progress=progress)
+                                             actor=ROLE, progress=progress,
+                                             delay_evaluation=delay_evaluation)
                             rerun_current_page()
                         except ValueError as e:
                             st.error(str(e))
