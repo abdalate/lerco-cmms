@@ -409,7 +409,8 @@ def _annual_inspection_plan(start, end):
     rows = db.query(
         "SELECT i.*,e.tag_no,e.name AS equipment_name,e.location "
         "FROM plan_items i JOIN equipment e ON e.id=i.equipment_id "
-        "WHERE i.plan_type LIKE 'INSPECTION:%' AND i.year*12+i.month BETWEEN ? AND ? "
+        "WHERE i.plan_type LIKE 'INSPECTION:%' AND i.dept='INSP' "
+        "AND i.year*12+i.month BETWEEN ? AND ? "
         "ORDER BY i.year,i.month,i.eq_type,e.tag_no",
         (start_day.year * 12 + start_day.month,
          end_day.year * 12 + end_day.month),
