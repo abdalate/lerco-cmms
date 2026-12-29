@@ -82,6 +82,122 @@ def create_maintenance_plan_helpers(
             })
         return output
 
+    def _inspection_detail_panel(selected, detail):
+        if not selected or not selected.get("code") or selected["code"] == "—":
+            return
+        with detail:
+            st.markdown("**Document Header**")
+            header_cols = st.columns(3)
+            for col, label, value in zip(
+                header_cols,
+                ("Plan Item Code", "Required Execution Month", "Plan Year"),
+                (selected.get("code"), selected.get("month"), selected.get("year")),
+            ):
+                with col:
+                    st.caption(label)
+                    st.markdown(f"**{value or '—'}**")
+
+            st.markdown("**Basic Information**")
+            left, right = st.columns(2)
+            with left:
+                st.caption("Equipment Number")
+                st.write(selected.get("equipment") or "—")
+                st.caption("Location")
+                st.write(selected.get("location") or "—")
+                st.caption("Inspection Type")
+                st.write(selected.get("inspection_type") or "—")
+            with right:
+                st.caption("Production Department")
+                st.write(db.dept_en(selected.get("prod_dept")) or "—")
+                st.caption("Executing Department")
+                st.write("Inspection")
+                st.caption("Plan Type")
+                st.write("Annual Inspection Plan")
+
+            status_tab, reports_tab, notes_tab = st.tabs(
+                ["Status", "Related Inspection Reports", "Planning Notes"]
+            )
+            with status_tab:
+                st.markdown("**Current Status**")
+                st.write(selected.get("status") or "Planned")
+                st.caption("Original Plan Notes")
+                st.write(selected.get("notes") or "No plan notes recorded.")
+                st.caption("Latest Planning Note")
+                st.write(selected.get("planning_note") or "No Planning Note recorded.")
+
+            with reports_tab:
+                reports = db.query(
+                    "SELECT doc_no FROM inspection_reports WHERE plan_code=? "
+                    "ORDER BY doc_date,doc_no",
+                    (selected["code"],),
+                )
+                report_rows = []
+                for record in reports:
+                    tir = db.get_tir(record["doc_no"]) or {}
+                    report_rows.append({
+                        "doc_no": record["doc_no"],
+                        "doc_date": tir.get("doc_date") or "—",
+                        "stage": tir.get("stage_ar") or tir.get("status_ar") or "—",
+                        "work_request": tir.get("wr_no") or "—",
+                        "submitted": tir.get("submitted_at") or "—",
+                        "sent": tir.get("sent_at") or "—",
+                    })
+                if report_rows:
+                    show_df(
+                        report_rows,
+                        {"doc_no": "Inspection Report", "doc_date": "Date",
+                         "stage": "Stage", "work_request": "Work Request",
+                         "submitted": "Submitted At", "sent": "Sent At"},
+                        _h(len(report_rows), 260),
+                    )
+                else:
+                    st.caption("No Inspection Requests or Reports are linked to this plan item yet.")
+
+            with notes_tab:
+                history = db.plan_events(selected["code"])
+                if history:
+                    history_rows = [{
+                        "Date / Time": event.get("ts") or "—",
+                        "Recorded By": db.dept_en(event.get("actor")) or event.get("actor") or "—",
+                        "Note": event.get("note") or "—",
+                    } for event in history]
+                    show_df(history_rows, None, _h(len(history_rows), 240))
+                else:
+                    st.caption("No Planning Notes have been recorded for this item.")
+                if ROLE == "PLN":
+                    with st.form(f"inspection_plan_note_{selected['code']}", clear_on_submit=True):
+                        note = st.text_area(
+                            "Planning Note",
+                            placeholder="Record a follow-up note for this inspection plan item...",
+                        )
+                        submitted = st.form_submit_button("Record Planning Note", type="primary")
+                    if submitted:
+                        try:
+                            db.plan_add_note(selected["code"], note, ROLE)
+                            done("Planning Note recorded for the selected inspection item.")
+                        except ValueError as exc:
+                            st.error(str(exc))
+
+    def _inspection_record_browser(rows, key, title):
+        if not rows:
+            st.info("No inspection items exist for this department and year.")
+            return
+        columns = {
+            "code": "Item Code",
+            "year": "Year",
+            "equipment": "Equipment Number",
+            "location": "Location",
+            "inspection_type": "Inspection Type",
+            "month": "Required Execution Month",
+            "status": "Status",
+            "notes": "Plan Notes",
+        }
+        selected, detail = record_browser(
+            rows, columns, key, title=title, height=_h(len(rows), 420),
+            panel_height=1050, table_height=850,
+        )
+        _inspection_detail_panel(selected, detail)
+
     def _inspection_grid_view(year, prod, dept):
         header = db.inspection_plan_header(year, prod)
         if not header:
@@ -95,10 +211,27 @@ def create_maintenance_plan_helpers(
         if not rows:
             st.info("No inspection items exist for this department and year.")
             return
-        show_df(rows, {"code": "Item Code", "equipment": "Equipment Number",
-                       "location": "Location", "inspection_type": "Inspection Type",
-                       "month": "Required Execution Month", "status": "Status", "notes": "Notes"},
-                _h(len(rows), 520))
+        counts = {
+            month: sum(1 for row in rows if row["month"] == db.MONTHS_EN[month - 1])
+            for month in range(1, 13)
+        }
+        render_kpi_cards(st, [
+            ("Inspection Items", len(rows), "Scheduled equipment-month inspection items", "", "request"),
+            ("Completed", sum(1 for row in rows if row["execution_status"] == "Completed"),
+             "Items whose linked inspection reports are complete", "", "check"),
+            ("In Progress", sum(1 for row in rows if row["execution_status"] == "In Progress"),
+             "Items with inspection reports in progress", "", "activity"),
+            ("Overdue", sum(1 for row in rows if row["overdue"]),
+             "Items past their required execution month and not completed", "gold", "alert"),
+        ])
+        st.caption("Number of inspection items planned per month")
+        st.dataframe(
+            pd.DataFrame([{db.MONTHS_EN[month - 1]: counts[month] for month in range(1, 13)}]),
+            hide_index=True, width="stretch",
+        )
+        _inspection_record_browser(
+            rows, f"ip_schedule_{year}_{prod}_{dept}", "Annual Inspection Plan Items"
+        )
 
     def _pm_grid_view(year, prod, dept, ptype):
         if ptype == "INSPECTION" or dept == "INSP":
