@@ -578,7 +578,7 @@ def test_service_request_progress_acceptance_and_return(today):
         db.set_sr_status(sr, "C", actor="PLN")
     db.set_sr_status(sr, "C",
                      remarks="Service completed; no separate labor hours were recorded",
-                     actor="PLN")
+                     actor="PLN", delay_evaluation="Service Delivered on Time")
     row = db.query("SELECT status, progress, accepted_date FROM service_requests WHERE doc_no=?", (sr,))[0]
     assert row["status"] == "C" and row["progress"] == 100 and row["accepted_date"] is None
     requester_item = next(x for x in db.my_items("REF") if x["doc_no"] == wr)
@@ -597,7 +597,7 @@ def test_service_request_progress_acceptance_and_return(today):
     returned = [e for e in db.timeline(sr) if e["event"] == "SR_RETURNED"]
     assert returned and returned[-1]["note"] == "Insulation thickness is incomplete"
 
-    db.set_sr_status(sr, "C", remarks="Service completed; no separate labor hours were required", actor="PLN")
+    db.set_sr_status(sr, "C", remarks="Service completed; no separate labor hours were required", actor="PLN", delay_evaluation="Service Delivered on Time")
     db.accept_sr(sr, "REF", True)
     row = db.query("SELECT accepted_date, accepted_by FROM service_requests WHERE doc_no=?", (sr,))[0]
     assert row["accepted_date"] and row["accepted_by"] == "REF"
@@ -1171,7 +1171,7 @@ def test_service_request_requires_reason_when_pending_or_completed_without_hours
     assert pending_events and "Worksite not yet released" in pending_events[-1]["note"]
     with pytest.raises(ValueError, match="completing a Service Request without recorded work hours"):
         db.set_sr_status(sr, "C", actor="PLN")
-    db.set_sr_status(sr, "C", remarks="Service cancelled by requester; no work performed", actor="PLN")
+    db.set_sr_status(sr, "C", remarks="Service cancelled by requester; no work performed", actor="PLN", delay_evaluation="Service Delivered on Time")
     row = db.query("SELECT status, progress, remarks FROM service_requests WHERE doc_no=?", (sr,))[0]
     assert row["status"] == "C" and row["progress"] == 100
     assert row["remarks"] == "Service cancelled by requester; no work performed"
@@ -1205,7 +1205,7 @@ def test_service_request_completion_checks_hours_on_completion_date_only(today):
     db.set_sr_daily_hours(sr, previous_day, workers=2, hours=6, actor="PLN", actor_dept="PLN")
     with pytest.raises(ValueError, match="completion date"):
         db.set_sr_status(sr, "C", actor="PLN")
-    db.set_sr_status(sr, "C", remarks="No service hours were recorded today", actor="PLN")
+    db.set_sr_status(sr, "C", remarks="No service hours were recorded today", actor="PLN", delay_evaluation="Service Delivered on Time")
 
 
 
@@ -1587,7 +1587,8 @@ def test_work_request_stays_open_until_service_request_is_accepted(today):
     sr = db.create_sr(today, "PAINT", "Painting support", "REF",
                       wr_no=wr, actor="PLN", executor="Painting Contractor",
                       tag_no="SR-CLOSE-01")
-    db.set_sr_status(sr, "C", remarks="Completed; no labor hours recorded today", actor="PLN", progress=100)
+    db.set_sr_status(sr, "C", remarks="Completed; no labor hours recorded today", actor="PLN", progress=100,
+                     delay_evaluation="Service Delivered on Time")
 
     assert not db.is_wr_closed(wr)
 
@@ -2007,7 +2008,8 @@ def test_planning_can_accept_or_return_external_service_request(today):
         tag_no="EXT-INSTR-01",
     )
     db.set_sr_status(
-        sr, "C", remarks="Calibration completed for requester review", actor="PLN"
+        sr, "C", remarks="Calibration completed for requester review", actor="PLN",
+        delay_evaluation="Service Delivered on Time"
     )
 
     with pytest.raises(ValueError, match="Only the requesting department"):
@@ -2027,7 +2029,8 @@ def test_planning_can_accept_or_return_external_service_request(today):
     )
 
     db.set_sr_status(
-        sr, "C", remarks="Calibration certificate received", actor="PLN"
+        sr, "C", remarks="Calibration certificate received", actor="PLN",
+        delay_evaluation="Service Delivered on Time"
     )
     db.accept_sr(sr, "PLN", True)
     accepted = db.query(
@@ -2550,7 +2553,8 @@ def test_inspection_linked_service_request_has_inspection_acceptance_and_links(t
     )[0]["requesting_dept"] == "INSP"
 
     db.set_sr_status(
-        sr, "C", remarks="Access platform installed", actor="PLN"
+        sr, "C", remarks="Access platform installed", actor="PLN",
+        delay_evaluation="Service Delivered on Time"
     )
     with pytest.raises(ValueError, match="Only Inspection"):
         db.accept_sr(sr, "REF", True)
@@ -2569,7 +2573,8 @@ def test_inspection_linked_service_request_has_inspection_acceptance_and_links(t
     )
 
     db.set_sr_status(
-        sr, "C", remarks="Guardrail installed", actor="PLN"
+        sr, "C", remarks="Guardrail installed", actor="PLN",
+        delay_evaluation="Service Delivered on Time"
     )
     db.accept_sr(sr, "INSP", True)
     accepted = db.query(
