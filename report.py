@@ -441,6 +441,10 @@ def build_plan_template_xlsx(year, prod_dept, types, part=1):
         "6) Put X in each month the work is planned.",
         "7) Do not rename sheets or change the header row.",
         "8) More than five equipment types? Download another template for the rest.",
+        "9) The separate Inspection Plan worksheet is for the Annual Inspection Plan; it does not replace maintenance-plan rows.",
+        "10) Enter one inspection item per row and type any Inspection Type in the Inspection Type column; new types may be added freely.",
+        "11) Complete Equipment Number, Location, Inspection Type, Executing Department, and Required Execution Month.",
+        "12) Inspection Executing Department must be Mechanical, Electrical, Instrumentation, or Other.",
     ]
     for i, t in enumerate(lines, 1):
         rd.cell(i, 1, t).font = Font(bold=(i in (1, 3)), size=12 if i == 1 else 11)
