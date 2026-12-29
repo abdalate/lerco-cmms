@@ -118,13 +118,19 @@ def create_maintenance_plan_helpers(
                    "The year and Production department are embedded in the template.")
 
     def _pm_import_tab():
+        plan_kind = st.radio(
+            "Plan Type", ["Annual Maintenance Plan", "Annual Inspection Plan"],
+            horizontal=True, key="pli_kind"
+        )
+        is_inspection = plan_kind == "Annual Inspection Plan"
         up = st.file_uploader("Plan File (completed template)", type=["xlsx"], key="pli_file")
         if not up:
-            st.caption("Upload the completed template to preview it before saving. Upload each template separately; "
-                       "uploading one template does not affect other templates in the same plan.")
+            st.caption("Use this shared import path for either plan type. Select the matching Excel template, "
+                       "preview the validated rows, then import and approve. The two plan registers remain separate.")
             return
         try:
-            parsed = report.parse_plan_xlsx(up.getvalue())
+            parsed = (report.parse_inspection_plan_xlsx(up.getvalue()) if is_inspection
+                      else report.parse_plan_xlsx(up.getvalue()))
         except ValueError as e:
             st.error(str(e))
             return
@@ -132,19 +138,58 @@ def create_maintenance_plan_helpers(
         if prod not in PROD:
             st.error("The Production department recorded in the template is invalid.")
             return
-        types_txt = ", ".join(parsed["sheets"]) or "—"
-        st.markdown(f"**Year:** {year}  ·  **Production Department:** {db.dept_label(prod)}  ·  "
-                    f"**Template No.:** {parsed['part'] or '—'}  ·  **Types:** {types_txt}")
-        prev = db.plan_preview(year, prod, parsed["sheets"])
+        types_txt = ", ".join(
+            ([item["inspection_type"] for item in parsed["items"]]
+             if is_inspection else list(parsed["sheets"]))
+        ) or "—"
+        st.markdown(f"**Plan:** {plan_kind}  ·  **Year:** {year}  ·  "
+                    f"**Production Department:** {db.dept_label(prod)}  ·  "
+                    f"**Template No.:** {parsed.get('part') or '—'}  ·  **Types:** {types_txt}")
         if parsed["issues"]:
-            with st.expander(f"⚠️ {len(parsed['issues'])} file issue(s) (these rows will not be imported)",
+            with st.expander(f"{len(parsed['issues'])} file issue(s) — these rows will not be imported",
                              expanded=True):
-                for i in parsed["issues"]:
-                    st.write("• " + i)
+                for issue in parsed["issues"]:
+                    st.write("• " + issue)
+        if is_inspection:
+            prev = parsed["items"]
+            if not prev:
+                st.error("No valid inspection plan items to import from this file.")
+                return
+            show_df(
+                [dict(item, executing_department=db.dept_en(item["executing_department"]),
+                      required_month=db.MONTHS_EN[item["month"] - 1])
+                 for item in prev],
+                {"inspection_type": "Inspection Type", "equipment_number": "Equipment Number",
+                 "location": "Location", "executing_department": "Executing Department",
+                 "required_month": "Required Execution Month", "notes": "Notes"},
+                _h(len(prev), 420),
+            )
+            old = db.inspection_plan_header(year, prod)
+            if old:
+                st.warning(
+                    f"An Annual Inspection Plan for {year} already exists for this department "
+                    f"(last imported {old.get('imported_at')}). Only unlinked items for the "
+                    "inspection types in this file will be replaced; linked items are preserved."
+                )
+            c = st.columns(2)
+            when = c[0].date_input("Approval Meeting Date", value=None, key="ipli_date")
+            minutes = c[1].text_input("Minutes No. (optional)", key="ipli_minutes")
+            if st.button("Import & Approve Inspection Plan", type="primary", key="ipli_ok"):
+                try:
+                    result = db.inspection_plan_import(
+                        year, prod, prev, when, minutes or None, actor=ROLE
+                    )
+                    done(f"Annual Inspection Plan imported for {year}: {result['items']} item(s).")
+                except ValueError as e:
+                    st.error(str(e))
+            return
+
+        prev = db.plan_preview(year, prod, parsed["sheets"])
         if not prev:
             st.error("No valid items to import from this file.")
             return
-        n = {k: sum(1 for p in prev if p["status"] == k) for k in ("MATCH", "SIMILAR", "NEW")}
+        n = {key: sum(1 for item in prev if item["status"] == key)
+             for key in ("MATCH", "SIMILAR", "NEW")}
         render_kpi_cards(st, [
             ("Rows", len(prev), "Rows validated from the uploaded plan", "", "request"),
             ("Registered Equipment", n["MATCH"], "Rows matched to registered equipment", "", "check"),
@@ -152,39 +197,49 @@ def create_maintenance_plan_helpers(
             ("New Equipment", n["NEW"], "Rows identified as new equipment", "", "equipment"),
         ])
         links = {}
-        sim = [p for p in prev if p["status"] == "SIMILAR"]
-        if sim:
+        similar = [item for item in prev if item["status"] == "SIMILAR"]
+        if similar:
             st.markdown("**Tag similar to registered equipment — choose:**")
-            for p in sim:
-                links[p["key"]] = st.radio(
-                    f'{p["eq_type"]} — Row {p["row"]}: "{p["tag"]}"',
-                    ["LINK", "NEW"], horizontal=True, key=f"pli_{p['key']}",
-                    format_func=lambda x, p=p: (f"Link to registered equipment {p['match_tag']}" if x == "LINK"
-                                                else f"Add {p['tag']} as new equipment"))
-        for p in prev:
-            if p["warn"]:
-                st.warning(f"{p['tag']}: {p['warn']}")
-        ar = {"MATCH": "Registered", "SIMILAR": "Similar", "NEW": "New"}
-        show_df([dict(p, plan_ar=db.PLAN_TYPES[p["ptype"]].split(" (")[0],
-                      dep="+".join(p["depts"]), st_ar=ar[p["status"]],
-                      mon=", ".join(db.MONTHS_EN[x - 1] for x in p["months"])) for p in prev],
-                {"eq_type": "Equipment Type", "row": "Row", "tag": "Tag No", "n_tags": "Item Equipment",
-                 "location": "Location", "plan_ar": "Plan", "dep": "Executing Party", "mon": "Months",
-                 "st_ar": "Equipment in System", "notes": "Notes"}, _h(len(prev), 420))
+            for item in similar:
+                links[item["key"]] = st.radio(
+                    f'{item["eq_type"]} — Row {item["row"]}: "{item["tag"]}"',
+                    ["LINK", "NEW"], horizontal=True, key=f"pli_{item['key']}",
+                    format_func=lambda value, item=item: (
+                        f"Link to registered equipment {item['match_tag']}" if value == "LINK"
+                        else f"Add {item['tag']} as new equipment"
+                    ),
+                )
+        for item in prev:
+            if item["warn"]:
+                st.warning(f'{item["tag"]}: {item["warn"]}')
+        labels = {"MATCH": "Registered", "SIMILAR": "Similar", "NEW": "New"}
+        show_df(
+            [dict(item, plan_ar=db.PLAN_TYPES[item["ptype"]].split(" (")[0],
+                  dep="+".join(item["depts"]),
+                  st_ar=labels[item["status"]],
+                  mon=", ".join(db.MONTHS_EN[month - 1] for month in item["months"]))
+             for item in prev],
+            {"eq_type": "Equipment Type", "row": "Row", "tag": "Tag No",
+             "n_tags": "Item Equipment", "location": "Location", "plan_ar": "Plan",
+             "dep": "Executing Party", "mon": "Months", "st_ar": "Equipment in System",
+             "notes": "Notes"}, _h(len(prev), 420),
+        )
         old = db.plan_header(year, prod)
         if old:
-            st.warning(f"A plan for {year} already exists for this department (last imported {old['imported_at']}). This import will replace "
-                       "only the items for equipment types in this file that have not yet generated a Work Request. "
-                       "Other template types and items with issued requests will remain unchanged.")
-        c = st.columns(2)
-        when = c[0].date_input("Approval Meeting Date", value=None, key="pli_date")
-        minutes = c[1].text_input("Minutes No. (optional)", key="pli_minutes")
-        if st.button("✅ Import & Approve Plan", type="primary", key="pli_ok"):
+            st.warning(
+                f"A maintenance plan for {year} already exists for this department "
+                f"(last imported {old['imported_at']}). This import replaces only "
+                "unlinked items for equipment types in this file."
+            )
+        cols = st.columns(2)
+        when = cols[0].date_input("Approval Meeting Date", value=None, key="pli_date")
+        minutes = cols[1].text_input("Minutes No. (optional)", key="pli_minutes")
+        if st.button("Import & Approve Maintenance Plan", type="primary", key="pli_ok"):
             try:
-                res = db.plan_import(year, prod, prev, links, when, minutes or None, actor=ROLE)
-                done(f"Plan approved {year} for {db.dept_en(prod)}: {res['items']} item(s) "
-                     f"({', '.join(res['types'])})"
-                     + (f" and {res['new_equipment']} new equipment" if res["new_equipment"] else ""))
+                result = db.plan_import(
+                    year, prod, prev, links, when, minutes or None, actor=ROLE
+                )
+                done(f"Maintenance Plan approved for {year}: {result['items']} item(s).")
             except ValueError as e:
                 st.error(str(e))
 
