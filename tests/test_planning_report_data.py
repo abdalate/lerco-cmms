@@ -97,7 +97,7 @@ def test_annual_inspection_plan_template_round_trip():
     assert "Safety Valves" in workbook.sheetnames
     sheet = workbook["Inspection Plan"]
     sheet.append(["EQ-TEST-2098", "Tank Farm", "Thickness Measurement",
-                  "Instrumentation", "September", "Routine"])
+                  "Inspection", "September", "Routine"])
     buffer = BytesIO()
     workbook.save(buffer)
 
@@ -107,5 +107,5 @@ def test_annual_inspection_plan_template_round_trip():
     assert parsed["prod_dept"] == "OM"
     assert len(parsed["items"]) == 1
     assert parsed["items"][0]["inspection_type"] == "Thickness Measurement"
-    assert parsed["items"][0]["executing_department"] == "I"
+    assert parsed["items"][0]["executing_department"] == "INSP"
     assert parsed["items"][0]["month"] == 9
