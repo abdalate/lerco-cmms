@@ -478,11 +478,39 @@ def build_plan_template_xlsx(year, prod_dept, types, part=1):
         ws["W1"].font = Font(bold=True, color=BRAND_BROWN)
     meta = wb.create_sheet("_meta")
     rows = [("template", TEMPLATE_ID), ("year", int(year)), ("prod_dept", prod_dept),
-            ("part", int(part))] + [("type", n) for n in names]
+            ("part", int(part)), ("inspection_sheet", "Inspection Plan")] + [("type", n) for n in names]
     for i, (k, v) in enumerate(rows, 1):
         meta.cell(i, 1, k)
         meta.cell(i, 2, v)
     meta.sheet_state = "hidden"
+
+    # Open-ended Annual Inspection Plan register in the same downloaded workbook.
+    ip = wb.create_sheet("Inspection Plan")
+    ip.sheet_properties.tabColor = BRAND_GREEN
+    ip_headers = ["Equipment Number", "Location", "Inspection Type",
+                  "Executing Department", "Required Execution Month", "Notes"]
+    for col, label in enumerate(ip_headers, 1):
+        cell = ip.cell(1, col, label)
+        cell.font = Font(bold=True, color="3B2F1A")
+        cell.fill = head_fill
+        cell.alignment = CENTER
+        cell.border = BORDER
+    for col, width in enumerate([22, 30, 30, 26, 26, 40], 1):
+        ip.column_dimensions[get_column_letter(col)].width = width
+    ip.freeze_panes = "A2"
+    ip.auto_filter.ref = f"A1:F{TEMPLATE_ROWS}"
+    ip_dept = DataValidation(type="list",
+        formula1='"Mechanical,Electrical,Instrumentation,Other"', allow_blank=True,
+        showErrorMessage=True, errorTitle="Executing Department",
+        error="Select Mechanical, Electrical, Instrumentation, or Other")
+    ip.add_data_validation(ip_dept)
+    ip_dept.add(f"D2:D{TEMPLATE_ROWS}")
+    ip_month = DataValidation(type="list",
+        formula1='"January,February,March,April,May,June,July,August,September,October,November,December"',
+        allow_blank=True, showErrorMessage=True, errorTitle="Execution Month",
+        error="Select a month from January to December")
+    ip.add_data_validation(ip_month)
+    ip_month.add(f"E2:E{TEMPLATE_ROWS}")
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -570,92 +598,90 @@ def build_inspection_plan_template_xlsx(year, prod_dept, inspection_types, part=
 
 
 def parse_inspection_plan_xlsx(data):
-    """Read the Annual Inspection Plan template into validated equipment-month rows."""
+    """Read the open-ended Inspection Plan worksheet from the combined LERCO template."""
     try:
         wb = load_workbook(BytesIO(data), data_only=True)
     except Exception:
-        raise ValueError("Unable to read file — ensure it is an Excel workbook (.xlsx)")
+        raise ValueError("Unable to read file — ensure this is an Excel workbook (.xlsx)")
     if "_meta" not in wb.sheetnames:
-        raise ValueError("This is not an Annual Inspection Plan template")
+        raise ValueError("This is not a LERCO plan template")
     meta_rows = [(_txt(row[0].value), row[1].value)
                  for row in wb["_meta"].iter_rows(max_col=2) if row[0].value]
     meta = dict(meta_rows)
-    if meta.get("template") != INSPECTION_PLAN_TEMPLATE_ID:
-        raise ValueError("Unsupported Annual Inspection Plan template version")
+    if meta.get("template") not in TEMPLATE_IDS_OK or meta.get("inspection_sheet") != "Inspection Plan":
+        raise ValueError("This template does not contain the combined Inspection Plan worksheet")
     try:
         year = int(meta["year"])
         prod_dept = _txt(meta["prod_dept"])
+        part = meta.get("part")
     except (KeyError, TypeError, ValueError):
         raise ValueError("Year or Production department is missing from the template")
-    types = [_txt(value) for key, value in meta_rows if key == "type"]
+    if "Inspection Plan" not in wb.sheetnames:
+        raise ValueError('The "Inspection Plan" worksheet is missing')
+    ws = wb["Inspection Plan"]
+    headers = {_txt(cell.value).lower(): cell.column for cell in ws[1]}
+    aliases = {
+        "equipment": ("equipment number", "equipment no", "equipment number."),
+        "location": ("location",),
+        "type": ("inspection type",),
+        "department": ("executing department", "executing party"),
+        "month": ("required execution month", "execution month"),
+        "notes": ("notes", "note", "remarks"),
+    }
+    cols = {}
+    for key, options in aliases.items():
+        for option in options:
+            if option in headers:
+                cols[key] = headers[option]
+                break
+    missing = [key for key in ("equipment", "location", "type", "department", "month")
+               if key not in cols]
+    if missing:
+        raise ValueError("Inspection Plan worksheet is missing columns: " + ", ".join(missing))
     items, issues, seen = [], [], set()
-    for inspection_type in types:
-        if inspection_type not in wb.sheetnames:
-            issues.append(f'Worksheet "{inspection_type}" is missing — ignored')
+    for row_no in range(2, ws.max_row + 1):
+        def value(key):
+            return _txt(ws.cell(row_no, cols[key]).value) if key in cols else ""
+        tag, location, inspection_type = value("equipment"), value("location"), value("type")
+        department, raw_month, notes = value("department"), value("month"), value("notes")
+        if not any((tag, location, inspection_type, department, raw_month, notes)):
             continue
-        ws = wb[inspection_type]
-        headers = {_txt(cell.value).lower(): cell.column for cell in ws[1]}
-        aliases = {
-            "equipment": ("equipment number", "equipment no", "equipment number."),
-            "location": ("location",),
-            "department": ("executing department", "executing party"),
-            "month": ("required execution month", "execution month"),
-            "notes": ("notes", "note", "remarks"),
-        }
-        cols = {}
-        for key, options in aliases.items():
-            for option in options:
-                if option in headers:
-                    cols[key] = headers[option]
-                    break
-        missing = [key for key in ("equipment", "location", "department", "month")
-                   if key not in cols]
-        if missing:
-            issues.append(f"{inspection_type}: Missing columns ({', '.join(missing)})")
+        month = _month_index(raw_month)
+        if month is None:
+            try:
+                month = int(raw_month)
+            except ValueError:
+                month = None
+        dept_key = department.strip().upper()
+        dept_aliases = {"MECHANICAL": "M", "M": "M", "ELECTRICAL": "E", "E": "E",
+                        "INSTRUMENTATION": "I", "INSTRUMENT": "I", "I": "I",
+                        "OTHER": "OTH", "EXTERNAL": "OTH", "OTH": "OTH"}
+        dept_key = dept_aliases.get(dept_key, dept_key)
+        errors = []
+        if not tag:
+            errors.append("Equipment Number is missing")
+        if not location:
+            errors.append("Location is missing")
+        if not inspection_type:
+            errors.append("Inspection Type is missing")
+        if dept_key not in ("M", "E", "I", "OTH"):
+            errors.append("Executing Department must be Mechanical, Electrical, Instrumentation, or Other")
+        if month is None or not 1 <= month <= 12:
+            errors.append("Required Execution Month must be between 1 and 12")
+        if errors:
+            issues.append(f"Inspection Plan — Row {row_no}: " + "; ".join(errors))
             continue
-        for row_no in range(2, ws.max_row + 1):
-            def value(key):
-                return _txt(ws.cell(row_no, cols[key]).value) if key in cols else ""
-            tag, location, department, raw_month = (
-                value("equipment"), value("location"), value("department"), value("month")
-            )
-            notes = value("notes")
-            if not any((tag, location, department, raw_month, notes)):
-                continue
-            month = _month_index(raw_month)
-            if month is None:
-                try:
-                    month = int(raw_month)
-                except ValueError:
-                    month = None
-            dept_key = department.strip().upper()
-            dept_aliases = {"MECHANICAL": "M", "M": "M", "ELECTRICAL": "E", "E": "E",
-                            "INSTRUMENTATION": "I", "INSTRUMENT": "I", "I": "I",
-                            "OTHER": "OTH", "EXTERNAL": "OTH", "OTH": "OTH"}
-            dept_key = dept_aliases.get(dept_key, dept_key)
-            errors = []
-            if not tag:
-                errors.append("Equipment Number is missing")
-            if not location:
-                errors.append("Location is missing")
-            if dept_key not in ("M", "E", "I", "OTH"):
-                errors.append("Executing Department must be Mechanical, Electrical, Instrumentation, or Other")
-            if month is None or not 1 <= month <= 12:
-                errors.append("Required Execution Month must be between 1 and 12")
-            if errors:
-                issues.append(f"{inspection_type} — Row {row_no}: " + "; ".join(errors))
-                continue
-            signature = (inspection_type.casefold(), tag.casefold(), month)
-            if signature in seen:
-                issues.append(f"{inspection_type} — Row {row_no}: duplicate equipment/month row — ignored")
-                continue
-            seen.add(signature)
-            items.append({
-                "inspection_type": inspection_type, "equipment_number": tag,
-                "location": location, "executing_department": dept_key,
-                "month": month, "notes": notes,
-            })
-    return {"year": year, "prod_dept": prod_dept, "part": meta.get("part"),
+        signature = (inspection_type.casefold(), tag.casefold(), month)
+        if signature in seen:
+            issues.append(f"Inspection Plan — Row {row_no}: duplicate inspection type/equipment/month row — ignored")
+            continue
+        seen.add(signature)
+        items.append({
+            "inspection_type": inspection_type, "equipment_number": tag,
+            "location": location, "executing_department": dept_key,
+            "month": month, "notes": notes,
+        })
+    return {"year": year, "prod_dept": prod_dept, "part": part,
             "items": items, "issues": issues}
 
 
