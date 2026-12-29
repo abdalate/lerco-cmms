@@ -231,10 +231,10 @@ def create_maintenance_plan_helpers(
         if prod not in PROD:
             st.error("The Production department recorded in the template is invalid.")
             return
-        types_txt = ", ".join(
-            ([item["inspection_type"] for item in parsed["items"]]
-             if is_inspection else list(parsed["sheets"]))
-        ) or "—"
+        types_txt = ", ".join(sorted({
+            item["inspection_type"] for item in parsed["items"]
+        })) if is_inspection else ", ".join(list(parsed["sheets"]))
+        types_txt = types_txt or "—"
         st.markdown(f"**Plan:** {plan_kind}  ·  **Year:** {year}  ·  "
                     f"**Production Department:** {db.dept_label(prod)}  ·  "
                     f"**Template No.:** {parsed.get('part') or '—'}  ·  **Types:** {types_txt}")
