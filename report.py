@@ -629,8 +629,13 @@ def parse_inspection_plan_xlsx(data):
     meta_rows = [(_txt(row[0].value), row[1].value)
                  for row in wb["_meta"].iter_rows(max_col=2) if row[0].value]
     meta = dict(meta_rows)
-    if meta.get("template") not in TEMPLATE_IDS_OK or meta.get("inspection_sheet") != "Inspection Plan":
-        raise ValueError("This template does not contain the combined Inspection Plan worksheet")
+    is_new_inspection_template = meta.get("template") == INSPECTION_PLAN_TEMPLATE_ID
+    is_legacy_combined_template = (
+        meta.get("template") in TEMPLATE_IDS_OK
+        and meta.get("inspection_sheet") == "Inspection Plan"
+    )
+    if not (is_new_inspection_template or is_legacy_combined_template):
+        raise ValueError("This is not an Annual Inspection Plan template")
     try:
         year = int(meta["year"])
         prod_dept = _txt(meta["prod_dept"])
@@ -686,8 +691,8 @@ def parse_inspection_plan_xlsx(data):
             errors.append("Location is missing")
         if not inspection_type:
             errors.append("Inspection Type is missing")
-        if dept_key not in ("INSP", "M", "E", "I", "OTH"):
-            errors.append("Executing Department must be Mechanical, Electrical, Instrumentation, Other, or Inspection")
+        if dept_key != "INSP":
+            errors.append("Executing Department must be Inspection for the Annual Inspection Plan")
         if month is None or not 1 <= month <= 12:
             errors.append("Required Execution Month must be between 1 and 12")
         if errors:
