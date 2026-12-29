@@ -504,9 +504,9 @@ def build_plan_template_xlsx(year, prod_dept, types, part=1):
     ip.freeze_panes = "A2"
     ip.auto_filter.ref = f"A1:F{TEMPLATE_ROWS}"
     ip_dept = DataValidation(type="list",
-        formula1='"Inspection"', allow_blank=True,
+        formula1='"Mechanical,Electrical,Instrumentation,Other,Inspection"', allow_blank=True,
         showErrorMessage=True, errorTitle="Executing Department",
-        error="Select Inspection")
+        error="Select a valid executing department")
     ip.add_data_validation(ip_dept)
     ip_dept.add(f"D2:D{TEMPLATE_ROWS}")
     ip_month = DataValidation(type="list",
@@ -670,7 +670,7 @@ def parse_inspection_plan_xlsx(data):
         if not inspection_type:
             errors.append("Inspection Type is missing")
         if dept_key not in ("INSP", "M", "E", "I", "OTH"):
-            errors.append("Executing Department must be Inspection")
+            errors.append("Executing Department must be Mechanical, Electrical, Instrumentation, Other, or Inspection")
         if month is None or not 1 <= month <= 12:
             errors.append("Required Execution Month must be between 1 and 12")
         if errors:
