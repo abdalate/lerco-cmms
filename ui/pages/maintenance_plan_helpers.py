@@ -52,11 +52,11 @@ def create_maintenance_plan_helpers(
                                file_name=f"Plan_{year}_{prod}_{dept}_{ptype}_{idx + 1}.xlsx",
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
-    def _inspection_rows(year, prod):
+    def _inspection_rows(year, prod, dept):
         rows = db.inspection_plan_items(year, prod)
         output = []
         for item in rows:
-            if item.get("dept") != "INSP":
+            if item.get("dept") != dept:
                 continue
             reports = db.query(
                 "SELECT doc_no,status FROM inspection_reports WHERE plan_code=? ORDER BY doc_date,doc_no",
@@ -75,7 +75,7 @@ def create_maintenance_plan_helpers(
             })
         return output
 
-    def _inspection_grid_view(year, prod):
+    def _inspection_grid_view(year, prod, dept):
         header = db.inspection_plan_header(year, prod)
         if not header:
             st.info("No approved Annual Inspection Plan exists for this operating department and year.")
@@ -84,7 +84,7 @@ def create_maintenance_plan_helpers(
             f"Approved Annual Inspection Plan — Approval Meeting: {ltr(header.get('approved_on'))} · "
             f"Minutes No.: {header.get('minutes_no') or '—'} · Last Import: {ltr(header.get('imported_at'))}"
         )
-        rows = _inspection_rows(year, prod)
+        rows = _inspection_rows(year, prod, dept)
         if not rows:
             st.info("No inspection items exist for this department and year.")
             return
@@ -95,10 +95,7 @@ def create_maintenance_plan_helpers(
 
     def _pm_grid_view(year, prod, dept, ptype):
         if ptype == "INSPECTION":
-            if dept != "INSP":
-                st.info("Select Inspection under Executing Party to view the Annual Inspection Plan.")
-                return
-            _inspection_grid_view(year, prod)
+            _inspection_grid_view(year, prod, dept)
             return
         hdr = db.plan_header(year, prod)
         if not hdr:
@@ -401,10 +398,7 @@ def create_maintenance_plan_helpers(
     def _pm_items_tab(year, prod, dept, ptype):
         """Plan items by code: search by equipment or code to find the item and all its documents."""
         if ptype == "INSPECTION":
-            if dept != "INSP":
-                st.info("Select Inspection under Executing Party to view inspection plan items.")
-                return
-            rows = _inspection_rows(year, prod)
+            rows = _inspection_rows(year, prod, dept)
             if not rows:
                 st.info("No inspection plan items exist for this department and year.")
                 return
