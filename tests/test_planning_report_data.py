@@ -28,7 +28,9 @@ def test_invalid_date_range_is_rejected():
 
 def test_job_cards_are_reported_separately_from_work_orders(today):
     before = build_report(today, today)["work_orders"]["total"]
-    before_job_cards = build_report(today, today)["job_cards"]["total"]
+    before_report = build_report(today, today)
+    before_job_cards = before_report["job_cards"]["total"]
+    before_unsuccessful = before_report["job_cards"]["unsuccessful_or_not_completed"]
     jc = db.create_job(
         "JC", today, "M", "Report-engine test job card",
         requesting_dept="REF", actor="REF", tag_no="REPORT-TEST-JC",
@@ -39,7 +41,7 @@ def test_job_cards_are_reported_separately_from_work_orders(today):
 
     assert report["work_orders"]["total"] == before
     assert report["job_cards"]["total"] == before_job_cards + 1
-    assert report["job_cards"]["unsuccessful_or_not_completed"] >= 1
+    assert report["job_cards"]["unsuccessful_or_not_completed"] == before_unsuccessful + 1
 
 
 
