@@ -596,6 +596,10 @@ def build_inspection_plan_template_xlsx(year, prod_dept, inspection_types, part=
     ws.add_data_validation(dept_validation)
     dept_validation.add(f"D2:D{TEMPLATE_ROWS}")
 
+    # This is a single-department plan: preselect Inspection in the blank data-entry rows.
+    for row_no in range(2, TEMPLATE_ROWS + 1):
+        ws.cell(row_no, 4, "Inspection")
+
     month_validation = DataValidation(
         type="list",
         formula1='"January,February,March,April,May,June,July,August,September,October,November,December"',
