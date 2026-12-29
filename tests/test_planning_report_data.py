@@ -82,6 +82,11 @@ def test_annual_inspection_plan_import_is_separate_and_reported():
     assert {item["dept"] for item in items} == {"INSP"}
     assert items[0]["plan_code"].startswith("IP-")
 
+    # Inspection plan items must never enter the maintenance due-WR workflow.
+    maintenance_due = db.plan_due_items("REF", on_date=date(2099, 4, 1))
+    assert not any(str(item["plan_type"]).startswith("INSPECTION:")
+                   for item in maintenance_due)
+
     report = build_report(date(2099, 4, 1), date(2099, 4, 30))
     inspection = report["annual_plans"]["inspection"]
     assert inspection["total_items"] == 3
