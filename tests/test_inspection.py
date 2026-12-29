@@ -68,7 +68,7 @@ def test_independent_reports_and_single_request_dispatch(today):
     assert len(linked_request["reports"]) == 2
     db.set_sr_status(
         preparation_sr, "C",
-        remarks="Scaffold installed; no separate labor entry", actor="PLN",
+        remarks="Scaffold installed; no separate labor entry", actor="PLN", delay_evaluation="Service Delivered on Time",
     )
     first_report_no = db.get_tir(t)["reports"][0]["report_no"]
     with pytest.raises(ValueError, match="preparation requirements"):
@@ -258,13 +258,13 @@ def test_started_inspection_waits_while_linked_service_requests_are_pending(toda
     db.tir_link_req(t, "R1", sr1, "PLN")
     db.tir_link_req(t, "R2", sr2, "PLN")
     db.set_tir_status(t, "O", actor="INSP")
-    db.set_sr_status(sr1, "C", remarks="Scaffolding provided; no separate labor entry", actor="PLN")
+    db.set_sr_status(sr1, "C", remarks="Scaffolding provided; no separate labor entry", actor="PLN", delay_evaluation="Service Delivered on Time")
     # One service is complete, the other is still pending: the inspection request
     # remains in progress, not in Inspection's Needs My Action.
     assert db.get_tir(t)["stage"] == "PREP"
     assert db.tir_view(db.get_tir(t)["stage"], "INSP") == "WAIT"
     assert db.tir_view(db.get_tir(t)["stage"], "PLN") == "WAIT"
-    db.set_sr_status(sr2, "C", remarks="Insulation service completed; no separate labor entry", actor="PLN")
+    db.set_sr_status(sr2, "C", remarks="Insulation service completed; no separate labor entry", actor="PLN", delay_evaluation="Service Delivered on Time")
     assert db.get_tir(t)["stage"] == "ACCEPT"
     db.accept_sr(sr1, actor="INSP", accept=True)
     assert db.get_tir(t)["stage"] == "PREP"
@@ -294,7 +294,8 @@ def test_inspection_can_only_accept_service_requests_linked_to_its_requirements(
     assert sr_requesters[unrelated_sr] == "REF"
     for sr in (linked_sr, unrelated_sr):
         db.set_sr_status(
-            sr, "C", remarks="Service completed; no separate labor entry", actor="PLN"
+            sr, "C", remarks="Service completed; no separate labor entry", actor="PLN",
+            delay_evaluation="Service Delivered on Time"
         )
 
     with pytest.raises(ValueError, match="Inspection may do so only"):
@@ -311,7 +312,8 @@ def test_inspection_can_only_accept_service_requests_linked_to_its_requirements(
     )[0]
     assert returned["status"] == "O" and returned["accepted_date"] is None
     db.set_sr_status(
-        linked_sr, "C", remarks="Handrails installed; service complete", actor="PLN"
+        linked_sr, "C", remarks="Handrails installed; service complete", actor="PLN",
+        delay_evaluation="Service Delivered on Time"
     )
     db.accept_sr(linked_sr, actor="INSP", accept=True)
     accepted = db.query(
