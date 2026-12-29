@@ -25,7 +25,7 @@ def test_stages_and_requirements(today):
     assert t in db.related_docs(sr) and t in db.related_docs(wo)
     with pytest.raises(ValueError):                      # a linked requirement is locked
         db.tir_study(t, [{"id": "R1", "kind": "OTHER", "detail": "x"}], "INSP")
-    db.set_sr_status(sr, "C", remarks="Service completed; no separate labor hours were required", actor="PLN")
+    db.set_sr_status(sr, "C", remarks="Service completed; no separate labor hours were required", actor="PLN", delay_evaluation="Service Delivered on Time")
     db.set_stock_checked(wo, True, "M")
     db.set_job_status(wo, "C", 100,
                       remarks="Work completed; no separate labor hours were recorded", actor="M")
