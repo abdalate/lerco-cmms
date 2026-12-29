@@ -27,6 +27,12 @@ def render_maintenance_plan(*, st, date, role, production_departments, maintenan
         elif st.session_state.get("pm_type") == "INSPECTION":
             st.session_state["pm_type"] = "OVERHAUL"
 
+    # Reconcile any previously stored widget values before rendering the selectors.
+    if st.session_state.get("pm_type") == "INSPECTION":
+        st.session_state["pm_dept"] = "INSP"
+    elif st.session_state.get("pm_dept") == "INSP":
+        st.session_state["pm_type"] = "INSPECTION"
+
     ptype = c[3].segmented_control(
         "Plan Type", list(db.PLAN_TYPES), default="OVERHAUL",
         format_func=lambda x: db.PLAN_TYPES[x], key="pm_type",
