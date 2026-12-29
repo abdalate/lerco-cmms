@@ -60,7 +60,7 @@ def test_annual_inspection_plan_import_is_separate_and_reported():
     assert result["items"] == 1
     items = db.inspection_plan_items(2099, "REF")
     assert len(items) == 1
-    assert items[0]["plan_type"] == "INSPECTION"
+    assert items[0]["plan_type"].startswith("INSPECTION:")
     assert items[0]["dept"] == "I"
     assert items[0]["plan_code"].startswith("IP-")
 
