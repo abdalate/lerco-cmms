@@ -674,7 +674,8 @@ def parse_inspection_plan_xlsx(data):
             return _txt(ws.cell(row_no, cols[key]).value) if key in cols else ""
         tag, location, inspection_type = value("equipment"), value("location"), value("type")
         department, raw_month, notes = value("department"), value("month"), value("notes")
-        if not any((tag, location, inspection_type, department, raw_month, notes)):
+        # Executing Department is prefilled as Inspection in the blank template rows.
+        if not any((tag, location, inspection_type, raw_month, notes)):
             continue
         month = _month_index(raw_month)
         if month is None:
