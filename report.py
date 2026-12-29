@@ -504,9 +504,9 @@ def build_plan_template_xlsx(year, prod_dept, types, part=1):
     ip.freeze_panes = "A2"
     ip.auto_filter.ref = f"A1:F{TEMPLATE_ROWS}"
     ip_dept = DataValidation(type="list",
-        formula1='"Mechanical,Electrical,Instrumentation,Other"', allow_blank=True,
+        formula1='"Inspection"', allow_blank=True,
         showErrorMessage=True, errorTitle="Executing Department",
-        error="Select Mechanical, Electrical, Instrumentation, or Other")
+        error="Select Inspection")
     ip.add_data_validation(ip_dept)
     ip_dept.add(f"D2:D{TEMPLATE_ROWS}")
     ip_month = DataValidation(type="list",
@@ -657,7 +657,8 @@ def parse_inspection_plan_xlsx(data):
             except ValueError:
                 month = None
         dept_key = department.strip().upper()
-        dept_aliases = {"MECHANICAL": "M", "M": "M", "ELECTRICAL": "E", "E": "E",
+        dept_aliases = {"INSPECTION": "INSP", "INSP": "INSP",
+                        "MECHANICAL": "M", "M": "M", "ELECTRICAL": "E", "E": "E",
                         "INSTRUMENTATION": "I", "INSTRUMENT": "I", "I": "I",
                         "OTHER": "OTH", "EXTERNAL": "OTH", "OTH": "OTH"}
         dept_key = dept_aliases.get(dept_key, dept_key)
@@ -668,8 +669,8 @@ def parse_inspection_plan_xlsx(data):
             errors.append("Location is missing")
         if not inspection_type:
             errors.append("Inspection Type is missing")
-        if dept_key not in ("M", "E", "I", "OTH"):
-            errors.append("Executing Department must be Mechanical, Electrical, Instrumentation, or Other")
+        if dept_key not in ("INSP", "M", "E", "I", "OTH"):
+            errors.append("Executing Department must be Inspection")
         if month is None or not 1 <= month <= 12:
             errors.append("Required Execution Month must be between 1 and 12")
         if errors:
