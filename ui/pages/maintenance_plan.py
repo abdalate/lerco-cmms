@@ -43,7 +43,7 @@ def render_maintenance_plan(*, st, date, role, production_departments, maintenan
         dept = "INSP" if ptype == "INSPECTION" else role
         c[2].markdown(f"**Executing Party:** {db.plan_dept_en(dept)}")
     else:
-        dept_options = ["INSP"] if ptype == "INSPECTION" else maintenance_departments + ["OTH", "INSP"]
+        dept_options = maintenance_departments + ["OTH", "INSP"]
         default_dept = "INSP" if ptype == "INSPECTION" else "M"
         dept = c[2].segmented_control(
             "Executing Party", dept_options, default=default_dept,
