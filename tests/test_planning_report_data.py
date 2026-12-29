@@ -69,3 +69,29 @@ def test_annual_inspection_plan_import_is_separate_and_reported():
     assert inspection["total_items"] == 1
     assert inspection["not_completed"] == 1
     assert inspection["items"][0]["inspection_type"] == "Thickness Measurement"
+
+
+def test_annual_inspection_plan_template_round_trip():
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    import report
+
+    content = report.build_inspection_plan_template_xlsx(
+        2098, "OM", ["Thickness Measurement", "Visual Inspection"], 1
+    )
+    workbook = load_workbook(BytesIO(content))
+    sheet = workbook["Thickness Measurement"]
+    sheet.append(["EQ-TEST-2098", "Tank Farm", "Instrumentation", "September", "Routine"])
+    buffer = BytesIO()
+    workbook.save(buffer)
+
+    parsed = report.parse_inspection_plan_xlsx(buffer.getvalue())
+
+    assert parsed["year"] == 2098
+    assert parsed["prod_dept"] == "OM"
+    assert len(parsed["items"]) == 1
+    assert parsed["items"][0]["inspection_type"] == "Thickness Measurement"
+    assert parsed["items"][0]["executing_department"] == "I"
+    assert parsed["items"][0]["month"] == 9
