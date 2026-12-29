@@ -36,7 +36,7 @@ def test_job_cards_are_reported_separately_from_work_orders(today):
 
     report = build_report(today, today)
 
-    assert report["work_orders"]["total"] == 0
+    assert report["work_orders"]["total"] == before
     assert report["job_cards"]["total"] == 1
     assert report["job_cards"]["unsuccessful_or_not_completed"] == 1
 
