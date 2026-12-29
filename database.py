@@ -6453,7 +6453,11 @@ def plan_due_items(prod_dept=None, on_date=None):
     (شهره مضى ولم يُرسل طلبه)، SENT أُرسل طلب العمل."""
     today = on_date or _today()
     cur = today.year * 12 + today.month
-    sql, par = " AND (i.year*12+i.month) <= ? AND COALESCE(i.decision,'')!='CANCELLED'", [cur]
+    sql, par = (
+        " AND i.plan_type IN ('OVERHAUL','PM') "
+        "AND (i.year*12+i.month) <= ? AND COALESCE(i.decision,'')!='CANCELLED'",
+        [cur],
+    )
     if prod_dept:
         sql += " AND i.prod_dept=?"
         par.append(prod_dept)
