@@ -64,13 +64,19 @@ def create_maintenance_plan_helpers(
             ) if item.get("plan_code") else []
             status = ("Completed" if reports and all(r.get("status") == "C" for r in reports)
                       else "In Progress" if reports else "Planned")
+            item_year = int(item["year"])
+            item_month = int(item["month"])
+            overdue = ((item_year, item_month) < (date.today().year, date.today().month)
+                       and status != "Completed")
             output.append({
                 "code": item.get("plan_code") or "—",
+                "year": item_year,
                 "equipment": item.get("tag_no") or item.get("equipment_name") or "—",
                 "location": item.get("location") or "—",
                 "inspection_type": item.get("eq_type") or "—",
-                "month": db.MONTHS_EN[int(item["month"]) - 1],
-                "status": status,
+                "month": db.MONTHS_EN[item_month - 1],
+                "status": "Overdue" if overdue else status,
+                "overdue": overdue,
                 "notes": item.get("notes") or "",
             })
         return output
@@ -395,8 +401,36 @@ def create_maintenance_plan_helpers(
         else:
             st.caption("Only the operating Production department is authorized to submit these requests.")
 
-    def _pm_follow_tab():
-        """Planning: monitor due items and record execution-obstacle notes without changing plan dates or status."""
+    def _pm_follow_tab(top_year, top_prod, top_dept, plan_type):
+        if plan_type == "INSPECTION":
+            header = db.inspection_plan_header(top_year, top_prod)
+            if not header:
+                st.info("No approved Annual Inspection Plan exists for this operating department and year.")
+                return
+            rows = _inspection_rows(top_year, top_prod, top_dept)
+            completed = sum(1 for row in rows if row["status"] == "Completed")
+            in_progress = sum(1 for row in rows if row["status"] == "In Progress")
+            overdue = sum(1 for row in rows if row["overdue"])
+            render_kpi_cards(st, [
+                ("Inspection Items", len(rows), "Items in the selected Annual Inspection Plan", "", "request"),
+                ("Completed", completed, "Items with all linked inspection reports completed", "", "check"),
+                ("In Progress", in_progress, "Items with linked inspection reports in progress", "", "activity"),
+                ("Overdue", overdue, "Items past their required month and not completed", "gold", "alert"),
+            ])
+            st.markdown("**Annual Inspection Plan Follow-up**")
+            if rows:
+                show_df(
+                    rows,
+                    {"code": "Item Code", "year": "Year", "equipment": "Equipment Number",
+                     "location": "Location", "inspection_type": "Inspection Type",
+                     "month": "Required Execution Month", "status": "Status", "notes": "Notes"},
+                    _h(len(rows), 520),
+                )
+            else:
+                st.info("No inspection items exist for this department and year.")
+            return
+
+        """Planning: monitor maintenance plan due items and record follow-up notes."""
         st.caption("Planning records execution constraints here (for example, unavailable spare parts or an external specialist not currently available). "
                    "These notes inform Production; they do not postpone the item, change its due month, or change its status.")
         for p in PROD:
