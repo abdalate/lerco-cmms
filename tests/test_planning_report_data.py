@@ -62,23 +62,30 @@ def test_annual_inspection_plan_import_is_separate_and_reported():
             "executing_department": "I",
             "month": 4,
             "notes": "Second inspection type for the same equipment and month",
+        }, {
+            "inspection_type": "Corrosion Inspection",
+            "equipment_number": "IP-REPORT-TEST-02",
+            "location": "Tank Farm",
+            "executing_department": "INSP",
+            "month": 5,
+            "notes": "Inspection department execution",
         }],
         approved_on=date(2099, 1, 15),
         minutes_no="IP-TEST",
         actor="PLN",
     )
 
-    assert result["items"] == 2
+    assert result["items"] == 3
     items = db.inspection_plan_items(2099, "REF")
-    assert len(items) == 2
+    assert len(items) == 3
     assert items[0]["plan_type"].startswith("INSPECTION:")
-    assert items[0]["dept"] == "I"
+    assert {item["dept"] for item in items} == {"I", "INSP"}
     assert items[0]["plan_code"].startswith("IP-")
 
     report = build_report(date(2099, 4, 1), date(2099, 4, 30))
     inspection = report["annual_plans"]["inspection"]
-    assert inspection["total_items"] == 2
-    assert inspection["not_completed"] == 2
+    assert inspection["total_items"] == 3
+    assert inspection["not_completed"] == 3
     assert inspection["items"][0]["inspection_type"] == "Thickness Measurement"
 
 
