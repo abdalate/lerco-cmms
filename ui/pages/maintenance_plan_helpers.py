@@ -75,7 +75,8 @@ def create_maintenance_plan_helpers(
                 "location": item.get("location") or "—",
                 "inspection_type": item.get("eq_type") or "—",
                 "month": db.MONTHS_EN[item_month - 1],
-                "status": "Overdue" if overdue else status,
+                "status": f"Overdue — {status}" if overdue else status,
+                "execution_status": status,
                 "overdue": overdue,
                 "notes": item.get("notes") or "",
             })
@@ -408,8 +409,8 @@ def create_maintenance_plan_helpers(
                 st.info("No approved Annual Inspection Plan exists for this operating department and year.")
                 return
             rows = _inspection_rows(top_year, top_prod, top_dept)
-            completed = sum(1 for row in rows if row["status"] == "Completed")
-            in_progress = sum(1 for row in rows if row["status"] == "In Progress")
+            completed = sum(1 for row in rows if row["execution_status"] == "Completed")
+            in_progress = sum(1 for row in rows if row["execution_status"] == "In Progress")
             overdue = sum(1 for row in rows if row["overdue"])
             render_kpi_cards(st, [
                 ("Inspection Items", len(rows), "Items in the selected Annual Inspection Plan", "", "request"),
