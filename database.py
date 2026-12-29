@@ -2228,7 +2228,7 @@ def create_sr(doc_date, service_type, description, requesting_dept=None,
     return no
 
 
-def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
+def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None, delay_evaluation=None):
     if actor == "PLN":
         _require_daily_workday_type(_today(), actor, "updating Service Requests")
     if status not in STATUS:
@@ -2248,6 +2248,8 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
         if status == "P" and not reason:
             raise ValueError("Enter a reason when a Service Request is set to Pending")
         if status == "C":
+            if delay_evaluation not in ("Service Delivered on Time", "Service Delayed"):
+                raise ValueError("Select whether the service was delivered on time or delayed")
             completion_day = _today().isoformat()
             hours_row = conn.execute(
                 "SELECT COALESCE(SUM(hours),0) AS total FROM sr_labor_log "
@@ -2277,6 +2279,9 @@ def set_sr_status(doc_no, status, remarks=None, actor=None, progress=None):
                 log_event(conn, doc_no, "SR_COMPLETED", who,
                           reason or "Service completed — awaiting acceptance",
                           field="Status", old_value=old_status, new_value=status)
+                log_event(conn, doc_no, "SR_DELAY_EVALUATION", who, delay_evaluation,
+                          field="Service Delivery Evaluation",
+                          old_value=None, new_value=delay_evaluation)
             elif status == "P":
                 log_event(conn, doc_no, "SR_PENDING", who, reason,
                           field="Status", old_value=old_status, new_value=status)
