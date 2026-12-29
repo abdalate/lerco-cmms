@@ -441,10 +441,6 @@ def build_plan_template_xlsx(year, prod_dept, types, part=1):
         "6) Put X in each month the work is planned.",
         "7) Do not rename sheets or change the header row.",
         "8) More than five equipment types? Download another template for the rest.",
-        "9) The separate Inspection Plan worksheet is for the Annual Inspection Plan; it does not replace maintenance-plan rows.",
-        "10) Enter one inspection item per row and type any Inspection Type in the Inspection Type column; new types may be added freely.",
-        "11) Complete Equipment Number, Location, Inspection Type, Executing Department, and Required Execution Month.",
-        "12) Inspection Executing Department must be Mechanical, Electrical, Instrumentation, or Other.",
     ]
     for i, t in enumerate(lines, 1):
         rd.cell(i, 1, t).font = Font(bold=(i in (1, 3)), size=12 if i == 1 else 11)
@@ -482,39 +478,12 @@ def build_plan_template_xlsx(year, prod_dept, types, part=1):
         ws["W1"].font = Font(bold=True, color=BRAND_BROWN)
     meta = wb.create_sheet("_meta")
     rows = [("template", TEMPLATE_ID), ("year", int(year)), ("prod_dept", prod_dept),
-            ("part", int(part)), ("inspection_sheet", "Inspection Plan")] + [("type", n) for n in names]
+            ("part", int(part))] + [("type", n) for n in names]
     for i, (k, v) in enumerate(rows, 1):
         meta.cell(i, 1, k)
         meta.cell(i, 2, v)
     meta.sheet_state = "hidden"
 
-    # Open-ended Annual Inspection Plan register in the same downloaded workbook.
-    ip = wb.create_sheet("Inspection Plan")
-    ip.sheet_properties.tabColor = BRAND_GREEN
-    ip_headers = ["Equipment Number", "Location", "Inspection Type",
-                  "Executing Department", "Required Execution Month", "Notes"]
-    for col, label in enumerate(ip_headers, 1):
-        cell = ip.cell(1, col, label)
-        cell.font = Font(bold=True, color="3B2F1A")
-        cell.fill = head_fill
-        cell.alignment = CENTER
-        cell.border = BORDER
-    for col, width in enumerate([22, 30, 30, 26, 26, 40], 1):
-        ip.column_dimensions[get_column_letter(col)].width = width
-    ip.freeze_panes = "A2"
-    ip.auto_filter.ref = f"A1:F{TEMPLATE_ROWS}"
-    ip_dept = DataValidation(type="list",
-        formula1='"Mechanical,Electrical,Instrumentation,Other,Inspection"', allow_blank=True,
-        showErrorMessage=True, errorTitle="Executing Department",
-        error="Select a valid executing department")
-    ip.add_data_validation(ip_dept)
-    ip_dept.add(f"D2:D{TEMPLATE_ROWS}")
-    ip_month = DataValidation(type="list",
-        formula1='"January,February,March,April,May,June,July,August,September,October,November,December"',
-        allow_blank=True, showErrorMessage=True, errorTitle="Execution Month",
-        error="Select a month from January to December")
-    ip.add_data_validation(ip_month)
-    ip_month.add(f"E2:E{TEMPLATE_ROWS}")
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -559,47 +528,95 @@ INSPECTION_PLAN_TEMPLATE_ID = "LERCO_ANNUAL_INSPECTION_PLAN_V1"
 
 
 def build_inspection_plan_template_xlsx(year, prod_dept, inspection_types, part=1):
-    """Create a multi-sheet Annual Inspection Plan template, one sheet per inspection type."""
+    """Create an inspection-only workbook. Suggested types are selectable but remain open-ended."""
     names = []
     for value in inspection_types:
-        name = clean_sheet_name(value)
-        if name.lower() not in [item.lower() for item in names]:
+        name = " ".join(str(value or "").split())
+        if not name:
+            continue
+        if len(name) > 100:
+            raise ValueError("Inspection Type must not exceed 100 characters")
+        if name.casefold() not in [item.casefold() for item in names]:
             names.append(name)
     if not names or len(names) > MAX_TYPES:
-        raise ValueError(f"Select between 1 and {MAX_TYPES} inspection types")
+        raise ValueError(f"Enter between 1 and {MAX_TYPES} Inspection Types")
+
     wb = Workbook()
     info = wb.active
-    info.title = "Instructions"
-    info["A1"] = "Annual Inspection Plan — Instructions"
-    info["A3"] = "Enter one equipment item per row."
-    info["A4"] = "Do not rename worksheets or change the header row."
-    info["A5"] = "Required Execution Month accepts a month name or month number (1–12)."
-    info.column_dimensions["A"].width = 100
-    headers = ["Equipment Number", "Location", "Executing Department",
-               "Required Execution Month", "Notes"]
-    for name in names:
-        ws = wb.create_sheet(name)
-        for col, label in enumerate(headers, 1):
-            cell = ws.cell(1, col, label)
-            cell.font = Font(bold=True, color="3B2F1A")
-            cell.fill = PatternFill("solid", fgColor=BRAND_GREEN)
-            cell.alignment = CENTER
-            cell.border = BORDER
-        for col, width in enumerate([22, 30, 24, 26, 48], 1):
-            ws.column_dimensions[get_column_letter(col)].width = width
-        ws.freeze_panes = "A2"
+    info.title = "README"
+    instructions = [
+        f"LERCO — Annual Inspection Plan Template (part {part}) | Year {year} | Production Department: {db.dept_label(prod_dept)}",
+        "",
+        "How to Fill:",
+        "1) Enter one inspection plan item per row in the Inspection Plan worksheet.",
+        "2) Equipment Number, Location, Inspection Type, Executing Department, and Required Execution Month are required.",
+        "3) Executing Department is Inspection for this plan.",
+        "4) The Inspection Type dropdown contains suggested values entered when downloading this template.",
+        "   You may type any additional Inspection Type directly; the list is not restrictive.",
+        "5) Required Execution Month accepts a month name or a month number from 1 to 12.",
+        "6) Do not rename the worksheet or change the header row.",
+        "7) Use a new Template Number for another template part if more rows are required.",
+    ]
+    for row_no, value in enumerate(instructions, 1):
+        info.cell(row_no, 1, value).font = Font(
+            bold=(row_no in (1, 3)), size=12 if row_no == 1 else 10
+        )
+    info.column_dimensions["A"].width = 125
+
+    ws = wb.create_sheet("Inspection Plan")
+    ws.sheet_properties.tabColor = BRAND_GREEN
+    headers = ["Equipment Number", "Location", "Inspection Type",
+               "Executing Department", "Required Execution Month", "Notes"]
+    for col, label in enumerate(headers, 1):
+        cell = ws.cell(1, col, label)
+        cell.font = Font(bold=True, color="3B2F1A")
+        cell.fill = PatternFill("solid", fgColor=BRAND_GREEN)
+        cell.alignment = CENTER
+        cell.border = BORDER
+    for col, width in enumerate([22, 30, 34, 24, 26, 42], 1):
+        ws.column_dimensions[get_column_letter(col)].width = width
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = f"A1:F{TEMPLATE_ROWS}"
+
+    # Suggested types appear in the dropdown; free text remains accepted for future types.
+    suggestion_list = ",".join(names)
+    if len(suggestion_list) <= 240 and all("," not in name for name in names):
+        type_validation = DataValidation(
+            type="list", formula1=f'"{suggestion_list}"', allow_blank=True,
+            showErrorMessage=False
+        )
+        ws.add_data_validation(type_validation)
+        type_validation.add(f"C2:C{TEMPLATE_ROWS}")
+
+    dept_validation = DataValidation(
+        type="list", formula1='"Inspection"', allow_blank=True,
+        showErrorMessage=True, errorTitle="Executing Department",
+        error="Select Inspection for the Annual Inspection Plan"
+    )
+    ws.add_data_validation(dept_validation)
+    dept_validation.add(f"D2:D{TEMPLATE_ROWS}")
+
+    month_validation = DataValidation(
+        type="list",
+        formula1='"January,February,March,April,May,June,July,August,September,October,November,December"',
+        allow_blank=True, showErrorMessage=True, errorTitle="Execution Month",
+        error="Select a month from January to December"
+    )
+    ws.add_data_validation(month_validation)
+    month_validation.add(f"E2:E{TEMPLATE_ROWS}")
+
     meta = wb.create_sheet("_meta")
     meta_rows = [("template", INSPECTION_PLAN_TEMPLATE_ID), ("year", int(year)),
                  ("prod_dept", prod_dept), ("part", int(part))]
-    meta_rows.extend(("type", name) for name in names)
+    meta_rows.extend(("inspection_type", name) for name in names)
     for index, (key, value) in enumerate(meta_rows, 1):
         meta.cell(index, 1, key)
         meta.cell(index, 2, value)
     meta.sheet_state = "hidden"
-    buf = BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
 
+    buffer = BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()
 
 def parse_inspection_plan_xlsx(data):
     """Read the open-ended Inspection Plan worksheet from the combined LERCO template."""
