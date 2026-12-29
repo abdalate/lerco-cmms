@@ -113,7 +113,9 @@ def test_annual_inspection_plan_template_round_trip():
     ]
 
     thickness = workbook["Thickness Measurement"]
-    assert [cell.value for cell in thickness[1]] == [
+    assert [
+        thickness.cell(1, col).value for col in range(1, 17)
+    ] == [
         "Tag No", "Location", "Inspection", "Jan", "Feb", "Mar", "Apr",
         "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Notes",
     ]
