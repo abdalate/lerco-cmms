@@ -96,15 +96,20 @@ def test_annual_inspection_plan_template_round_trip():
 
     import report
 
-    content = report.build_plan_template_xlsx(
-        2098, "OM", ["Pumps", "Safety Valves"], 1
+    content = report.build_inspection_plan_template_xlsx(
+        2098, "OM", ["Thickness Measurement", "Visual Inspection"], 1
     )
     workbook = load_workbook(BytesIO(content))
-    assert "Pumps" in workbook.sheetnames
-    assert "Safety Valves" in workbook.sheetnames
+    assert workbook.sheetnames == ["README", "Inspection Plan", "_meta"]
     sheet = workbook["Inspection Plan"]
+    assert [cell.value for cell in sheet[1]] == [
+        "Equipment Number", "Location", "Inspection Type",
+        "Executing Department", "Required Execution Month", "Notes",
+    ]
     sheet.append(["EQ-TEST-2098", "Tank Farm", "Thickness Measurement",
                   "Inspection", "September", "Routine"])
+    sheet.append(["EQ-TEST-2099", "Tank Farm", "New Future Inspection Type",
+                  "Inspection", "October", "Open-ended type"])
     buffer = BytesIO()
     workbook.save(buffer)
 
@@ -112,7 +117,22 @@ def test_annual_inspection_plan_template_round_trip():
 
     assert parsed["year"] == 2098
     assert parsed["prod_dept"] == "OM"
-    assert len(parsed["items"]) == 1
+    assert len(parsed["items"]) == 2
     assert parsed["items"][0]["inspection_type"] == "Thickness Measurement"
-    assert parsed["items"][0]["executing_department"] == "INSP"
+    assert {item["executing_department"] for item in parsed["items"]} == {"INSP"}
+    assert parsed["items"][1]["inspection_type"] == "New Future Inspection Type"
     assert parsed["items"][0]["month"] == 9
+
+
+def test_annual_maintenance_template_does_not_include_inspection_worksheet():
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    import report
+
+    content = report.build_plan_template_xlsx(2098, "OM", ["Pumps", "Safety Valves"], 1)
+    workbook = load_workbook(BytesIO(content))
+    assert "Pumps" in workbook.sheetnames
+    assert "Safety Valves" in workbook.sheetnames
+    assert "Inspection Plan" not in workbook.sheetnames
