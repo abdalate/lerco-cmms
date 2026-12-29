@@ -6312,7 +6312,7 @@ def inspection_plan_items(year, prod_dept):
     return query(
         "SELECT i.*,e.tag_no,e.name AS equipment_name,e.location "
         "FROM plan_items i JOIN equipment e ON e.id=i.equipment_id "
-        "WHERE i.year=? AND i.prod_dept=? AND i.dept='INSP' "
+        "WHERE i.year=? AND i.prod_dept=? "
         "AND i.plan_type='INSPECTION' ORDER BY i.eq_type,e.tag_no,i.month,i.id",
         (int(year), prod_dept),
     )
