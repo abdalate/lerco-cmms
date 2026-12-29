@@ -97,36 +97,46 @@ def test_annual_inspection_plan_template_round_trip():
     import report
 
     content = report.build_inspection_plan_template_xlsx(
-        2098, "OM", ["Thickness Measurement", "Visual Inspection"], 1
+        2098, "OM",
+        ["Thickness Measurement", "Visual Inspection", "New Future Inspection Type"],
+        1,
     )
     workbook = load_workbook(BytesIO(content))
-    assert workbook.sheetnames == ["README", "Inspection Plan", "_meta"]
-    sheet = workbook["Inspection Plan"]
-    assert [cell.value for cell in sheet[1]] == [
-        "Equipment Number", "Location", "Inspection Type",
-        "Executing Department", "Required Execution Month", "Notes",
+    assert workbook.sheetnames == [
+        "README", "Thickness Measurement", "Visual Inspection",
+        "New Future Inspection Type", "_meta",
     ]
-    first_row = ["EQ-TEST-2098", "Tank Farm", "Thickness Measurement",
-                  "Inspection", "September", "Routine"]
-    second_row = ["EQ-TEST-2099", "Tank Farm", "New Future Inspection Type",
-                   "Inspection", "October", "Open-ended type"]
+
+    thickness = workbook["Thickness Measurement"]
+    assert [cell.value for cell in thickness[1]] == [
+        "Tag No", "Location", "Inspection", "Jan", "Feb", "Mar", "Apr",
+        "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Notes",
+    ]
+    first_row = ["EQ-TEST-2098", "Tank Farm", "X"] + [None] * 12 + ["Routine"]
+    first_row[11] = "X"  # September
+    first_row[12] = "X"  # October
     for col, value in enumerate(first_row, 1):
-        sheet.cell(2, col, value)
+        thickness.cell(2, col, value)
+
+    visual = workbook["Visual Inspection"]
+    second_row = ["EQ-TEST-2099", "Tank Farm", "X"] + [None] * 12 + ["Visual check"]
+    second_row[13] = "X"  # November
     for col, value in enumerate(second_row, 1):
-        sheet.cell(3, col, value)
+        visual.cell(2, col, value)
+
     buffer = BytesIO()
     workbook.save(buffer)
-
     parsed = report.parse_inspection_plan_xlsx(buffer.getvalue())
 
     assert parsed["year"] == 2098
     assert parsed["prod_dept"] == "OM"
-    assert len(parsed["items"]) == 2
-    assert parsed["items"][0]["inspection_type"] == "Thickness Measurement"
+    assert len(parsed["items"]) == 3
     assert {item["executing_department"] for item in parsed["items"]} == {"INSP"}
-    assert parsed["items"][1]["inspection_type"] == "New Future Inspection Type"
-    assert parsed["items"][0]["month"] == 9
-
+    thickness_items = [item for item in parsed["items"]
+                       if item["inspection_type"] == "Thickness Measurement"]
+    assert {item["month"] for item in thickness_items} == {9, 10}
+    assert any(item["inspection_type"] == "Visual Inspection"
+               and item["month"] == 11 for item in parsed["items"])
 
 def test_annual_maintenance_template_does_not_include_inspection_worksheet():
     from io import BytesIO
