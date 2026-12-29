@@ -6228,6 +6228,9 @@ def inspection_plan_import(year, prod_dept, preview, approved_on=None, minutes_n
         raise ValueError("The Production department in the template is invalid")
     if not preview:
         raise ValueError("The file contains no inspection plan items")
+    if any(str(row.get("executing_department") or "").strip().upper() != "INSP"
+           for row in preview):
+        raise ValueError("Annual Inspection Plan items must be assigned to the Inspection department")
     year = int(year)
     types = sorted({str(row["inspection_type"]).strip() for row in preview})
     key = f"annual_inspection_plan:{year}:{prod_dept}"
