@@ -6145,7 +6145,8 @@ def plan_import(year, prod_dept, preview, links=None, approved_on=None, minutes_
         grp = {}
         for r in conn.execute(
                 "SELECT plan_code, eq_type, plan_type, month, equipment_id FROM plan_items"
-                f" WHERE year=? AND prod_dept=? AND plan_code IS NOT NULL AND eq_type IN ({marks})",
+                f" WHERE year=? AND prod_dept=? AND plan_code IS NOT NULL "
+                "AND plan_type IN ('OVERHAUL','PM') AND eq_type IN ({marks})",
                 [year, prod_dept] + types):
             g = grp.setdefault(r["plan_code"], {"b": (r["eq_type"], r["plan_type"], r["month"]),
                                                 "e": set()})
@@ -6159,7 +6160,8 @@ def plan_import(year, prod_dept, preview, links=None, approved_on=None, minutes_
             " imported_at=excluded.imported_at, imported_by=excluded.imported_by",
             (year, prod_dept, _iso(approved_on) if approved_on else None,
              _clean(minutes_no) or None, _stamp(), actor))
-        conn.execute("DELETE FROM plan_items WHERE year=? AND prod_dept=? AND wr_no IS NULL"
+        conn.execute("DELETE FROM plan_items WHERE year=? AND prod_dept=? AND wr_no IS NULL "
+                     "AND plan_type IN ('OVERHAUL','PM')"
                      f" AND eq_type IN ({marks})", [year, prod_dept] + types)
         # 1) تحديد معدات كل صف (وإنشاء المعدات الجديدة)
         eids, item_eq = {}, {}
