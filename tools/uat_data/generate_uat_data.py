@@ -373,7 +373,7 @@ def main():
                          actor="PLN", progress=45)
         set_clock(add_workdays(today, -2, workdays), 15, 0)
         db.set_sr_status(sr_no, "C", remarks="Thermal insulation repair completed - awaiting requester acceptance",
-                         actor="PLN")
+                         actor="PLN", delay_evaluation="Service Delivered on Time")
         scenario_rows.append((
             "M_SR_THERMAL_INSULATION_AWAITING_ACCEPTANCE", sr_no,
             "Planning Service Requests", "Completed service awaiting requester acceptance",
