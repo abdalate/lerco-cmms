@@ -1,0 +1,587 @@
+"""Source-backed data engine for the Planning & Programming Maintenance Activities Report.
+
+This module is read-only: it does not alter operational records or the database schema.
+The UI and both export formats should consume the same payload returned by build_report().
+"""
+from datetime import date, datetime
+
+import database as db
+from services.work_order_suspensions import suspension_periods
+
+
+MAINTENANCE_DEPARTMENTS = ("M", "E", "I")
+WO_STATUSES = (
+    "New", "Pending", "In Progress", "Suspended",
+    "Awaiting Requester Acceptance", "Complete", "Cancelled",
+)
+CATEGORY_LABELS = {
+    "PM": "Preventive Maintenance",
+    "CM": "Corrective Maintenance",
+    "PD": "Predictive Maintenance",
+}
+
+
+def _as_date(value, field_name):
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except (TypeError, ValueError):
+        raise ValueError(f"Enter a valid {field_name}") from None
+
+
+def _round(value):
+    return round(float(value or 0), 1)
+
+
+def _in_period(value, start, end):
+    return bool(value and start <= str(value)[:10] <= end)
+
+
+def _is_plan_linked(job):
+    return bool(job.get("plan_code") or job.get("wr_plan_code") or job.get("wr_plan_ref"))
+
+
+def _status_at_cutoff(job, history, cutoff):
+    """Reconstruct the WO state at the reporting cutoff from timeline events."""
+    state = "P"
+    started = False
+    accepted = False
+    pending_at = None
+    pending_reason = ""
+    relevant_events = [event for event in history
+                       if str(event.get("ts") or "")[:10] <= cutoff]
+    for event in relevant_events:
+        name = event.get("event")
+        new_value = str(event.get("new_value") or "").upper()
+        stamp = event.get("ts") or ""
+        if name in ("JOB_STARTED", "JOB_REOPENED"):
+            state, started, pending_at = "O", True, None
+        elif name in ("JOB_PENDING", "WO_MATERIALS_UNAVAILABLE"):
+            state = "P"
+            pending_at = stamp or pending_at
+            pending_reason = event.get("note") or pending_reason
+        elif name == "JOB_STATUS" and new_value in ("P", "O", "C"):
+            state = new_value
+            if new_value == "O":
+                started, pending_at = True, None
+            elif new_value == "P":
+                pending_at = stamp or pending_at
+        elif name == "JOB_COMPLETED":
+            state = "C"
+        elif name == "JOB_ACCEPTED":
+            state, accepted = "C", True
+        elif name == "JOB_RETURNED":
+            state, started, accepted, pending_at = "O", True, False, None
+
+    # Legacy records may predate timeline events. Use their stored fields only
+    # when no relevant state transition is available before the cutoff.
+    if not relevant_events:
+        state = job.get("status") or "P"
+        started = bool(job.get("start_date") and str(job.get("start_date"))[:10] <= cutoff)
+        accepted = bool(job.get("accepted_date")
+                        and str(job.get("accepted_date"))[:10] <= cutoff)
+        if state == "C" and not accepted and job.get("auto_closed_at"):
+            accepted = str(job["auto_closed_at"])[:10] <= cutoff
+
+    if state == "O":
+        label = "In Progress"
+    elif state == "C":
+        label = "Complete" if accepted else "Awaiting Requester Acceptance"
+    elif started:
+        label = "Suspended"
+    elif pending_at:
+        label = "Pending"
+    else:
+        label = "New"
+    return {
+        "status": label,
+        "started": started,
+        "pending_at": pending_at,
+        "reason": pending_reason or job.get("remarks") or "",
+    }
+
+
+def _load_jobs(end):
+    jobs = db.query(
+        "SELECT j.*, w.plan_code AS wr_plan_code, w.plan_ref AS wr_plan_ref "
+        "FROM jobs j LEFT JOIN work_requests w ON w.doc_no=j.wr_no "
+        "WHERE j.doc_date<=? ORDER BY j.doc_date,j.doc_no",
+        (end,),
+    )
+    if not jobs:
+        return [], {}
+    numbers = [row["doc_no"] for row in jobs]
+    events_by_doc = {}
+    event_names = (
+        "JOB_STATUS", "JOB_STARTED", "JOB_REOPENED", "JOB_PENDING",
+        "WO_MATERIALS_UNAVAILABLE", "JOB_COMPLETED", "JOB_ACCEPTED", "JOB_RETURNED",
+    )
+    for offset in range(0, len(numbers), 350):
+        chunk = numbers[offset:offset + 350]
+        marks = ",".join("?" for _ in chunk)
+        events = db.query(
+            "SELECT doc_no,ts,event,note,new_value,id FROM events "
+            f"WHERE doc_no IN ({marks}) AND event IN ({','.join('?' for _ in event_names)}) "
+            "ORDER BY ts,id",
+            tuple(chunk) + event_names,
+        )
+        for event in events:
+            events_by_doc.setdefault(event["doc_no"], []).append(event)
+    return jobs, events_by_doc
+
+
+def _hours_by_job(start, end):
+    rows = db.query(
+        "SELECT l.job_no, "
+        "SUM(COALESCE(l.spv_hours,0)+COALESCE(l.tech_hours,0)+"
+        "COALESCE(l.ot_hours,0)+COALESCE(l.cont_hours,0)) AS total_hours, "
+        "SUM(COALESCE(l.tech_hours,0)) AS tech_hours, "
+        "SUM(COALESCE(l.spv_hours,0)) AS supervisor_hours, "
+        "SUM(COALESCE(l.ot_hours,0)) AS overtime_hours, "
+        "SUM(COALESCE(l.cont_hours,0)) AS contractor_hours "
+        "FROM labor_log l WHERE l.work_date BETWEEN ? AND ? GROUP BY l.job_no",
+        (start, end),
+    )
+    return {row["job_no"]: row for row in rows}
+
+
+def _manpower_hours(start, end):
+    shift = float(db.get_setting("shift_hours"))
+    out = []
+    notes = []
+    for dept in MAINTENANCE_DEPARTMENTS:
+        days = db.query(
+            "SELECT d.work_date,m.technicians,m.rent "
+            "FROM daily_workday_types d LEFT JOIN manpower_daily m "
+            "ON m.report_date=d.work_date AND m.dept=? "
+            "WHERE d.day_type='NORMAL' AND d.work_date BETWEEN ? AND ? "
+            "ORDER BY d.work_date",
+            (dept, start, end),
+        )
+        missing = [row["work_date"] for row in days if row["technicians"] is None]
+        available = None if missing else sum(
+            (int(row["technicians"] or 0) + int(row["rent"] or 0)) * shift
+            for row in days
+        )
+        actual = db.query(
+            "SELECT COALESCE(SUM(l.tech_hours),0) AS hours "
+            "FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no "
+            "WHERE j.exec_dept=? AND l.work_date BETWEEN ? AND ?",
+            (dept, start, end),
+        )[0]["hours"]
+        overtime = db.query(
+            "SELECT COALESCE(SUM(l.ot_hours),0) AS hours "
+            "FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no "
+            "WHERE j.exec_dept=? AND l.work_date BETWEEN ? AND ?",
+            (dept, start, end),
+        )[0]["hours"]
+        contractor = db.query(
+            "SELECT COALESCE(SUM(l.cont_hours),0) AS hours "
+            "FROM labor_log l JOIN jobs j ON j.doc_no=l.job_no "
+            "WHERE j.exec_dept=? AND l.work_date BETWEEN ? AND ?",
+            (dept, start, end),
+        )[0]["hours"]
+        if missing:
+            notes.append(
+                f"{db.dept_en(dept)}: manpower is missing for {len(missing)} "
+                "Normal day(s); Available Hours are shown as unavailable."
+            )
+        out.append({
+            "department": dept,
+            "department_name": db.dept_en(dept),
+            "actual_hours": _round(actual),
+            "available_hours": None if available is None else _round(available),
+            "overtime_hours": _round(overtime),
+            "wo_contractor_hours": _round(contractor),
+            "normal_days": len(days),
+            "missing_manpower_days": len(missing),
+        })
+    total = {
+        "department": "TOTAL",
+        "department_name": "Total",
+        "actual_hours": _round(sum(row["actual_hours"] for row in out)),
+        "available_hours": (
+            None if any(row["available_hours"] is None for row in out)
+            else _round(sum(row["available_hours"] for row in out))
+        ),
+        "overtime_hours": _round(sum(row["overtime_hours"] for row in out)),
+        "wo_contractor_hours": _round(sum(row["wo_contractor_hours"] for row in out)),
+        "normal_days": None,
+        "missing_manpower_days": sum(row["missing_manpower_days"] for row in out),
+    }
+    return out, total, notes
+
+
+def _service_data(start, end):
+    rows = db.query(
+        "SELECT s.*, COALESCE(j.exec_dept,w.exec_dept,s.requesting_dept) AS beneficiary_dept, "
+        "COALESCE(j.plan_code,w.plan_code,s.plan_code) AS linked_plan_code "
+        "FROM service_requests s "
+        "LEFT JOIN jobs j ON j.doc_no=s.job_no "
+        "LEFT JOIN work_requests w ON w.doc_no=s.wr_no "
+        "WHERE s.doc_date<=? ORDER BY s.doc_date,s.doc_no",
+        (end,),
+    )
+    period_rows = [row for row in rows if _in_period(row.get("doc_date"), start, end)]
+    hours = db.query(
+        "SELECT s.service_type,s.requesting_dept,"
+        "COALESCE(j.exec_dept,w.exec_dept,s.requesting_dept) AS beneficiary_dept,"
+        "COALESCE(j.plan_code,w.plan_code,s.plan_code) AS linked_plan_code,"
+        "SUM(l.hours) AS hours "
+        "FROM sr_labor_log l JOIN service_requests s ON s.doc_no=l.sr_no "
+        "LEFT JOIN jobs j ON j.doc_no=s.job_no "
+        "LEFT JOIN work_requests w ON w.doc_no=s.wr_no "
+        "WHERE l.work_date BETWEEN ? AND ? "
+        "GROUP BY s.service_type,s.requesting_dept,beneficiary_dept,linked_plan_code",
+        (start, end),
+    )
+    by_type = {}
+    contractor_rows = []
+    for row in hours:
+        service_label = db.SERVICE_TYPES.get(row["service_type"], row["service_type"] or "Other")
+        dept = row.get("beneficiary_dept")
+        item = by_type.setdefault(service_label, {"service_type": service_label, "hours": 0.0})
+        item["hours"] += float(row["hours"] or 0)
+        contractor_rows.append({
+            "service_type": service_label,
+            "beneficiary_department": db.dept_en(dept) if dept else "Not recorded",
+            "beneficiary_dept": dept,
+            "hours": _round(row["hours"]),
+            "plan_linked": bool(row.get("linked_plan_code")),
+        })
+
+    statuses = {
+        "Total Requests": len(period_rows),
+        "Completed": sum(1 for row in period_rows if row.get("status") == "C"),
+        "In Progress": sum(1 for row in period_rows if row.get("status") == "O"),
+        "Pending": sum(1 for row in period_rows if row.get("status") == "P"),
+        # The current SR workflow has no independent Cancelled state.
+        "Cancelled": 0,
+        "Open Requests": sum(1 for row in period_rows if row.get("status") != "C"),
+    }
+    eligible = []
+    for row in period_rows:
+        due = row.get("to_date")
+        accepted = row.get("accepted_date")
+        if due and accepted:
+            eligible.append((accepted <= due, row))
+    otif = {
+        "eligible_requests": len(eligible),
+        "achieved": sum(1 for achieved, _ in eligible if achieved),
+        "percentage": (
+            round(100 * sum(1 for achieved, _ in eligible if achieved) / len(eligible), 1)
+            if eligible else None
+        ),
+    }
+    return {
+        "requests": period_rows,
+        "hours_by_type": [
+            {"service_type": row["service_type"], "hours": _round(row["hours"])}
+            for row in sorted(by_type.values(), key=lambda item: item["service_type"])
+        ],
+        "contractor_hours": contractor_rows,
+        "statuses": statuses,
+        "otif": otif,
+    }
+
+
+def _work_groups(start, end, job_statuses):
+    groups = db.query(
+        "SELECT * FROM work_groups WHERE doc_date BETWEEN ? AND ? ORDER BY doc_date,group_no",
+        (start, end),
+    )
+    out = []
+    for group in groups:
+        children = db.query(
+            "SELECT doc_no,exec_dept,doc_type FROM jobs WHERE group_no=? AND doc_type='WO' "
+            "ORDER BY doc_no",
+            (group["group_no"],),
+        )
+        departments = sorted({row["exec_dept"] for row in children if row.get("exec_dept")})
+        completed = sum(
+            1 for row in children
+            if job_statuses.get(row["doc_no"], {}).get("status") == "Complete"
+        )
+        out.append({
+            "group_no": group["group_no"],
+            "title": group["title"],
+            "departments": departments,
+            "department_names": [db.dept_en(code) for code in departments],
+            "status": group.get("status"),
+            "wo_count": len(children),
+            "completion_percentage": (
+                round(100 * completed / len(children), 1) if children else 0.0
+            ),
+        })
+    return out
+
+
+def _inspection_findings(start, end):
+    rows = db.query(
+        "SELECT doc_no,doc_date,tag_no,equipment_name,scope,findings,recommendations,"
+        "status,submitted_at,sent_at,plan_code "
+        "FROM inspection_reports WHERE doc_date<=? ORDER BY doc_date,doc_no",
+        (end,),
+    )
+    return [
+        {
+            "report_no": row["doc_no"],
+            "date": row.get("sent_at") or row.get("submitted_at") or row["doc_date"],
+            "equipment": row.get("tag_no") or row.get("equipment_name") or "—",
+            "scope": row.get("scope") or "—",
+            "findings": row.get("findings") or "",
+            "recommendations": row.get("recommendations") or "",
+            "status": row.get("status"),
+            "plan_linked": bool(row.get("plan_code")),
+        }
+        for row in rows
+        if (row.get("findings") or row.get("recommendations"))
+        and (
+            _in_period(row.get("sent_at"), start, end)
+            or _in_period(row.get("submitted_at"), start, end)
+            or _in_period(row.get("doc_date"), start, end)
+        )
+    ]
+
+
+def _annual_maintenance_plan(start, end):
+    items = []
+    for production in db.dept_codes("PRODUCTION"):
+        due = db.plan_due_items(production, on_date=_as_date(end, "end date"))
+        for item in due:
+            scheduled = f"{int(item['year']):04d}-{int(item['month']):02d}-01"
+            if start <= scheduled <= end:
+                items.append(dict(item, prod_dept=production))
+    # plan_due_items already groups rows belonging to the same plan item.
+    completed = sum(1 for item in items if item.get("status") == "C")
+    in_progress = sum(1 for item in items if item.get("status") == "O")
+    return {
+        "available": True,
+        "total_items": len(items),
+        "completed": completed,
+        "in_progress": in_progress,
+        "not_completed": len(items) - completed,
+        "completion_percentage": (
+            round(100 * completed / len(items), 1) if items else 0.0
+        ),
+        "overdue_items": sum(1 for item in items if item.get("unexec")),
+        "items": items,
+    }
+
+
+def _annual_inspection_plan(start, end):
+    # inspection_reports.plan_code identifies reports linked to a plan item, but
+    # there is no independent planned-item register in the current schema.
+    # Counting issued reports as planned items would invent a denominator.
+    return {
+        "available": False,
+        "total_items": None,
+        "completed": None,
+        "in_progress": None,
+        "not_completed": None,
+        "completion_percentage": None,
+        "overdue_items": None,
+        "items": [],
+        "reason": (
+            "An independent Annual Inspection Plan item register is not present "
+            "in the current database schema; linked inspection reports alone "
+            "cannot establish the plan's total item count or completion rate."
+        ),
+    }
+
+
+def build_report(start_date, end_date):
+    """Return the Planning report data for an inclusive date range.
+
+    The result is the single data source for the on-screen report and Word/Excel
+    exports. No operational data is written or inferred where the source is absent.
+    """
+    start = _as_date(start_date, "start date").isoformat()
+    end = _as_date(end_date, "end date").isoformat()
+    if start > end:
+        raise ValueError("The start date must not be later than the end date")
+
+    jobs, events_by_doc = _load_jobs(end)
+    job_statuses = {
+        job["doc_no"]: _status_at_cutoff(
+            job, events_by_doc.get(job["doc_no"], []), end
+        )
+        for job in jobs if job["doc_type"] == "WO"
+    }
+    hours_by_job = _hours_by_job(start, end)
+
+    work_orders = [
+        job for job in jobs
+        if job["doc_type"] == "WO" and _in_period(job.get("doc_date"), start, end)
+    ]
+    job_cards = [
+        job for job in jobs
+        if job["doc_type"] == "JC" and _in_period(job.get("doc_date"), start, end)
+    ]
+
+    wo_groups = {}
+    for job in work_orders:
+        category = CATEGORY_LABELS.get(job.get("category"), "Unclassified")
+        department = job.get("exec_dept") or "Unassigned"
+        plan_group = "Annual Maintenance Plan Works" if _is_plan_linked(job) else "Regular Maintenance Works"
+        key = (plan_group, category, department)
+        row = wo_groups.setdefault(key, {"count": 0, "actual_hours": 0.0})
+        row["count"] += 1
+        row["actual_hours"] += float(hours_by_job.get(job["doc_no"], {}).get("total_hours") or 0)
+
+    wo_breakdown = [
+        {
+            "plan_group": plan_group,
+            "maintenance_type": category,
+            "department": department,
+            "department_name": db.dept_en(department) if department in MAINTENANCE_DEPARTMENTS else department,
+            "wo_count": row["count"],
+            "actual_hours": _round(row["actual_hours"]),
+        }
+        for (plan_group, category, department), row in sorted(wo_groups.items())
+    ]
+
+    jc_hours = {
+        row["doc_no"]: float(hours_by_job.get(row["doc_no"], {}).get("tech_hours") or 0)
+        + float(hours_by_job.get(row["doc_no"], {}).get("supervisor_hours") or 0)
+        + float(hours_by_job.get(row["doc_no"], {}).get("overtime_hours") or 0)
+        for row in job_cards
+    }
+    jc_total = len(job_cards)
+    jc_completed = sum(1 for row in job_cards if row.get("status") == "C")
+    jc_data = {
+        "total": jc_total,
+        "successfully_completed": jc_completed,
+        "unsuccessful_or_not_completed": jc_total - jc_completed,
+        "actual_man_hours": _round(sum(jc_hours.values())),
+    }
+
+    manpower, manpower_total, manpower_notes = _manpower_hours(start, end)
+    services = _service_data(start, end)
+
+    status_counts = {label: 0 for label in WO_STATUSES}
+    status_hours = {label: 0.0 for label in WO_STATUSES}
+    status_dept = {}
+    follow_up = []
+    active_statuses = {
+        "New", "Pending", "In Progress", "Suspended",
+        "Awaiting Requester Acceptance",
+    }
+    for job in jobs:
+        if job["doc_type"] != "WO":
+            continue
+        snapshot = job_statuses[job["doc_no"]]
+        label = snapshot["status"]
+        hours = float(hours_by_job.get(job["doc_no"], {}).get("total_hours") or 0)
+        completed_in_period = any(
+            event.get("event") in ("JOB_COMPLETED", "JOB_ACCEPTED")
+            and _in_period(event.get("ts"), start, end)
+            for event in events_by_doc.get(job["doc_no"], [])
+        )
+        relevant = (
+            _in_period(job.get("doc_date"), start, end)
+            or label in active_statuses
+            or completed_in_period
+        )
+        if not relevant:
+            continue
+        status_counts[label] += 1
+        status_hours[label] += hours
+        dept = job.get("exec_dept") or "Unassigned"
+        row = status_dept.setdefault(dept, {status: 0 for status in WO_STATUSES})
+        row[label] += 1
+        if label in ("Pending", "Suspended"):
+            pending_at = snapshot.get("pending_at")
+            duration = None
+            if pending_at:
+                try:
+                    duration = max(0, (_as_date(end, "end date") - _as_date(pending_at, "pending date")).days)
+                except ValueError:
+                    duration = None
+            follow_up.append({
+                "wo_number": job["doc_no"],
+                "department": db.dept_en(dept) if dept in MAINTENANCE_DEPARTMENTS else dept,
+                "status": label,
+                "reason": snapshot.get("reason") or "Reason not recorded",
+                "duration_days": duration,
+                "plan_linked": _is_plan_linked(job),
+            })
+
+    total_status_count = sum(status_counts.values())
+    status_overview = [
+        {
+            "status": label,
+            "wo_count": status_counts[label],
+            "actual_hours": _round(status_hours[label]),
+            "percentage": round(100 * status_counts[label] / total_status_count, 1)
+            if total_status_count else 0.0,
+        }
+        for label in WO_STATUSES
+    ]
+    status_by_department = [
+        {
+            "department": dept,
+            "department_name": db.dept_en(dept) if dept in MAINTENANCE_DEPARTMENTS else dept,
+            **counts,
+        }
+        for dept, counts in sorted(status_dept.items())
+    ]
+
+    significant_groups = _work_groups(start, end, job_statuses)
+    inspection_findings = _inspection_findings(start, end)
+    annual_maintenance = _annual_maintenance_plan(start, end)
+    annual_inspection = _annual_inspection_plan(start, end)
+
+    return {
+        "title": "Maintenance Activities Report",
+        "department": "Planning & Programming Department",
+        "start_date": start,
+        "end_date": end,
+        "work_orders": {
+            "total": len(work_orders),
+            "breakdown": wo_breakdown,
+            "annual_plan_count": sum(1 for row in work_orders if _is_plan_linked(row)),
+            "regular_count": sum(1 for row in work_orders if not _is_plan_linked(row)),
+        },
+        "job_cards": jc_data,
+        "man_hours": {
+            "departments": manpower,
+            "total": manpower_total,
+            "notes": manpower_notes,
+            "contractor_hours_by_service_and_beneficiary": services["contractor_hours"],
+        },
+        "execution_status": {
+            "overview": status_overview,
+            "by_department": status_by_department,
+            "pending_suspended": follow_up,
+        },
+        "service_requests": {
+            "total": services["statuses"]["Total Requests"],
+            "statuses": services["statuses"],
+            "hours_by_type": services["hours_by_type"],
+            "contractor_hours_by_service_and_beneficiary": services["contractor_hours"],
+            "otif": services["otif"],
+        },
+        "significant_activities": {
+            "work_groups": significant_groups,
+            "individual_works": [],
+            "individual_works_configuration_available": False,
+            "inspection_findings": inspection_findings,
+        },
+        "annual_plans": {
+            "maintenance": annual_maintenance,
+            "inspection": annual_inspection,
+        },
+        "notes": manpower_notes + (
+            [annual_inspection["reason"]] if not annual_inspection["available"] else []
+        ),
+        "source_metadata": {
+            "read_only": True,
+            "status_as_of": end,
+            "man_hours_source": "manpower_daily + daily_workday_types + labor_log",
+            "service_hours_source": "sr_labor_log",
+        },
+    }
