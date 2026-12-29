@@ -594,6 +594,7 @@ def build_report(start_date, end_date):
             "hours_by_type": services["hours_by_type"],
             "contractor_hours_by_service_and_beneficiary": services["contractor_hours"],
             "otif": services["otif"],
+            "delivery_evaluation": services["delivery_evaluation"],
         },
         "significant_activities": {
             "work_groups": significant_groups,
