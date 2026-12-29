@@ -89,12 +89,15 @@ def test_annual_inspection_plan_template_round_trip():
 
     import report
 
-    content = report.build_inspection_plan_template_xlsx(
-        2098, "OM", ["Thickness Measurement", "Visual Inspection"], 1
+    content = report.build_plan_template_xlsx(
+        2098, "OM", ["Pumps", "Safety Valves"], 1
     )
     workbook = load_workbook(BytesIO(content))
-    sheet = workbook["Thickness Measurement"]
-    sheet.append(["EQ-TEST-2098", "Tank Farm", "Instrumentation", "September", "Routine"])
+    assert "Pumps" in workbook.sheetnames
+    assert "Safety Valves" in workbook.sheetnames
+    sheet = workbook["Inspection Plan"]
+    sheet.append(["EQ-TEST-2098", "Tank Farm", "Thickness Measurement",
+                  "Instrumentation", "September", "Routine"])
     buffer = BytesIO()
     workbook.save(buffer)
 
