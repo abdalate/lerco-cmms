@@ -137,26 +137,29 @@ def create_maintenance_plan_helpers(
 
         if is_inspection:
             st.caption(
-                "Annual Inspection Plan template. This download contains inspection data only; "
-                "it does not include Overhaul or Preventive Maintenance worksheets."
+                "Annual Inspection Plan template. The workbook follows the maintenance-plan layout: "
+                "one worksheet per Inspection Type, equipment in rows, and planned months in columns."
             )
-            st.markdown(f"**Inspection Types** (up to {report.MAX_TYPES} suggested types)")
+            st.markdown(f"**Inspection Types / Worksheet Names** (up to {report.MAX_TYPES})")
             cols = st.columns(report.MAX_TYPES)
             typed = [
                 cols[index].text_input(f"Inspection Type {index + 1}", key=f"ip_plt_t{index}")
                 for index in range(report.MAX_TYPES)
             ]
-            names, seen = [], set()
+            names, error = [], None
             for raw in typed:
-                name = " ".join((raw or "").split())
-                if not name:
+                if not raw.strip():
                     continue
-                if len(name) > 100:
-                    st.error("Inspection Type must not exceed 100 characters.")
-                    return
-                if name.casefold() not in seen:
+                try:
+                    name = report.clean_sheet_name(raw)
+                except ValueError as exc:
+                    error = str(exc)
+                    break
+                if name.casefold() not in [value.casefold() for value in names]:
                     names.append(name)
-                    seen.add(name.casefold())
+            if error:
+                st.error(error)
+                return
             if not names:
                 st.info("Enter at least one Inspection Type to enable the download.")
                 return
@@ -167,7 +170,7 @@ def create_maintenance_plan_helpers(
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 type="primary",
             )
-            st.caption("Worksheets: README | Inspection Plan. Additional Inspection Types can be entered directly in the worksheet.")
+            st.caption("Worksheets: README | " + " | ".join(names) + " | _meta (hidden). Each worksheet represents its Inspection Type.")
             return
 
         known = db.plan_known_types()
