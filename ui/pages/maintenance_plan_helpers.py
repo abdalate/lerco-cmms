@@ -199,16 +199,17 @@ def create_maintenance_plan_helpers(
                 type="primary",
             )
             st.caption("Worksheets: README | " + " | ".join(names))
-    def _pm_import_tab():
-        plan_kind = st.radio(
-            "Plan Type", ["Annual Maintenance Plan", "Annual Inspection Plan"],
-            horizontal=True, key="pli_kind"
-        )
-        is_inspection = plan_kind == "Annual Inspection Plan"
-        up = st.file_uploader("Plan File (completed template)", type=["xlsx"], key="pli_file")
+    def _pm_import_tab(top_year, top_prod, top_dept, plan_type):
+        is_inspection = plan_type == "INSPECTION"
+        plan_kind = "Annual Inspection Plan" if is_inspection else "Annual Maintenance Plan"
+        upload_label = "Annual Inspection Plan File" if is_inspection else "Annual Maintenance Plan File"
+        upload_key = "pli_file_inspection" if is_inspection else "pli_file_maintenance"
+        up = st.file_uploader(upload_label, type=["xlsx"], key=upload_key)
         if not up:
-            st.caption("Use this shared import path for either plan type. Select the matching Excel template, "
-                       "preview the validated rows, then import and approve. The two plan registers remain separate.")
+            st.caption(
+                "Upload the " + plan_kind + " template generated for the selected plan type. "
+                "The maintenance and inspection registers are imported and stored separately."
+            )
             return
         try:
             parsed = (report.parse_inspection_plan_xlsx(up.getvalue()) if is_inspection
