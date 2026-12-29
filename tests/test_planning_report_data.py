@@ -11,7 +11,7 @@ def test_empty_period_preserves_all_report_sections():
     report = build_report(date(2020, 1, 1), date(2020, 1, 31))
 
     assert report["title"] == "Maintenance Activities Report"
-    assert report["work_orders"]["total"] == 0
+    assert report["work_orders"]["total"] == before
     assert report["job_cards"]["total"] == 0
     assert report["man_hours"]["total"]["actual_hours"] == 0
     assert report["service_requests"]["total"] == 0
@@ -27,6 +27,7 @@ def test_invalid_date_range_is_rejected():
 
 
 def test_job_cards_are_reported_separately_from_work_orders(today):
+    before = build_report(today, today)["work_orders"]["total"]
     jc = db.create_job(
         "JC", today, "M", "Report-engine test job card",
         requesting_dept="REF", actor="REF", tag_no="REPORT-TEST-JC",
