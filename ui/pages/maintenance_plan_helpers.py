@@ -70,6 +70,7 @@ def create_maintenance_plan_helpers(
                        and status != "Completed")
             output.append({
                 "code": item.get("plan_code") or "—",
+                "prod_dept": item.get("prod_dept"),
                 "year": item_year,
                 "equipment": item.get("tag_no") or item.get("equipment_name") or "—",
                 "location": item.get("location") or "—",
@@ -79,6 +80,7 @@ def create_maintenance_plan_helpers(
                 "execution_status": status,
                 "overdue": overdue,
                 "notes": item.get("notes") or "",
+                "planning_note": item.get("decision_note") or "",
             })
         return output
 
@@ -557,16 +559,11 @@ def create_maintenance_plan_helpers(
                 ("Overdue", overdue, "Items past their required month and not completed", "gold", "alert"),
             ])
             st.markdown("**Annual Inspection Plan Follow-up**")
-            if rows:
-                show_df(
-                    rows,
-                    {"code": "Item Code", "year": "Year", "equipment": "Equipment Number",
-                     "location": "Location", "inspection_type": "Inspection Type",
-                     "month": "Required Execution Month", "status": "Status", "notes": "Notes"},
-                    _h(len(rows), 520),
-                )
-            else:
-                st.info("No inspection items exist for this department and year.")
+            _inspection_record_browser(
+                rows,
+                f"ip_follow_{top_year}_{top_prod}_{top_dept}",
+                "Inspection Plan Follow-up Items",
+            )
             return
 
         """Planning: monitor maintenance plan due items and record follow-up notes."""
@@ -615,13 +612,9 @@ def create_maintenance_plan_helpers(
         """Plan items by code: search by equipment or code to find the item and all its documents."""
         if ptype == "INSPECTION" or dept == "INSP":
             rows = _inspection_rows(year, prod, dept)
-            if not rows:
-                st.info("No inspection plan items exist for this department and year.")
-                return
-            show_df(rows, {"code": "Item Code", "equipment": "Equipment Number",
-                           "location": "Location", "inspection_type": "Inspection Type",
-                           "month": "Required Execution Month", "status": "Status", "notes": "Notes"},
-                    _h(len(rows), 520))
+            _inspection_record_browser(
+                rows, f"ip_items_{year}_{prod}_{dept}", "Annual Inspection Plan Items"
+            )
             return
         st.caption("Each plan item (template row × month) has a permanent code shown in the Work Request description and all documents issued against it. "
                    "Search by Tag No. to find the equipment plan items and all related documents, including items shared by multiple equipment tags.")
