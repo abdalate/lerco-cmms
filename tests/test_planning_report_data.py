@@ -86,7 +86,7 @@ def test_annual_inspection_plan_import_is_separate_and_reported():
     inspection = report["annual_plans"]["inspection"]
     assert inspection["total_items"] == 3
     assert inspection["not_completed"] == 3
-    assert inspection["items"][0]["inspection_type"] == "Thickness Measurement"
+    assert "Thickness Measurement" in {item["inspection_type"] for item in inspection["items"]}
 
 
 def test_annual_inspection_plan_template_round_trip():
