@@ -138,7 +138,7 @@ EQ_CLASSES = {"PUMP": "Pumps", "SAFETY_VALVE": "Safety Valves", "CONTROL_VALVE":
               "HEX": "Heat Exchangers", "TANK": "Tanks", "INSTR": "Instrumentation",
               "OTHER": "Other"}
 CONDITION = {"GOOD": "Good", "FAIR": "Fair", "POOR": "Poor"}
-PLAN_TYPES = {"OVERHAUL": "Overhaul", "PM": "Preventive Maintenance (PM)"}
+PLAN_TYPES = {"OVERHAUL": "Overhaul", "PM": "Preventive Maintenance (PM)", "INSPECTION": "Inspection"}
 # معيار اختيار المعدات للخطة: ساعات التشغيل منذ آخر عمرة + الاهتزاز + حالة التفتيش
 PM_WEIGHTS = {"hours": 0.5, "vib": 0.3, "cond": 0.2}
 VIB_ALARM = 7.1   # mm/s: حد الإنذار الافتراضي للاهتزاز (يُعدَّل هنا)
