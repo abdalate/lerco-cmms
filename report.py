@@ -588,8 +588,7 @@ def build_inspection_plan_template_xlsx(year, prod_dept, inspection_types, part=
         mark_validation.add(f"C2:O{TEMPLATE_ROWS}")
         ws.freeze_panes = "D2"
         ws.auto_filter.ref = f"A1:P{TEMPLATE_ROWS}"
-        ws["R1"] = f"{year} - {db.dept_en(prod_dept)} - {inspection_type}"
-        ws["R1"].font = Font(bold=True, color=BRAND_BROWN)
+        # Template identity is stored in the hidden _meta worksheet; keep the schedule range A:P clean.
 
     meta = wb.create_sheet("_meta")
     meta_rows = [
