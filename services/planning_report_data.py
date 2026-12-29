@@ -403,23 +403,56 @@ def _annual_maintenance_plan(start, end):
 
 
 def _annual_inspection_plan(start, end):
-    # inspection_reports.plan_code identifies reports linked to a plan item, but
-    # there is no independent planned-item register in the current schema.
-    # Counting issued reports as planned items would invent a denominator.
+    """Report independent inspection-plan items; linked reports determine progress."""
+    start_day = _as_date(start, "start date")
+    end_day = _as_date(end, "end date")
+    rows = db.query(
+        "SELECT i.*,e.tag_no,e.name AS equipment_name,e.location "
+        "FROM plan_items i JOIN equipment e ON e.id=i.equipment_id "
+        "WHERE i.plan_type='INSPECTION' AND i.year*12+i.month BETWEEN ? AND ? "
+        "ORDER BY i.year,i.month,i.eq_type,e.tag_no",
+        (start_day.year * 12 + start_day.month,
+         end_day.year * 12 + end_day.month),
+    )
+    items = []
+    for row in rows:
+        reports = db.query(
+            "SELECT doc_no,status,submitted_at,sent_at FROM inspection_reports "
+            "WHERE plan_code=? ORDER BY doc_date,doc_no",
+            (row.get("plan_code"),),
+        ) if row.get("plan_code") else []
+        if reports and all(report.get("status") == "C" for report in reports):
+            state = "Completed"
+        elif reports:
+            state = "In Progress"
+        else:
+            state = "Not Completed"
+        due_date = f"{int(row['year']):04d}-{int(row['month']):02d}-01"
+        overdue = due_date < end_day.isoformat() and state != "Completed"
+        items.append({
+            "plan_code": row.get("plan_code"),
+            "year": row.get("year"),
+            "month": row.get("month"),
+            "required_execution_month": due_date,
+            "inspection_type": row.get("eq_type") or "—",
+            "equipment_number": row.get("tag_no") or row.get("equipment_name") or "—",
+            "location": row.get("location") or "—",
+            "executing_department": row.get("dept"),
+            "status": state,
+            "linked_reports": [report["doc_no"] for report in reports],
+            "overdue": overdue,
+        })
+    completed = sum(1 for item in items if item["status"] == "Completed")
+    in_progress = sum(1 for item in items if item["status"] == "In Progress")
     return {
-        "available": False,
-        "total_items": None,
-        "completed": None,
-        "in_progress": None,
-        "not_completed": None,
-        "completion_percentage": None,
-        "overdue_items": None,
-        "items": [],
-        "reason": (
-            "An independent Annual Inspection Plan item register is not present "
-            "in the current database schema; linked inspection reports alone "
-            "cannot establish the plan's total item count or completion rate."
-        ),
+        "available": True,
+        "total_items": len(items),
+        "completed": completed,
+        "in_progress": in_progress,
+        "not_completed": len(items) - completed,
+        "completion_percentage": round(100 * completed / len(items), 1) if items else 0.0,
+        "overdue_items": sum(1 for item in items if item["overdue"]),
+        "items": items,
     }
 
 
