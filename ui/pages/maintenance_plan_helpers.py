@@ -101,7 +101,7 @@ def create_maintenance_plan_helpers(
                 _h(len(rows), 520))
 
     def _pm_grid_view(year, prod, dept, ptype):
-        if ptype == "INSPECTION":
+        if ptype == "INSPECTION" or dept == "INSP":
             _inspection_grid_view(year, prod, dept)
             return
         hdr = db.plan_header(year, prod)
@@ -408,7 +408,7 @@ def create_maintenance_plan_helpers(
             st.caption("Only the operating Production department is authorized to submit these requests.")
 
     def _pm_follow_tab(top_year, top_prod, top_dept, plan_type):
-        if plan_type == "INSPECTION":
+        if plan_type == "INSPECTION" or top_dept == "INSP":
             header = db.inspection_plan_header(top_year, top_prod)
             if not header:
                 st.info("No approved Annual Inspection Plan exists for this operating department and year.")
@@ -480,7 +480,7 @@ def create_maintenance_plan_helpers(
 
     def _pm_items_tab(year, prod, dept, ptype):
         """Plan items by code: search by equipment or code to find the item and all its documents."""
-        if ptype == "INSPECTION":
+        if ptype == "INSPECTION" or dept == "INSP":
             rows = _inspection_rows(year, prod, dept)
             if not rows:
                 st.info("No inspection plan items exist for this department and year.")
