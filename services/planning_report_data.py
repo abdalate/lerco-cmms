@@ -428,7 +428,7 @@ def _annual_inspection_plan(start, end):
         else:
             state = "Not Completed"
         due_date = f"{int(row['year']):04d}-{int(row['month']):02d}-01"
-        overdue = due_date < end_day.isoformat() and state != "Completed"
+        overdue = (int(row["year"]), int(row["month"])) < (end_day.year, end_day.month) and state != "Completed"
         items.append({
             "plan_code": row.get("plan_code"),
             "year": row.get("year"),
