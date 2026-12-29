@@ -524,19 +524,22 @@ def _is_mark(v):
 
 
 
-INSPECTION_PLAN_TEMPLATE_ID = "LERCO_ANNUAL_INSPECTION_PLAN_V2"
-LEGACY_INSPECTION_PLAN_TEMPLATE_ID = "LERCO_ANNUAL_INSPECTION_PLAN_V1"
+INSPECTION_PLAN_TEMPLATE_ID = "LERCO_ANNUAL_INSPECTION_PLAN_V3"
+LEGACY_INSPECTION_PLAN_TEMPLATE_IDS = (
+    "LERCO_ANNUAL_INSPECTION_PLAN_V1",
+    "LERCO_ANNUAL_INSPECTION_PLAN_V2",
+)
 
 
-def build_inspection_plan_template_xlsx(year, prod_dept, equipment_types, part=1):
-    """Create an inspection schedule using the same equipment-by-month layout as maintenance plans."""
+def build_inspection_plan_template_xlsx(year, prod_dept, inspection_types, part=1):
+    """Create one worksheet per Inspection Type using the maintenance plan's equipment-by-month layout."""
     names = []
-    for value in equipment_types:
+    for value in inspection_types:
         name = clean_sheet_name(value)
         if name.casefold() not in [item.casefold() for item in names]:
             names.append(name)
     if not 1 <= len(names) <= MAX_TYPES:
-        raise ValueError(f"The template supports 1 to {MAX_TYPES} equipment types")
+        raise ValueError(f"The template supports 1 to {MAX_TYPES} Inspection Types")
 
     wb = Workbook()
     readme = wb.active
@@ -545,14 +548,13 @@ def build_inspection_plan_template_xlsx(year, prod_dept, equipment_types, part=1
         f"LERCO — Annual Inspection Plan Template (part {part}) | Year {year} | Production dept: {db.dept_label(prod_dept)}",
         "",
         "How to Fill:",
-        "1) One worksheet represents one equipment type: " + " | ".join(names) + ".",
-        "2) Enter one equipment number and one Inspection Type per row. If the same equipment requires different inspection types, use separate rows.",
-        "3) Location is required. Enter one equipment number per row.",
+        "1) One worksheet represents one Inspection Type: " + " | ".join(names) + ".",
+        "2) Enter one equipment number per row. If the same equipment requires different Inspection Types, enter it in each relevant worksheet.",
+        "3) Location is required.",
         "4) Put X in the Inspection column to confirm that the Inspection department will execute the item.",
         "5) Put X under each month in which the inspection is planned. Each marked month becomes a separate annual plan item.",
-        "6) Inspection Type is open text. You may enter any type and add new types without changing the template.",
+        "6) Inspection Types are defined by worksheet names. Add another Inspection Type by entering a new name when downloading another template part.",
         "7) Do not rename worksheets or change the header row.",
-        "8) More than five equipment types? Download another template for the remaining equipment types.",
     ]
     for row_no, value in enumerate(instructions, 1):
         readme.cell(row_no, 1, value).font = Font(
@@ -561,10 +563,10 @@ def build_inspection_plan_template_xlsx(year, prod_dept, equipment_types, part=1
     readme.column_dimensions["A"].width = 125
 
     head_fill = PatternFill("solid", fgColor=BRAND_GREEN)
-    headers = ["Tag No", "Location", "Inspection Type", "Inspection"] + MONTHS_EN + ["Notes"]
-    widths = [16, 30, 30, 12] + [6] * 12 + [40]
-    for equipment_type in names:
-        ws = wb.create_sheet(equipment_type)
+    headers = ["Tag No", "Location", "Inspection"] + MONTHS_EN + ["Notes"]
+    widths = [16, 30, 12] + [6] * 12 + [40]
+    for inspection_type in names:
+        ws = wb.create_sheet(inspection_type)
         ws.sheet_properties.tabColor = BRAND_GREEN
         for col, label in enumerate(headers, 1):
             cell = ws.cell(1, col, label)
@@ -583,11 +585,11 @@ def build_inspection_plan_template_xlsx(year, prod_dept, equipment_types, part=1
             showErrorMessage=True, errorTitle="Schedule Mark", error="Use X only"
         )
         ws.add_data_validation(mark_validation)
-        mark_validation.add(f"D2:P{TEMPLATE_ROWS}")
+        mark_validation.add(f"C2:O{TEMPLATE_ROWS}")
         ws.freeze_panes = "D2"
-        ws.auto_filter.ref = f"A1:Q{TEMPLATE_ROWS}"
-        ws["W1"] = f"{year} - {db.dept_en(prod_dept)} - {equipment_type}"
-        ws["W1"].font = Font(bold=True, color=BRAND_BROWN)
+        ws.auto_filter.ref = f"A1:P{TEMPLATE_ROWS}"
+        ws["R1"] = f"{year} - {db.dept_en(prod_dept)} - {inspection_type}"
+        ws["R1"].font = Font(bold=True, color=BRAND_BROWN)
 
     meta = wb.create_sheet("_meta")
     meta_rows = [
@@ -595,7 +597,7 @@ def build_inspection_plan_template_xlsx(year, prod_dept, equipment_types, part=1
         ("year", int(year)),
         ("prod_dept", prod_dept),
         ("part", int(part)),
-    ] + [("equipment_type", name) for name in names]
+    ] + [("inspection_type", name) for name in names]
     for row_no, (key, value) in enumerate(meta_rows, 1):
         meta.cell(row_no, 1, key)
         meta.cell(row_no, 2, value)
@@ -618,7 +620,7 @@ def _parse_legacy_inspection_plan_xlsx(data):
                  for row in wb["_meta"].iter_rows(max_col=2) if row[0].value]
     meta = dict(meta_rows)
     legacy_ok = (
-        meta.get("template") == LEGACY_INSPECTION_PLAN_TEMPLATE_ID
+        meta.get("template") in LEGACY_INSPECTION_PLAN_TEMPLATE_IDS
         or (meta.get("template") in TEMPLATE_IDS_OK
             and meta.get("inspection_sheet") == "Inspection Plan")
     )
@@ -698,7 +700,7 @@ def _parse_legacy_inspection_plan_xlsx(data):
 
 
 def parse_inspection_plan_xlsx(data):
-    """Parse the equipment-by-month Annual Inspection Plan template."""
+    """Parse the annual inspection template, with one schedule worksheet per Inspection Type."""
     try:
         wb = load_workbook(BytesIO(data), data_only=True)
     except Exception:
@@ -717,23 +719,21 @@ def parse_inspection_plan_xlsx(data):
     except (KeyError, TypeError, ValueError):
         raise ValueError("Year or Production department is missing from the template")
 
-    equipment_types = [_txt(value) for key, value in meta_rows if key == "equipment_type"]
-    if not equipment_types:
-        raise ValueError("The inspection template does not identify any equipment worksheets")
+    inspection_types = [_txt(value) for key, value in meta_rows if key == "inspection_type"]
+    if not inspection_types:
+        raise ValueError("The inspection template does not identify any Inspection Type worksheets")
 
     items, issues, seen = [], [], set()
-    month_names = set(range(1, 13))
-    for equipment_type in equipment_types:
-        if equipment_type not in wb.sheetnames:
-            issues.append(f'Worksheet "{equipment_type}" is missing — this equipment type is ignored')
+    for inspection_type in inspection_types:
+        if inspection_type not in wb.sheetnames:
+            issues.append(f'Worksheet "{inspection_type}" is missing — this Inspection Type is ignored')
             continue
-        ws = wb[equipment_type]
+        ws = wb[inspection_type]
         headers = {_txt(cell.value).lower(): cell.column for cell in ws[1]}
         cols = {}
         for key, aliases in {
             "tag": ("tag no", "tag no.", "equipment number", "equipment no"),
             "location": ("location", "loc"),
-            "inspection_type": ("inspection type",),
             "executing": ("inspection", "insp", "executing department", "executing party"),
             "notes": ("notes", "note", "remarks"),
         }.items():
@@ -743,14 +743,14 @@ def parse_inspection_plan_xlsx(data):
                     break
         for cell in ws[1]:
             month = _month_index(_txt(cell.value))
-            if month in month_names:
+            if month is not None and 1 <= month <= 12:
                 cols[f"m{month}"] = cell.column
-        required = ("tag", "location", "inspection_type", "executing") + tuple(
+        required = ("tag", "location", "executing") + tuple(
             f"m{month}" for month in range(1, 13)
         )
         missing = [key for key in required if key not in cols]
         if missing:
-            issues.append(f"{equipment_type}: Missing columns in header row ({', '.join(missing)}) — worksheet ignored")
+            issues.append(f"{inspection_type}: Missing columns in header row ({', '.join(missing)}) — worksheet ignored")
             continue
 
         for row_no in range(2, ws.max_row + 1):
@@ -758,34 +758,31 @@ def parse_inspection_plan_xlsx(data):
                 return _txt(ws.cell(row_no, cols[key]).value) if key in cols else ""
             tag = value("tag")
             location = value("location")
-            inspection_type = value("inspection_type")
             executing_mark = value("executing")
             notes = value("notes")
             marked_months = [
                 month for month in range(1, 13)
                 if _is_mark(ws.cell(row_no, cols[f"m{month}"]).value)
             ]
-            if not any((tag, location, inspection_type, executing_mark, notes, marked_months)):
+            if not any((tag, location, executing_mark, notes, marked_months)):
                 continue
             errors = []
             if not tag:
                 errors.append("Tag No is missing")
             if not location:
                 errors.append("Location is missing")
-            if not inspection_type:
-                errors.append("Inspection Type is missing")
             if not _is_mark(executing_mark):
                 errors.append('Mark X in the "Inspection" executing-party column')
             if not marked_months:
                 errors.append("Mark X under at least one required execution month")
             if errors:
-                issues.append(f"{equipment_type} — Row {row_no} ({tag or 'no tag'}): " + "; ".join(errors))
+                issues.append(f"{inspection_type} — Row {row_no} ({tag or 'no tag'}): " + "; ".join(errors))
                 continue
             for month in marked_months:
                 signature = (inspection_type.casefold(), tag.casefold(), month)
                 if signature in seen:
                     issues.append(
-                        f"{equipment_type} — Row {row_no}: duplicate inspection type/equipment/month — ignored"
+                        f"{inspection_type} — Row {row_no}: duplicate equipment/month entry — ignored"
                     )
                     continue
                 seen.add(signature)
@@ -796,7 +793,6 @@ def parse_inspection_plan_xlsx(data):
                     "executing_department": "INSP",
                     "month": month,
                     "notes": notes,
-                    "equipment_type": equipment_type,
                 })
     return {"year": year, "prod_dept": prod_dept, "part": part,
             "items": items, "issues": issues}
