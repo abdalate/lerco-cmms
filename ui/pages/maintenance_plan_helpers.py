@@ -364,7 +364,9 @@ def create_maintenance_plan_helpers(
             if it.get("cancelled_wr_no"):
                 state += f" · Previous request {it['cancelled_wr_no']} cancelled by requester"
             out.append(dict(it, month_ar=f"{db.MONTHS_EN[it['month'] - 1]} {it['year']}",
-                            plan_ar=db.PLAN_TYPES[it["plan_type"]].split(" (")[0],
+                            plan_ar=db.PLAN_TYPES.get(
+                                it["plan_type"], str(it["plan_type"]).split(":")[0]
+                            ).split(" (")[0],
                             tags_s=", ".join(it["tags"]), depts_s=" + ".join(
                                 db.plan_dept_en(x) for x in it["depts"]), state_ar=state,
                             wr_reason=it.get("wr_reason") or "—",
@@ -445,8 +447,12 @@ def create_maintenance_plan_helpers(
                 ("Overdue — Unexecuted", sum(1 for i in its if i["unexec"]), "Items still unexecuted after their planned month", "gold", "alert"),
                 ("Request Submitted", sum(1 for i in its if i["state"] == "SENT"), "Plan items with a work request submitted", "", "check"),
             ])
-        due = [dict(r, prod_s=db.dept_en(r["prod_dept"])) for r in _due_rows(
-            [i for p in PROD for i in cdb("plan_due_items", p) if i["status"] != "C"])]
+        maintenance_due = [
+            item for p in PROD for item in cdb("plan_due_items", p)
+            if item["status"] != "C" and item.get("plan_type") in ("OVERHAUL", "PM")
+        ]
+        due = [dict(r, prod_s=db.dept_en(r["prod_dept"]))
+               for r in _due_rows(maintenance_due)]
         if not due:
             st.success("No due plan items to follow up.")
             return
