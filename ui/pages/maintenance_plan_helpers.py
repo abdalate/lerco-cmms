@@ -114,29 +114,67 @@ def create_maintenance_plan_helpers(
             with tab:
                 _pm_type_table(year, prod, dept, ptype, et, hdr, i)
 
-    def _pm_template_tab():
-        plan_kind = st.radio(
-            "Plan Type", ["Annual Maintenance Plan", "Annual Inspection Plan"],
-            horizontal=True, key="plt_kind"
-        )
+    def _pm_template_tab(top_year, top_prod, top_dept, plan_type):
+        is_inspection = plan_type == "INSPECTION"
         c = st.columns([2, 4, 2])
-        year = int(c[0].number_input("Plan Year", min_value=2024, max_value=2100,
-                                     value=date.today().year + 1, step=1, key="plt_year"))
+        year = int(c[0].number_input(
+            "Plan Year", min_value=2024, max_value=2100,
+            value=top_year, step=1, key="plt_year"
+        ))
         with c[1]:
             prod = seg("Production Department (Operating)", PROD, "plt_prod", db.dept_label)
-        part = int(c[2].number_input("Template Number", min_value=1, max_value=9,
-                                     value=1, step=1, key="plt_part"))
+        part = int(c[2].number_input(
+            "Template Number", min_value=1, max_value=9,
+            value=1, step=1, key="plt_part"
+        ))
+
+        if is_inspection:
+            st.caption(
+                "Annual Inspection Plan template. This download contains inspection data only; "
+                "it does not include Overhaul or Preventive Maintenance worksheets."
+            )
+            st.markdown(f"**Inspection Types** (up to {report.MAX_TYPES} suggested types)")
+            cols = st.columns(report.MAX_TYPES)
+            typed = [
+                cols[index].text_input(f"Inspection Type {index + 1}", key=f"ip_plt_t{index}")
+                for index in range(report.MAX_TYPES)
+            ]
+            names, seen = [], set()
+            for raw in typed:
+                name = " ".join((raw or "").split())
+                if not name:
+                    continue
+                if len(name) > 100:
+                    st.error("Inspection Type must not exceed 100 characters.")
+                    return
+                if name.casefold() not in seen:
+                    names.append(name)
+                    seen.add(name.casefold())
+            if not names:
+                st.info("Enter at least one Inspection Type to enable the download.")
+                return
+            st.download_button(
+                "Download Annual Inspection Plan Template",
+                report.build_inspection_plan_template_xlsx(year, prod, names, part),
+                file_name=f"LERCO_Annual_Inspection_Plan_Template_{prod}_{year}_part{part}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                type="primary",
+            )
+            st.caption("Worksheets: README | Inspection Plan. Additional Inspection Types can be entered directly in the worksheet.")
+            return
+
         known = db.plan_known_types()
         st.caption(
-            "The downloaded workbook contains the existing Annual Maintenance Plan worksheets "
-            "and one separate, open-ended Inspection Plan worksheet. Select Annual Maintenance "
-            "Plan or Annual Inspection Plan when importing; each register remains independent."
+            "Annual Maintenance Plan template. This download contains Overhaul / Preventive Maintenance "
+            "worksheets only; it does not include the Annual Inspection Plan."
         )
         picked = st.multiselect("Equipment Types (Quick Select)", known, key="plt_known") if known else []
         st.markdown(f"**Equipment Types for Maintenance Plan Worksheets** (up to {report.MAX_TYPES})")
         cols = st.columns(report.MAX_TYPES)
-        typed = [cols[index].text_input(f"Equipment Type {index + 1}", key=f"plt_t{index}")
-                 for index in range(report.MAX_TYPES)]
+        typed = [
+            cols[index].text_input(f"Equipment Type {index + 1}", key=f"plt_t{index}")
+            for index in range(report.MAX_TYPES)
+        ]
         names, error = [], None
         for raw in list(picked) + [value for value in typed if value.strip()]:
             try:
@@ -149,18 +187,18 @@ def create_maintenance_plan_helpers(
         if error:
             st.error(error)
         elif not names:
-            st.info("Enter at least one equipment type to generate the combined template.")
+            st.info("Enter at least one equipment type to generate the maintenance template.")
         elif len(names) > report.MAX_TYPES:
             st.error(f"Each template supports up to {report.MAX_TYPES} equipment types.")
         else:
             st.download_button(
-                f"Download Combined Template — {plan_kind} ({len(names)} maintenance sheets + Inspection Plan)",
+                "Download Annual Maintenance Plan Template",
                 report.build_plan_template_xlsx(year, prod, names, part),
-                file_name=f"LERCO_Combined_Plan_Template_{prod}_{year}_part{part}.xlsx",
+                file_name=f"LERCO_Annual_Maintenance_Plan_Template_{prod}_{year}_part{part}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 type="primary",
             )
-            st.caption("Worksheets: README | " + " | ".join(names) + " | Inspection Plan")
+            st.caption("Worksheets: README | " + " | ".join(names))
     def _pm_import_tab():
         plan_kind = st.radio(
             "Plan Type", ["Annual Maintenance Plan", "Annual Inspection Plan"],
