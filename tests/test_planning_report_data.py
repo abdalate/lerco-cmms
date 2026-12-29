@@ -52,14 +52,14 @@ def test_annual_inspection_plan_import_is_separate_and_reported():
             "inspection_type": "Thickness Measurement",
             "equipment_number": "IP-REPORT-TEST-01",
             "location": "Test Area",
-            "executing_department": "I",
+            "executing_department": "INSP",
             "month": 4,
             "notes": "Inspection plan test",
         }, {
             "inspection_type": "Visual Inspection",
             "equipment_number": "IP-REPORT-TEST-01",
             "location": "Test Area",
-            "executing_department": "I",
+            "executing_department": "INSP",
             "month": 4,
             "notes": "Second inspection type for the same equipment and month",
         }, {
@@ -79,7 +79,7 @@ def test_annual_inspection_plan_import_is_separate_and_reported():
     items = db.inspection_plan_items(2099, "REF")
     assert len(items) == 3
     assert items[0]["plan_type"].startswith("INSPECTION:")
-    assert {item["dept"] for item in items} == {"I", "INSP"}
+    assert {item["dept"] for item in items} == {"INSP"}
     assert items[0]["plan_code"].startswith("IP-")
 
     report = build_report(date(2099, 4, 1), date(2099, 4, 30))
