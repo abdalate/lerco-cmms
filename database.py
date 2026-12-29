@@ -6216,6 +6216,108 @@ def plan_import(year, prod_dept, preview, links=None, approved_on=None, minutes_
     return {"items": added, "new_equipment": created, "types": types}
 
 
+
+def inspection_plan_import(year, prod_dept, preview, approved_on=None, minutes_no=None,
+                           actor=None):
+    """Import Annual Inspection Plan rows without modifying maintenance-plan headers or equipment classes."""
+    if actor != "PLN":
+        raise ValueError("Annual Inspection Plan can only be uploaded by Planning & Programming")
+    if prod_dept not in dept_codes("PRODUCTION"):
+        raise ValueError("The Production department in the template is invalid")
+    if not preview:
+        raise ValueError("The file contains no inspection plan items")
+    year = int(year)
+    types = sorted({str(row["inspection_type"]).strip() for row in preview})
+    key = f"annual_inspection_plan:{year}:{prod_dept}"
+    added = 0
+    with tx() as conn:
+        old = {}
+        for row in conn.execute(
+            "SELECT plan_code,eq_type,month,equipment_id FROM plan_items "
+            "WHERE year=? AND prod_dept=? AND dept='INSP' AND plan_type='INSPECTION' "
+            "AND plan_code IS NOT NULL", (year, prod_dept)
+        ):
+            old.setdefault((row["eq_type"], row["month"]), {}).setdefault(
+                row["plan_code"], set()
+            ).add(row["equipment_id"])
+        signatures = {
+            (kind, month, frozenset(ids)): code
+            for (kind, month), groups in old.items()
+            for code, ids in groups.items()
+        }
+        # Replace only unlinked inspection-plan items represented by this import.
+        if types:
+            marks = ",".join("?" for _ in types)
+            conn.execute(
+                "DELETE FROM plan_items WHERE year=? AND prod_dept=? AND dept='INSP' "
+                "AND plan_type='INSPECTION' AND wr_no IS NULL "
+                f"AND eq_type IN ({marks})", [year, prod_dept] + types
+            )
+        for item in preview:
+            tag = str(item["equipment_number"]).strip()
+            equipment = conn.execute(
+                "SELECT id FROM equipment WHERE UPPER(TRIM(tag_no))=UPPER(?)", (tag,)
+            ).fetchone()
+            if equipment:
+                equipment_id = equipment["id"]
+            else:
+                cur = conn.execute(
+                    "INSERT INTO equipment(tag_no,name,location,op_dept) VALUES(?,?,?,?)",
+                    (tag, "", str(item.get("location") or "").strip(), prod_dept)
+                )
+                equipment_id = cur.lastrowid
+            kind = str(item["inspection_type"]).strip()
+            month = int(item["month"])
+            signature = (kind, month, frozenset((equipment_id,)))
+            code = signatures.get(signature) or _next_number(
+                conn, "IP", prod_dept, date(year, 1, 1)
+            )
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO plan_items(year,prod_dept,dept,plan_type,"
+                "equipment_id,month,notes,eq_type,item_key,plan_code) "
+                "VALUES(?,?, 'INSP','INSPECTION',?,?,?,?,?,?)",
+                (year, prod_dept, equipment_id, month, item.get("notes") or None,
+                 kind, f"{kind}|{tag}|{month}", code)
+            )
+            added += cur.rowcount
+        metadata = {
+            "year": year, "prod_dept": prod_dept,
+            "approved_on": _iso(approved_on) if approved_on else None,
+            "minutes_no": _clean(minutes_no) or None,
+            "imported_at": _stamp(), "imported_by": actor,
+        }
+        conn.execute(
+            "INSERT INTO settings(key,value) VALUES(?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, json.dumps(metadata, ensure_ascii=False))
+        )
+        log_event(conn, f"IP-{prod_dept}-{year}", "INSPECTION_PLAN_IMPORTED",
+                  actor, f"{added} item(s) — {', '.join(types)}")
+    return {"items": added, "types": types}
+
+
+def inspection_plan_header(year, prod_dept):
+    key = f"annual_inspection_plan:{int(year)}:{prod_dept}"
+    rows = query("SELECT value FROM settings WHERE key=?", (key,))
+    if not rows:
+        return None
+    try:
+        value = json.loads(rows[0]["value"])
+        return value if isinstance(value, dict) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def inspection_plan_items(year, prod_dept):
+    return query(
+        "SELECT i.*,e.tag_no,e.name AS equipment_name,e.location "
+        "FROM plan_items i JOIN equipment e ON e.id=i.equipment_id "
+        "WHERE i.year=? AND i.prod_dept=? AND i.dept='INSP' "
+        "AND i.plan_type='INSPECTION' ORDER BY i.eq_type,e.tag_no,i.month,i.id",
+        (int(year), prod_dept),
+    )
+
+
 def plan_header(year, prod_dept):
     r = query("SELECT * FROM plan_headers WHERE year=? AND prod_dept=?", (year, prod_dept))
     return r[0] if r else None
