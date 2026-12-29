@@ -67,7 +67,7 @@ def test_annual_inspection_plan_import_is_separate_and_reported():
             "equipment_number": "IP-REPORT-TEST-02",
             "location": "Tank Farm",
             "executing_department": "INSP",
-            "month": 5,
+            "month": 4,
             "notes": "Inspection department execution",
         }],
         approved_on=date(2099, 1, 15),
