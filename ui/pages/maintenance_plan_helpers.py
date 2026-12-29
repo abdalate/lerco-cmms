@@ -83,68 +83,40 @@ def create_maintenance_plan_helpers(
         part = int(c[2].number_input("Template Number", min_value=1, max_value=9,
                                      value=1, step=1, key="plt_part"))
         known = db.plan_known_types()
-        if plan_kind == "Annual Inspection Plan":
-            st.caption("Create one worksheet for each inspection type. Each worksheet records "
-                       "Equipment Number, Location, Inspection Type (worksheet name), "
-                       "Executing Department, and Required Execution Month.")
-            picked = st.multiselect("Previously Used Inspection Types", known, key="iplt_known") if known else []
-            cols = st.columns(report.MAX_TYPES)
-            typed = [cols[index].text_input(
-                f"Inspection Type {index + 1}", key=f"iplt_t{index}"
-            ) for index in range(report.MAX_TYPES)]
-            names, error = [], None
-            for raw in list(picked) + [value for value in typed if value.strip()]:
-                try:
-                    name = report.clean_sheet_name(raw)
-                except ValueError as exc:
-                    error = str(exc)
-                    break
-                if name.casefold() not in [value.casefold() for value in names]:
-                    names.append(name)
-            if error:
-                st.error(error)
-            elif not names:
-                st.info("Enter at least one inspection type to download the template.")
-            else:
-                st.download_button(
-                    f"Download Inspection Plan Template ({len(names)} sheets)",
-                    report.build_inspection_plan_template_xlsx(year, prod, names, part),
-                    file_name=f"Annual_Inspection_Plan_Template_{prod}_{year}_part{part}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    type="primary",
-                )
-                st.caption("Worksheets: " + " | ".join(names))
+        st.caption(
+            "The downloaded workbook contains the existing Annual Maintenance Plan worksheets "
+            "and one separate, open-ended Inspection Plan worksheet. Select Annual Maintenance "
+            "Plan or Annual Inspection Plan when importing; each register remains independent."
+        )
+        picked = st.multiselect("Equipment Types (Quick Select)", known, key="plt_known") if known else []
+        st.markdown(f"**Equipment Types for Maintenance Plan Worksheets** (up to {report.MAX_TYPES})")
+        cols = st.columns(report.MAX_TYPES)
+        typed = [cols[index].text_input(f"Equipment Type {index + 1}", key=f"plt_t{index}")
+                 for index in range(report.MAX_TYPES)]
+        names, error = [], None
+        for raw in list(picked) + [value for value in typed if value.strip()]:
+            try:
+                name = report.clean_sheet_name(raw)
+            except ValueError as exc:
+                error = str(exc)
+                break
+            if name.casefold() not in [value.casefold() for value in names]:
+                names.append(name)
+        if error:
+            st.error(error)
+        elif not names:
+            st.info("Enter at least one equipment type to generate the combined template.")
+        elif len(names) > report.MAX_TYPES:
+            st.error(f"Each template supports up to {report.MAX_TYPES} equipment types.")
         else:
-            st.caption("Enter equipment types (up to five per template), then download and complete the template.")
-            picked = st.multiselect("Previously Used Types (Quick Select)", known, key="plt_known") if known else []
-            st.markdown(f"**Equipment Types for this Template** (up to {report.MAX_TYPES})")
-            cols = st.columns(report.MAX_TYPES)
-            typed = [cols[index].text_input(f"Type {index + 1}", key=f"plt_t{index}")
-                     for index in range(report.MAX_TYPES)]
-            names, error = [], None
-            for raw in list(picked) + [value for value in typed if value.strip()]:
-                try:
-                    name = report.clean_sheet_name(raw)
-                except ValueError as exc:
-                    error = str(exc)
-                    break
-                if name.casefold() not in [value.casefold() for value in names]:
-                    names.append(name)
-            if error:
-                st.error(error)
-            elif not names:
-                st.info("Enter at least one equipment type to download the template.")
-            elif len(names) > report.MAX_TYPES:
-                st.error(f"Each template supports up to {report.MAX_TYPES} types.")
-            else:
-                st.download_button(
-                    f"Download Maintenance Plan Template ({len(names)} sheets)",
-                    report.build_plan_template_xlsx(year, prod, names, part),
-                    file_name=f"Maintenance_Plan_Template_{prod}_{year}_part{part}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    type="primary",
-                )
-                st.caption("Worksheets: " + " | ".join(names))
+            st.download_button(
+                f"Download Combined Template — {plan_kind} ({len(names)} maintenance sheets + Inspection Plan)",
+                report.build_plan_template_xlsx(year, prod, names, part),
+                file_name=f"LERCO_Combined_Plan_Template_{prod}_{year}_part{part}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                type="primary",
+            )
+            st.caption("Worksheets: README | " + " | ".join(names) + " | Inspection Plan")
     def _pm_import_tab():
         plan_kind = st.radio(
             "Plan Type", ["Annual Maintenance Plan", "Annual Inspection Plan"],
