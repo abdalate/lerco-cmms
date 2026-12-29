@@ -6234,7 +6234,7 @@ def inspection_plan_import(year, prod_dept, preview, approved_on=None, minutes_n
         old = {}
         for row in conn.execute(
             "SELECT plan_code,eq_type,month,equipment_id FROM plan_items "
-            "WHERE year=? AND prod_dept=? AND dept='INSP' AND plan_type='INSPECTION' "
+            "WHERE year=? AND prod_dept=? AND plan_type='INSPECTION' "
             "AND plan_code IS NOT NULL", (year, prod_dept)
         ):
             old.setdefault((row["eq_type"], row["month"]), {}).setdefault(
@@ -6249,7 +6249,7 @@ def inspection_plan_import(year, prod_dept, preview, approved_on=None, minutes_n
         if types:
             marks = ",".join("?" for _ in types)
             conn.execute(
-                "DELETE FROM plan_items WHERE year=? AND prod_dept=? AND dept='INSP' "
+                "DELETE FROM plan_items WHERE year=? AND prod_dept=? "
                 "AND plan_type='INSPECTION' AND wr_no IS NULL "
                 f"AND eq_type IN ({marks})", [year, prod_dept] + types
             )
@@ -6275,9 +6275,9 @@ def inspection_plan_import(year, prod_dept, preview, approved_on=None, minutes_n
             cur = conn.execute(
                 "INSERT OR IGNORE INTO plan_items(year,prod_dept,dept,plan_type,"
                 "equipment_id,month,notes,eq_type,item_key,plan_code) "
-                "VALUES(?,?, 'INSP','INSPECTION',?,?,?,?,?,?)",
-                (year, prod_dept, equipment_id, month, item.get("notes") or None,
-                 kind, f"{kind}|{tag}|{month}", code)
+                "VALUES(?,?,?,'INSPECTION',?,?,?,?,?,?)",
+                (year, prod_dept, item["executing_department"], equipment_id, month,
+                 item.get("notes") or None, kind, f"{kind}|{tag}|{month}", code)
             )
             added += cur.rowcount
         metadata = {
