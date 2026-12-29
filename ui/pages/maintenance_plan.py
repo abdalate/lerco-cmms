@@ -3,7 +3,7 @@
 def render_maintenance_plan(*, st, date, role, production_departments, maintenance_departments,
                             db, grid_view, items_tab, follow_tab, template_tab, import_tab, due_tab):
     is_pln = role == "PLN"
-    st.subheader("Annual Overhaul & Preventive Maintenance Plan")
+    st.subheader("Annual Maintenance & Inspection Plans")
     c = st.columns([2, 3, 3, 4])
     year = int(c[0].number_input("Year", min_value=2024, max_value=2100,
                                  value=date.today().year, step=1, key="pm_year"))
@@ -17,7 +17,7 @@ def render_maintenance_plan(*, st, date, role, production_departments, maintenan
         dept = role
         c[2].markdown(f"**Maintenance Department:** {db.dept_label(role)}")
     else:
-        dept = c[2].segmented_control("Executing Party", maintenance_departments + ["OTH"], default="M",
+        dept = c[2].segmented_control("Executing Party", maintenance_departments + ["OTH", "INSP"], default="M",
                                       format_func=db.plan_dept_en, key="pm_dept") or "M"
     ptype = c[3].segmented_control("Plan Type", list(db.PLAN_TYPES), default="OVERHAUL",
                                    format_func=lambda x: db.PLAN_TYPES[x],
