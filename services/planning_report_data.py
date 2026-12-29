@@ -262,19 +262,42 @@ def _service_data(start, end):
         "Cancelled": 0,
         "Open Requests": sum(1 for row in period_rows if row.get("status") != "C"),
     }
-    eligible = []
-    for row in period_rows:
-        due = row.get("to_date")
-        accepted = row.get("accepted_date")
-        if due and accepted:
-            eligible.append((accepted <= due, row))
+    delivery_events = []
+    for row in rows:
+        events = db.query(
+            "SELECT ts,new_value,note FROM events WHERE doc_no=? "
+            "AND event='SR_DELAY_EVALUATION' ORDER BY id",
+            (row["doc_no"],),
+        )
+        for event in events:
+            if _in_period(event.get("ts"), start, end):
+                delivery_events.append({
+                    "service_request": row["doc_no"],
+                    "service_type": db.SERVICE_TYPES.get(
+                        row.get("service_type"), row.get("service_type") or "Other"
+                    ),
+                    "evaluation": event.get("new_value") or event.get("note"),
+                    "date": event.get("ts"),
+                })
+    on_time = sum(1 for item in delivery_events
+                  if item["evaluation"] == "Service Delivered on Time")
+    delayed = sum(1 for item in delivery_events
+                  if item["evaluation"] == "Service Delayed")
+    delay_by_type = {}
+    for item in delivery_events:
+        bucket = delay_by_type.setdefault(item["service_type"], {
+            "service_type": item["service_type"], "on_time": 0, "delayed": 0
+        })
+        if item["evaluation"] == "Service Delivered on Time":
+            bucket["on_time"] += 1
+        elif item["evaluation"] == "Service Delayed":
+            bucket["delayed"] += 1
     otif = {
-        "eligible_requests": len(eligible),
-        "achieved": sum(1 for achieved, _ in eligible if achieved),
-        "percentage": (
-            round(100 * sum(1 for achieved, _ in eligible if achieved) / len(eligible), 1)
-            if eligible else None
-        ),
+        "eligible_requests": len(delivery_events),
+        "achieved": on_time,
+        "delayed": delayed,
+        "percentage": round(100 * on_time / len(delivery_events), 1)
+        if delivery_events else None,
     }
     return {
         "requests": period_rows,
@@ -285,6 +308,13 @@ def _service_data(start, end):
         "contractor_hours": contractor_rows,
         "statuses": statuses,
         "otif": otif,
+        "delivery_evaluation": {
+            "on_time": on_time,
+            "delayed": delayed,
+            "total_evaluated": len(delivery_events),
+            "by_service_type": list(delay_by_type.values()),
+            "records": delivery_events,
+        },
     }
 
 
