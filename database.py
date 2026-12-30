@@ -6454,7 +6454,7 @@ def plan_due_items(prod_dept=None, on_date=None):
     today = on_date or _today()
     cur = today.year * 12 + today.month
     sql, par = (
-        " AND i.plan_type IN ('OVERHAUL','PM') "
+        " AND (i.plan_type IN ('OVERHAUL','PM') OR i.plan_type LIKE 'INSPECTION:%') "
         "AND (i.year*12+i.month) <= ? AND COALESCE(i.decision,'')!='CANCELLED'",
         [cur],
     )
@@ -6512,11 +6512,19 @@ def plan_send_wr(ref, actor, note=None):
         if changed == 0:
             raise ValueError("A Work Request has already been submitted for this item")
     try:
+        is_inspection = str(it["plan_type"]).startswith("INSPECTION:")
         internal = [x for x in it["depts"] if x in ("M", "E", "I")]
         has_ext = "OTH" in it["depts"]
-        need = "BOTH" if internal and has_ext else ("WO" if internal else "SR")
-        exec_dept = internal[0] if len(internal) == 1 else ""
-        desc = (f"{PLAN_TYPES[it['plan_type']].split(' (')[0]} Planned ({MONTHS_EN[month - 1]} "
+        if is_inspection:
+            # Inspection plan items still create an ordinary WR. Planning selects
+            # Inspection Request from the normal WR review actions.
+            need, exec_dept = None, ""
+            plan_label = f"Inspection — {it['eq_type'] or 'General'}"
+        else:
+            need = "BOTH" if internal and has_ext else ("WO" if internal else "SR")
+            exec_dept = internal[0] if len(internal) == 1 else ""
+            plan_label = PLAN_TYPES[it["plan_type"]].split(" (")[0]
+        desc = (f"{plan_label} Planned ({MONTHS_EN[month - 1]} "
                 f"{year}) — {it['eq_type'] or 'Equipment'}: {', '.join(it['tags'])}")
         if it["code"]:
             desc = f"{it['code']} — {desc}"
