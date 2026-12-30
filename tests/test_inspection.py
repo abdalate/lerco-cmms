@@ -443,7 +443,7 @@ def test_annual_inspection_plan_item_uses_ordinary_wr_and_preserves_plan_link(to
     }]
     db.inspection_plan_import(today.year, "REF", preview, actor="PLN")
 
-    due = db.plan_due_items("REF", on_date=today)
+    due = db.plan_due_items("REF", on_date=today, plan_type="INSPECTION")
     inspection_item = next(
         item for item in due if item["plan_type"] == "INSPECTION:VISUAL"
     )
