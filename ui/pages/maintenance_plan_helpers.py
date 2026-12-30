@@ -603,12 +603,61 @@ def create_maintenance_plan_helpers(
                 ("In Progress", in_progress, "Items with linked inspection reports in progress", "", "activity"),
                 ("Overdue", overdue, "Items past their required month and not completed", "gold", "alert"),
             ])
-            st.markdown("**Annual Inspection Plan Follow-up**")
-            _inspection_record_browser(
-                rows,
+            st.markdown(f"**Inspection Plan Items for Planning Follow-up ({len(rows)})**")
+            follow_rows = [
+                dict(
+                    row,
+                    prod_s=db.dept_en(row.get("prod_dept")) or "—",
+                    month_ar=f"{row.get('month') or '—'} {row.get('year') or ''}".strip(),
+                    tags_s=row.get("equipment") or "—",
+                    loc_s=row.get("location") or "—",
+                    plan_ar=row.get("inspection_type") or "—",
+                    depts_s="Inspection",
+                    state_ar=row.get("status") or "Planned",
+                    reason=row.get("planning_note") or "—",
+                )
+                for row in rows
+            ]
+            follow_cols = {
+                "code": "Item Code",
+                "prod_s": "Production",
+                "month_ar": "Month",
+                "tags_s": "Tag No",
+                "loc_s": "Location",
+                "plan_ar": "Inspection Type",
+                "state_ar": "Status",
+                "reason": "Planning Note",
+                "notes": "Notes",
+            }
+            sel = pick_multi(
+                follow_rows, follow_cols,
                 f"ip_follow_{top_year}_{top_prod}_{top_dept}",
-                "Inspection Plan Follow-up Items",
+                _h(len(follow_rows), 420),
             )
+            with st.form("ip_follow_note_form", clear_on_submit=True, border=False):
+                note = st.text_input(
+                    "Planning Note (required), e.g. inspection specialist or equipment unavailable..."
+                )
+                if st.form_submit_button(
+                    f"Record Planning Note for Selected Items ({len(sel)})",
+                    type="primary",
+                ):
+                    if not sel:
+                        st.error("Select at least one inspection plan item from the table.")
+                    elif not note.strip():
+                        st.error("Planning Note is required.")
+                    else:
+                        errors, saved = [], 0
+                        for item in sel:
+                            try:
+                                db.plan_add_note(item["code"], note, ROLE)
+                                saved += 1
+                            except ValueError as exc:
+                                errors.append(f"{item.get('tags_s') or item['code']}: {exc}")
+                        for error in errors:
+                            st.error(error)
+                        if saved:
+                            done(f"Planning Note recorded for {saved} inspection plan item(s).")
             return
 
         """Planning: monitor maintenance plan due items and record follow-up notes."""
