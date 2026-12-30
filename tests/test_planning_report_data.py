@@ -86,6 +86,12 @@ def test_annual_inspection_plan_import_is_separate_and_reported():
     maintenance_due = db.plan_due_items("REF", on_date=date(2099, 4, 1))
     assert not any(str(item["plan_type"]).startswith("INSPECTION:")
                    for item in maintenance_due)
+    inspection_due = db.plan_due_items(
+        "REF", on_date=date(2099, 4, 1), plan_type="INSPECTION"
+    )
+    assert len(inspection_due) == 3
+    assert all(str(item["plan_type"]).startswith("INSPECTION:")
+               for item in inspection_due)
 
     report = build_report(date(2099, 4, 1), date(2099, 4, 30))
     inspection = report["annual_plans"]["inspection"]
