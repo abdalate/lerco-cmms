@@ -67,7 +67,7 @@ def render_maintenance_plan(*, st, date, role, production_departments, maintenan
     elif role in production_departments:
         t0, t1, t5 = st.tabs(["📌 Due This Month", "📅 Annual Schedule", "📋 Items"])
         with t0:
-            due_tab(role)
+            due_tab(role, ptype)
         with t1:
             grid_view(year, prod, dept, ptype)
         with t5:
