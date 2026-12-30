@@ -15,6 +15,9 @@ def test_empty_period_preserves_all_report_sections():
     assert report["job_cards"]["total"] == 0
     assert report["man_hours"]["total"]["actual_hours"] == 0
     assert report["service_requests"]["total"] == 0
+    assert report["materials"]["total_issue_lines"] == 0
+    assert report["materials"]["unavailability_count"] == 0
+    assert report["materials"]["issues"] == []
     assert len(report["execution_status"]["overview"]) == 7
     assert report["annual_plans"]["maintenance"]["total_items"] == 0
     assert report["annual_plans"]["inspection"]["available"] is True
