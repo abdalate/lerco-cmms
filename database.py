@@ -6448,14 +6448,18 @@ def _plan_groups(extra_sql="", params=()):
     return items
 
 
-def plan_due_items(prod_dept=None, on_date=None):
-    """بنود الخطة التي حلّ شهرها (من أول الشهر) لقسم إنتاج: DUE مستحق، OVERDUE متأخر
-    (شهره مضى ولم يُرسل طلبه)، SENT أُرسل طلب العمل."""
+def plan_due_items(prod_dept=None, on_date=None, plan_type="MAINTENANCE"):
+    """Return due items from one annual-plan stream; inspection is opt-in and separate."""
     today = on_date or _today()
     cur = today.year * 12 + today.month
+    plan_filter = (
+        "i.plan_type LIKE 'INSPECTION:%'"
+        if str(plan_type or "").upper() == "INSPECTION"
+        else "i.plan_type IN ('OVERHAUL','PM')"
+    )
     sql, par = (
-        " AND (i.plan_type IN ('OVERHAUL','PM') OR i.plan_type LIKE 'INSPECTION:%') "
-        "AND (i.year*12+i.month) <= ? AND COALESCE(i.decision,'')!='CANCELLED'",
+        f" AND {plan_filter} AND (i.year*12+i.month) <= ? "
+        "AND COALESCE(i.decision,'')!='CANCELLED'",
         [cur],
     )
     if prod_dept:
@@ -6480,7 +6484,9 @@ def plan_send_wr(ref, actor, note=None):
     prod = parts[1]
     if prod not in dept_codes("PRODUCTION") or actor != prod:
         raise ValueError("Annual Plan Work Requests can only be submitted by the operating Production department for equipment")
-    it = next((x for x in plan_due_items(prod) if x["ref"] == ref), None)
+    it = next((x for x in plan_due_items(
+        prod, plan_type="INSPECTION" if str(parts[2]).startswith("INSPECTION:") else "MAINTENANCE"
+    ) if x["ref"] == ref), None)
     if not it:
         raise ValueError("This item is not yet due (due date is the first day of the month), or the item does not exist")
     if it.get("wr_conflict"):
