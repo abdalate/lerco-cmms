@@ -517,11 +517,7 @@ def create_maintenance_plan_helpers(
             st.caption("Annual Inspection Plan items due this month. Select the items and submit ordinary Work Requests; Planning will issue Inspection Requests.")
         else:
             st.caption("Annual Maintenance Plan items due this month. Select the items and submit ordinary Work Requests; Planning will issue the required Work Orders or Service Requests.")
-        items = cdb("plan_due_items", prod)
-        if plan_type == "INSPECTION":
-            items = [item for item in items if str(item.get("plan_type") or "").startswith("INSPECTION:")]
-        else:
-            items = [item for item in items if item.get("plan_type") in ("OVERHAUL", "PM")]
+        items = cdb("plan_due_items", prod, plan_type="INSPECTION" if plan_type == "INSPECTION" else "MAINTENANCE")
         n_due = sum(1 for i in items if i["state"] != "SENT")
         opts = {"DUE": f"Not submitted ({n_due})", "SENT": f"Request Submitted ({len(items) - n_due})",
                 "ALL": f"All ({len(items)})"}
