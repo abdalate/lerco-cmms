@@ -318,6 +318,91 @@ def _service_data(start, end):
     }
 
 
+
+def _material_data(start, end):
+    """Recorded material issues for Work Orders and Service Requests."""
+    rows = db.query(
+        "SELECT 'Work Order' AS source_type,p.job_no AS document_no,j.exec_dept AS department,"
+        "p.stock_no,p.description,p.unit,p.qty,p.returned,j.doc_date "
+        "FROM spare_parts p JOIN jobs j ON j.doc_no=p.job_no "
+        "WHERE j.doc_date BETWEEN ? AND ? "
+        "UNION ALL "
+        "SELECT 'Service Request' AS source_type,s.doc_no AS document_no,"
+        "COALESCE(j.exec_dept,w.exec_dept,s.requesting_dept) AS department,"
+        "m.stock_no,m.description,m.unit,m.qty,m.returned,s.doc_date "
+        "FROM sr_materials m JOIN service_requests s ON s.doc_no=m.sr_no "
+        "LEFT JOIN jobs j ON j.doc_no=s.job_no "
+        "LEFT JOIN work_requests w ON w.doc_no=s.wr_no "
+        "WHERE s.doc_date BETWEEN ? AND ? "
+        "ORDER BY doc_date,document_no",
+        (start, end, start, end),
+    )
+    issues = []
+    by_department = {}
+    for row in rows:
+        qty = float(row.get("qty") or 0)
+        returned = float(row.get("returned") or 0)
+        net = max(0.0, qty - returned)
+        dept = row.get("department") or "Unassigned"
+        item = {
+            "source_type": row["source_type"],
+            "document_no": row["document_no"],
+            "department": dept,
+            "department_name": (
+                db.dept_en(dept) if dept in MAINTENANCE_DEPARTMENTS else dept
+            ),
+            "stock_no": row.get("stock_no") or "",
+            "description": row.get("description") or "",
+            "unit": row.get("unit") or "",
+            "issued_quantity": _round(qty),
+            "returned_quantity": _round(returned),
+            "net_quantity": _round(net),
+            "date": row.get("doc_date"),
+        }
+        issues.append(item)
+        bucket = by_department.setdefault(dept, {
+            "department": dept,
+            "department_name": item["department_name"],
+            "issue_lines": 0,
+            "net_quantity": 0.0,
+        })
+        bucket["issue_lines"] += 1
+        bucket["net_quantity"] += net
+
+    unavailable_rows = db.query(
+        "SELECT e.doc_no,e.ts,e.note,j.exec_dept "
+        "FROM events e JOIN jobs j ON j.doc_no=e.doc_no "
+        "WHERE e.event='JOB_PENDING' "
+        "AND e.field='Execution readiness: Materials / Spare Parts' "
+        "AND substr(e.ts,1,10) BETWEEN ? AND ? "
+        "ORDER BY e.ts,e.id",
+        (start, end),
+    )
+    unavailable = [{
+        "document_no": row["doc_no"],
+        "department": row.get("exec_dept") or "Unassigned",
+        "department_name": (
+            db.dept_en(row["exec_dept"])
+            if row.get("exec_dept") in MAINTENANCE_DEPARTMENTS
+            else row.get("exec_dept") or "Unassigned"
+        ),
+        "date": row.get("ts"),
+        "reason": row.get("note") or "",
+    } for row in unavailable_rows]
+
+    return {
+        "total_issue_lines": len(issues),
+        "total_net_quantity": _round(sum(item["net_quantity"] for item in issues)),
+        "by_department": [
+            dict(item, net_quantity=_round(item["net_quantity"]))
+            for _, item in sorted(by_department.items())
+        ],
+        "issues": issues,
+        "recorded_unavailability": unavailable,
+        "unavailability_count": len(unavailable),
+    }
+
+
 def _work_groups(start, end, job_statuses):
     groups = db.query(
         "SELECT * FROM work_groups WHERE doc_date BETWEEN ? AND ? ORDER BY doc_date,group_no",
@@ -525,6 +610,7 @@ def build_report(start_date, end_date):
 
     manpower, manpower_total, manpower_notes = _manpower_hours(start, end)
     services = _service_data(start, end)
+    materials = _material_data(start, end)
 
     status_counts = {label: 0 for label in WO_STATUSES}
     status_hours = {label: 0.0 for label in WO_STATUSES}
@@ -622,6 +708,7 @@ def build_report(start_date, end_date):
             "by_department": status_by_department,
             "pending_suspended": follow_up,
         },
+        "materials": materials,
         "service_requests": {
             "total": services["statuses"]["Total Requests"],
             "statuses": services["statuses"],
