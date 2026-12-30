@@ -211,6 +211,16 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
             "manpower and Normal workdays. Other operational report data remains sourced from "
             "the records available to Planning."
         )
+        from services.planning_report_export import build_planning_report_xlsx
+        xlsx = build_planning_report_xlsx(rep)
+        file_name = f"Planning_Maintenance_Activities_{start_date}_{end_date}.xlsx"
+        st.download_button(
+            "Download Planning Report (Excel)",
+            xlsx,
+            file_name=file_name,
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            key=f"planning_report_xlsx_{start_date}_{end_date}",
+        )
         return
 
     # The maintenance reporting structure is: daily report per department (separate page),
