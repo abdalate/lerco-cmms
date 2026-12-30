@@ -430,3 +430,41 @@ def test_inspection_alone_accepts_work_orders_linked_to_its_requirements(today):
     )[0]
     assert accepted["accepted_date"] and accepted["accepted_by"] == "INSP"
     assert db.get_tir(tir)["stage"] == "READY"
+
+
+def test_annual_inspection_plan_item_uses_ordinary_wr_and_preserves_plan_link(today):
+    preview = [{
+        "executing_department": "INSP",
+        "equipment_number": "V-PLAN-INSPECT-01",
+        "location": "Unit 1",
+        "inspection_type": "VISUAL",
+        "month": today.month,
+        "notes": "Annual inspection",
+    }]
+    db.inspection_plan_import(today.year, "REF", preview, actor="PLN")
+
+    due = db.plan_due_items("REF", on_date=today)
+    inspection_item = next(
+        item for item in due if item["plan_type"] == "INSPECTION:VISUAL"
+    )
+    assert inspection_item["state"] == "DUE"
+    assert inspection_item["code"].startswith("IP-")
+
+    wr = db.plan_send_wr(inspection_item["ref"], "REF")
+    request = db.query(
+        "SELECT plan_ref, plan_code, need, exec_dept FROM work_requests WHERE doc_no=?",
+        (wr,),
+    )[0]
+    assert request["plan_ref"] == inspection_item["ref"]
+    assert request["plan_code"] == inspection_item["code"]
+    assert not request["need"]
+    assert not request["exec_dept"]
+
+    tir = db.create_tir(
+        today, wr, "Annual visual inspection", actor="PLN",
+        types=["VISUAL"], reason="SHUTDOWN",
+    )
+    inspection = db.get_tir(tir)
+    assert inspection["wr_no"] == wr
+    assert inspection["plan_code"] == inspection_item["code"]
+    assert db.plan_code_docs(inspection_item["code"])
