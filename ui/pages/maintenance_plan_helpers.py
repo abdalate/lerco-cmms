@@ -277,11 +277,6 @@ def create_maintenance_plan_helpers(
                     min(42 + 35 * max(len(table_rows), 1), 1250)
                     if ROLE in MAINT else _h(len(table_rows), 480),
                 )
-        st.markdown("**Inspection Plan Item Details**")
-        _inspection_record_browser(
-            rows, f"ip_schedule_{year}_{prod}_{dept}", "Annual Inspection Plan Items"
-        )
-
     def _pm_grid_view(year, prod, dept, ptype):
         if ptype == "INSPECTION" or dept == "INSP":
             _inspection_grid_view(year, prod, dept)
