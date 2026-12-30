@@ -6484,8 +6484,8 @@ def plan_send_wr(ref, actor, note=None):
     prod = parts[1]
     if prod not in dept_codes("PRODUCTION") or actor != prod:
         raise ValueError("Annual Plan Work Requests can only be submitted by the operating Production department for equipment")
-    it = next((x for x in plan_due_items(
-        prod, plan_type="INSPECTION" if str(parts[2]).startswith("INSPECTION:") else "MAINTENANCE"
+    it = next((x for x in (
+        plan_due_items(prod) + plan_due_items(prod, plan_type="INSPECTION")
     ) if x["ref"] == ref), None)
     if not it:
         raise ValueError("This item is not yet due (due date is the first day of the month), or the item does not exist")
