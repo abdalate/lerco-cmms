@@ -26,6 +26,165 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
     else:
         dept = role
 
+    # Planning & Programming's management report is separate from each department's
+    # own period report. It consumes the shared, read-only report data engine.
+    if dept == "PLN":
+        from services.planning_report_data import build_report
+        from services.reporting_periods import resolve_reporting_period
+
+        st.caption("Maintenance Activities Report — Planning & Programming Department")
+        period_type = st.selectbox(
+            "Reporting period",
+            ["Monthly", "Quarterly", "Half-yearly", "Annual"],
+            key="planning_report_period_type",
+        )
+        year = int(st.number_input(
+            "Year", min_value=2000, max_value=2100, value=today.year,
+            step=1, key="planning_report_year",
+        ))
+        period_kwargs = {"year": year}
+        if period_type == "Monthly":
+            month = int(st.selectbox(
+                "Month", list(range(1, 13)), index=today.month - 1,
+                format_func=lambda value: calendar.month_name[value],
+                key="planning_report_month",
+            ))
+            period_kwargs["month"] = month
+            period_key = "monthly"
+        elif period_type == "Quarterly":
+            period_kwargs["quarter"] = int(st.selectbox(
+                "Quarter", [1, 2, 3, 4],
+                index=(today.month - 1) // 3,
+                format_func=lambda value: f"Q{value}",
+                key="planning_report_quarter",
+            ))
+            period_key = "quarterly"
+        elif period_type == "Half-yearly":
+            period_kwargs["half_year"] = int(st.selectbox(
+                "Half-year", [1, 2],
+                index=0 if today.month <= 6 else 1,
+                format_func=lambda value: f"H{value}",
+                key="planning_report_half_year",
+            ))
+            period_key = "half_yearly"
+        else:
+            period_key = "annual"
+
+        start_date, end_date = resolve_reporting_period(today, period_key, **period_kwargs)
+        st.caption(f"Reporting period: {start_date.isoformat()} to {end_date.isoformat()}")
+        rep = build_report(start_date, end_date)
+
+        st.markdown("## Executive Summary")
+        wo_total = rep["work_orders"]["total"]
+        wo_completed = sum(
+            row["wo_count"] for row in rep["execution_status"]["overview"]
+            if row["status"] == "Complete"
+        )
+        total_hours = rep["man_hours"]["total"]
+        utilization = (
+            round(100 * total_hours["actual_hours"] / total_hours["available_hours"], 1)
+            if total_hours["available_hours"] not in (None, 0) else None
+        )
+        kpi_values = [
+            ("Total Work Orders", wo_total),
+            ("Completed Work Orders", wo_completed),
+            ("Maintenance Hours Utilization", "—" if utilization is None else f"{utilization}%"),
+            ("Annual Maintenance Plan Completion", f'{rep["annual_plans"]["maintenance"]["completion_percentage"]}%'),
+        ]
+        kpi_cols = st.columns(4)
+        for column, (label, value) in zip(kpi_cols, kpi_values):
+            column.metric(label, value)
+
+        st.markdown("## Work Orders & Job Cards")
+        st.dataframe(pd.DataFrame(rep["work_orders"]["breakdown"]), hide_index=True, width="stretch")
+        st.dataframe(pd.DataFrame([rep["job_cards"]]), hide_index=True, width="stretch")
+
+        st.markdown("## Maintenance Man-Hours")
+        manpower_rows = []
+        for item in rep["man_hours"]["departments"] + [rep["man_hours"]["total"]]:
+            available = item["available_hours"]
+            actual = item["actual_hours"]
+            manpower_rows.append({
+                "Department": item["department_name"],
+                "Available Hours": "Unavailable" if available is None else available,
+                "Actual Hours": actual,
+                "Utilization (%)": (
+                    "—" if available in (None, 0) else round(100 * actual / available, 1)
+                ),
+                "Overtime Hours": item["overtime_hours"],
+            })
+        st.dataframe(pd.DataFrame(manpower_rows), hide_index=True, width="stretch")
+        for note in rep["man_hours"]["notes"]:
+            st.caption(note)
+
+        st.markdown("## Work Order Execution Status")
+        status_rows = [
+            {"Status": row["status"], "Work Orders": row["wo_count"],
+             "Percentage": row["percentage"]}
+            for row in rep["execution_status"]["overview"] if row["wo_count"]
+        ]
+        if status_rows:
+            status_df = pd.DataFrame(status_rows)
+            st.bar_chart(status_df, x="Status", y="Work Orders", horizontal=True)
+            st.dataframe(status_df, hide_index=True, width="stretch")
+        else:
+            st.caption("No Work Orders were recorded for the selected reporting scope.")
+
+        st.markdown("## Service Requests")
+        st.dataframe(pd.DataFrame([rep["service_requests"]["statuses"]]), hide_index=True, width="stretch")
+        evaluation = rep["service_requests"]["delivery_evaluation"]
+        st.dataframe(pd.DataFrame([{
+            "Service Delivered on Time": evaluation["on_time"],
+            "Service Delayed": evaluation["delayed"],
+            "Total Evaluated": evaluation["total_evaluated"],
+        }]), hide_index=True, width="stretch")
+
+        st.markdown("## Significant Maintenance Activities")
+        groups = rep["significant_activities"]["work_groups"]
+        if groups:
+            st.dataframe(pd.DataFrame([{
+                "Work Group": item["group_no"],
+                "Title": item["title"],
+                "Departments": ", ".join(item["department_names"]),
+                "Work Orders": item["wo_count"],
+                "Completion (%)": item["completion_percentage"],
+            } for item in groups]), hide_index=True, width="stretch")
+        else:
+            st.caption("No Work Groups were recorded for the selected period.")
+        findings = rep["significant_activities"]["inspection_findings"]
+        if findings:
+            st.dataframe(pd.DataFrame([{
+                "Inspection Report": item["report_no"],
+                "Date": item["date"],
+                "Equipment": item["equipment"],
+                "Scope": item["scope"],
+                "Findings": item["findings"],
+                "Recommendations": item["recommendations"],
+            } for item in findings]), hide_index=True, width="stretch")
+
+        st.markdown("## Annual Maintenance & Inspection Plans")
+        plan_rows = []
+        for label, plan in (
+            ("Annual Maintenance Plan", rep["annual_plans"]["maintenance"]),
+            ("Annual Inspection Plan", rep["annual_plans"]["inspection"]),
+        ):
+            plan_rows.append({
+                "Plan": label,
+                "Planned Items": plan["total_items"],
+                "Completed Items": plan["completed"],
+                "Due / Not Completed": plan["not_completed"],
+                "Overdue Items": plan["overdue_items"],
+                "Completion Rate (%)": plan["completion_percentage"],
+            })
+        st.dataframe(pd.DataFrame(plan_rows), hide_index=True, width="stretch")
+
+        st.caption(
+            "Available maintenance hours are sourced from the executing departments' recorded "
+            "manpower and Normal workdays. Other operational report data remains sourced from "
+            "the records available to Planning."
+        )
+        return
+
     # The maintenance reporting structure is: daily report per department (separate page),
     # period report per maintenance department, and a consolidated management period report.
     if dept in planning_departments or dept == "ALL-MAINT":
