@@ -139,6 +139,34 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
             "Total Evaluated": evaluation["total_evaluated"],
         }]), hide_index=True, width="stretch")
 
+        st.markdown("## Materials & Spare Parts")
+        material_data = rep["materials"]
+        material_cols = st.columns(3)
+        material_cols[0].metric("Material Issue Lines", material_data["total_issue_lines"])
+        material_cols[1].metric("Net Quantity Issued", material_data["total_net_quantity"])
+        material_cols[2].metric("Recorded Material Unavailability", material_data["unavailability_count"])
+        if material_data["by_department"]:
+            st.dataframe(pd.DataFrame(material_data["by_department"]), hide_index=True, width="stretch")
+        if material_data["issues"]:
+            st.dataframe(pd.DataFrame([{
+                "Source": item["source_type"],
+                "Document No.": item["document_no"],
+                "Department": item["department_name"],
+                "Stock No.": item["stock_no"],
+                "Material": item["description"],
+                "Unit": item["unit"],
+                "Issued": item["issued_quantity"],
+                "Returned": item["returned_quantity"],
+                "Net": item["net_quantity"],
+            } for item in material_data["issues"]]), hide_index=True, width="stretch")
+        if material_data["recorded_unavailability"]:
+            st.dataframe(pd.DataFrame([{
+                "Work Order": item["document_no"],
+                "Department": item["department_name"],
+                "Date": item["date"],
+                "Recorded Reason": item["reason"],
+            } for item in material_data["recorded_unavailability"]]), hide_index=True, width="stretch")
+
         st.markdown("## Significant Maintenance Activities")
         groups = rep["significant_activities"]["work_groups"]
         if groups:
