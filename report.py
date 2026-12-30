@@ -382,7 +382,7 @@ def build_pm_plan_xlsx(year, dept, plan_type, items):
 TEMPLATE_ID = "LERCO-PLAN-4"
 TEMPLATE_IDS_OK = ("LERCO-PLAN-3", "LERCO-PLAN-4")   # الإصدار 3 بلا عمود Other ويُقرأ كما هو
 TEMPLATE_ROWS = 300
-MAX_TYPES = 5
+MAX_TYPES = 4
 SHEET_NAME = {"OVERHAUL": "Overhaul", "PM": "PM"}
 _MON = {m.lower(): i for i, m in enumerate(MONTHS_EN, 1)}
 _MON_FULL = {n.lower(): i for i, n in enumerate(
@@ -409,7 +409,7 @@ def clean_sheet_name(s):
 
 
 def build_plan_template_xlsx(year, prod_dept, types, part=1):
-    """Blank template for one Production department and one year: one worksheet per equipment type (up to five)."""
+    """Blank template for one Production department and one year: one worksheet per equipment type (up to four)."""
     names = []
     for t in types:
         n = clean_sheet_name(t)
