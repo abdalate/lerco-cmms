@@ -354,25 +354,37 @@ def render_work_request_review(
                         if st.button("Return to Requester for Correction", type="secondary",
                                      key="wr_return_" + w["doc_no"]):
                             dlg_reject(w["doc_no"])
-                    buttons = st.columns(3)
-                    need = w.get("need") or ""
-                    if buttons[0].button(
-                        "📋 Additional Work Order" if done_st else "📋 Issue Work Order",
-                        type="primary" if need in ("", "WO", "BOTH") else "secondary",
-                        key=f"mkwo_{w['doc_no']}", use_container_width=True,
-                    ):
-                        dlg_wo(w)
-                    if buttons[1].button(
-                        "🚧 Additional Service" if done_st else "🚧 Issue Service Request",
-                        type="primary" if need in ("SR", "BOTH") else "secondary",
-                        key=f"mksr_{w['doc_no']}", use_container_width=True,
-                    ):
-                        dlg_sr(wr=w)
-                    if buttons[2].button(
-                        "🔬 Additional Inspection" if tirs else "🔬 Inspection Request",
-                        type="secondary", key=f"mktir_{w['doc_no']}", use_container_width=True,
-                    ):
-                        dlg_tir(w)
+                    is_inspection_plan = bool(
+                        pinfo and str(pinfo.get("plan_type") or "").startswith("INSPECTION:")
+                    )
+                    if is_inspection_plan:
+                        # Annual Inspection Plan items follow the normal WR review,
+                        # but Planning issues an Inspection Request rather than a WO/SR.
+                        if st.button(
+                            "🔬 Additional Inspection" if tirs else "🔬 Issue Inspection Request",
+                            type="primary", key=f"mktir_{w['doc_no']}", use_container_width=True,
+                        ):
+                            dlg_tir(w)
+                    else:
+                        buttons = st.columns(3)
+                        need = w.get("need") or ""
+                        if buttons[0].button(
+                            "📋 Additional Work Order" if done_st else "📋 Issue Work Order",
+                            type="primary" if need in ("", "WO", "BOTH") else "secondary",
+                            key=f"mkwo_{w['doc_no']}", use_container_width=True,
+                        ):
+                            dlg_wo(w)
+                        if buttons[1].button(
+                            "🚧 Additional Service" if done_st else "🚧 Issue Service Request",
+                            type="primary" if need in ("SR", "BOTH") else "secondary",
+                            key=f"mksr_{w['doc_no']}", use_container_width=True,
+                        ):
+                            dlg_sr(wr=w)
+                        if buttons[2].button(
+                            "🔬 Additional Inspection" if tirs else "🔬 Inspection Request",
+                            type="secondary", key=f"mktir_{w['doc_no']}", use_container_width=True,
+                        ):
+                            dlg_tir(w)
 
                     if w.get("doc_status") in ("NEW", "STUDY") and not (jobs or srs or tirs):
                         review_cols = st.columns(2)
