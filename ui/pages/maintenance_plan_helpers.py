@@ -434,9 +434,9 @@ def create_maintenance_plan_helpers(
                 [dict(item, executing_department=db.dept_en(item["executing_department"]),
                       required_month=db.MONTHS_EN[item["month"] - 1])
                  for item in prev],
-                {"inspection_type": "Inspection Type", "equipment_number": "Equipment Number",
+                {"inspection_type": "Inspection Type", "equipment_number": "Tag No",
                  "location": "Location", "executing_department": "Executing Department",
-                 "required_month": "Required Execution Month", "notes": "Notes"},
+                 "required_month": "Month", "notes": "Notes"},
                 _h(len(prev), 420),
             )
             old = db.inspection_plan_header(year, prod)
