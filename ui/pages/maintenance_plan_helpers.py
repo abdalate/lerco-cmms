@@ -513,8 +513,7 @@ def create_maintenance_plan_helpers(
 
     def _pm_due_tab(prod):
         """Production Department: plan items become due on the first day of each month; submit one Work Request per item."""
-        st.caption("Annual Plan items due this month (from the first day). Select the items, then submit Work Request(s) "
-                   "for each item. Planning will then issue the required Work Orders and Service Requests.")
+        st.caption("Annual Maintenance and Inspection Plan items due this month (from the first day). Select the items, then submit the ordinary Work Request(s). Planning will review each request and issue the required Work Order, Service Request, or Inspection Request.")
         items = cdb("plan_due_items", prod)
         n_due = sum(1 for i in items if i["state"] != "SENT")
         opts = {"DUE": f"Not submitted ({n_due})", "SENT": f"Request Submitted ({len(items) - n_due})",
