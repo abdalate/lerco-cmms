@@ -171,3 +171,27 @@ def test_annual_maintenance_template_does_not_include_inspection_worksheet():
     assert "Pumps" in workbook.sheetnames
     assert "Safety Valves" in workbook.sheetnames
     assert "Inspection Plan" not in workbook.sheetnames
+
+
+
+def test_planning_report_excel_export_contains_print_ready_sections():
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from services.planning_report_export import build_planning_report_xlsx
+
+    report = build_report(date(2020, 1, 1), date(2020, 1, 31))
+    content = build_planning_report_xlsx(report)
+    workbook = load_workbook(BytesIO(content))
+
+    assert workbook.sheetnames == [
+        "Executive Summary",
+        "Work Orders",
+        "Maintenance Hours",
+        "Execution Status",
+        "Services & Materials",
+        "Annual Plans",
+    ]
+    assert workbook["Execution Status"].page_setup.blackAndWhite is True
+    assert workbook["Services & Materials"].max_row >= 3
