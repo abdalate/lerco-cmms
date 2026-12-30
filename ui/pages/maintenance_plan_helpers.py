@@ -92,7 +92,7 @@ def create_maintenance_plan_helpers(
             header_cols = st.columns(3)
             for col, label, value in zip(
                 header_cols,
-                ("Plan Item Code", "Required Execution Month", "Plan Year"),
+                ("Plan Item Code", "Month", "Plan Year"),
                 (selected.get("code"), selected.get("month"), selected.get("year")),
             ):
                 with col:
@@ -102,7 +102,7 @@ def create_maintenance_plan_helpers(
             st.markdown("**Basic Information**")
             left, right = st.columns(2)
             with left:
-                st.caption("Equipment Number")
+                st.caption("Tag No")
                 st.write(selected.get("equipment") or "—")
                 st.caption("Location")
                 st.write(selected.get("location") or "—")
@@ -187,12 +187,12 @@ def create_maintenance_plan_helpers(
         columns = {
             "code": "Item Code",
             "year": "Year",
-            "equipment": "Equipment Number",
+            "equipment": "Tag No",
             "location": "Location",
             "inspection_type": "Inspection Type",
-            "month": "Required Execution Month",
+            "month": "Month",
             "status": "Status",
-            "notes": "Plan Notes",
+            "notes": "Notes",
         }
         selected, detail = record_browser(
             rows, columns, key, title=title, height=_h(len(rows), 420),
@@ -206,17 +206,13 @@ def create_maintenance_plan_helpers(
             st.info("No approved Annual Inspection Plan exists for this operating department and year.")
             return
         st.caption(
-            f"Approved Annual Inspection Plan — Approval Meeting: {ltr(header.get('approved_on'))} · "
+            f"🔒 Approved Annual Inspection Plan — Approval Meeting: {ltr(header.get('approved_on'))} · "
             f"Minutes No.: {header.get('minutes_no') or '—'} · Last Import: {ltr(header.get('imported_at'))}"
         )
         rows = _inspection_rows(year, prod, dept)
         if not rows:
             st.info("No inspection items exist for this department and year.")
             return
-        counts = {
-            month: sum(1 for row in rows if row["month"] == db.MONTHS_EN[month - 1])
-            for month in range(1, 13)
-        }
         render_kpi_cards(st, [
             ("Inspection Items", len(rows), "Scheduled equipment-month inspection items", "", "request"),
             ("Completed", sum(1 for row in rows if row["execution_status"] == "Completed"),
@@ -226,11 +222,62 @@ def create_maintenance_plan_helpers(
             ("Overdue", sum(1 for row in rows if row["overdue"]),
              "Items past their required execution month and not completed", "gold", "alert"),
         ])
-        st.caption("Number of inspection items planned per month")
-        st.dataframe(
-            pd.DataFrame([{db.MONTHS_EN[month - 1]: counts[month] for month in range(1, 13)}]),
-            hide_index=True, width="stretch",
-        )
+        st.caption("🟦 Planned · 🔧 In Progress · ✅ Completed · 🟥 Overdue")
+        inspection_types = sorted({row["inspection_type"] for row in rows})
+        tabs = st.tabs(inspection_types)
+        status_symbols = {
+            "Planned": "🟦",
+            "In Progress": "🔧",
+            "Completed": "✅",
+        }
+        for tab, inspection_type in zip(tabs, inspection_types):
+            with tab:
+                typed_rows = [row for row in rows if row["inspection_type"] == inspection_type]
+                grouped = {}
+                for item in typed_rows:
+                    key = (item["equipment"], item["location"])
+                    grouped.setdefault(key, {
+                        "tag": item["equipment"],
+                        "location": item["location"],
+                        "notes": set(),
+                        "months": {},
+                    })
+                    if item.get("notes"):
+                        grouped[key]["notes"].add(item["notes"])
+                    symbol = "🟥" if item["overdue"] else status_symbols.get(
+                        item["execution_status"], "🟦"
+                    )
+                    month_number = db.MONTHS_EN.index(item["month"]) + 1
+                    grouped[key]["months"][month_number] = symbol
+                table_rows = []
+                for item in grouped.values():
+                    record = {
+                        "tag": item["tag"],
+                        "location": item["location"],
+                        "notes": " · ".join(sorted(item["notes"])),
+                    }
+                    for month_number in range(1, 13):
+                        record[f"m{month_number}"] = item["months"].get(month_number, "")
+                    table_rows.append(record)
+                columns = {
+                    "tag": "Tag No",
+                    "location": "Location",
+                    **{f"m{month_number}": db.MONTHS_EN[month_number - 1]
+                       for month_number in range(1, 13)},
+                    "notes": "Notes",
+                }
+                st.markdown("**Annual Inspection Schedule — Equipment List**")
+                st.caption(
+                    f"{len(table_rows)} equipment records · Monthly inspection status · "
+                    f"Inspection Type: {inspection_type}"
+                )
+                show_df(
+                    table_rows,
+                    columns,
+                    min(42 + 35 * max(len(table_rows), 1), 1250)
+                    if ROLE in MAINT else _h(len(table_rows), 480),
+                )
+        st.markdown("**Inspection Plan Item Details**")
         _inspection_record_browser(
             rows, f"ip_schedule_{year}_{prod}_{dept}", "Annual Inspection Plan Items"
         )
