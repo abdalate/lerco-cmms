@@ -487,7 +487,7 @@ def _significant_activity_data(jobs, events_by_doc, job_statuses, hours_by_job, 
 def _planning_notes(start, end):
     rows = db.query(
         "SELECT doc_no,ts,actor,note FROM events "
-        "WHERE event='PLAN_NOTE' AND substr(ts,1,10) BETWEEN ? AND ? "
+        "WHERE event IN ('PLAN_NOTE','PLAN_KEPT') AND substr(ts,1,10) BETWEEN ? AND ? "
         "AND COALESCE(note,'')<>'' ORDER BY ts,id",
         (start, end),
     )
@@ -807,6 +807,10 @@ def build_report(start_date, end_date):
                     else row.get("beneficiary_dept") or "Not recorded"
                 ),
                 "plan_linked": bool(row.get("linked_plan_code")),
+                "delivery_evaluation": next((
+                    item["evaluation"] for item in services["delivery_evaluation"]["records"]
+                    if item["service_request"] == row.get("doc_no")
+                ), "Not Evaluated"),
             } for row in services["requests"]],
         },
         "significant_activities": {
