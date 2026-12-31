@@ -189,6 +189,7 @@ def test_annual_inspection_plan_template_round_trip():
 
 def test_planning_report_word_export_is_a_valid_docx_package():
     from io import BytesIO
+    from xml.etree import ElementTree
     from zipfile import ZipFile
 
     from services.planning_report_word_export import build_planning_report_docx
@@ -201,6 +202,10 @@ def test_planning_report_word_export_is_a_valid_docx_package():
         assert "[Content_Types].xml" in names
         assert "word/document.xml" in names
         assert "word/styles.xml" in names
+        ElementTree.fromstring(package.read("[Content_Types].xml"))
+        ElementTree.fromstring(package.read("_rels/.rels"))
+        ElementTree.fromstring(package.read("word/document.xml"))
+        ElementTree.fromstring(package.read("word/styles.xml"))
         document = package.read("word/document.xml").decode("utf-8")
         assert "Maintenance Activities Report" in document
         assert "Planning Notes / Important Decisions" in document
