@@ -234,6 +234,7 @@ def test_planning_report_excel_export_contains_print_ready_sections():
     assert workbook.sheetnames == [
         "Executive Summary",
         "Work Orders",
+        "Job Cards",
         "Maintenance Hours",
         "Execution Status",
         "Services & Materials",
