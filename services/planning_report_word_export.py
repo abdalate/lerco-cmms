@@ -142,6 +142,11 @@ def build_planning_report_docx(report):
         _p(
             f"Recorded material unavailability events: {report['materials']['unavailability_count']}"
         ),
+        _table(
+            ["Work Order", "Department", "Date", "Recorded Reason"],
+            [[r["document_no"], r["department_name"], r["date"], r["reason"]]
+             for r in report["materials"]["recorded_unavailability"]],
+        ),
     ])
 
     significant = report["significant_activities"]
