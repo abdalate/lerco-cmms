@@ -118,6 +118,7 @@ def _load_jobs(end):
     event_names = (
         "JOB_STATUS", "JOB_STARTED", "JOB_REOPENED", "JOB_PENDING",
         "WO_MATERIALS_UNAVAILABLE", "JOB_COMPLETED", "JOB_ACCEPTED", "JOB_RETURNED",
+        "PLANNING_REPORT_SIGNIFICANT",
     )
     for offset in range(0, len(numbers), 350):
         chunk = numbers[offset:offset + 350]
@@ -434,6 +435,61 @@ def _work_groups(start, end, job_statuses):
     return out
 
 
+def _significant_activity_data(jobs, events_by_doc, job_statuses, hours_by_job, start, end):
+    candidates = []
+    selected = []
+    for job in jobs:
+        if job.get("doc_type") not in ("WO", "JC"):
+            continue
+        hours = float(hours_by_job.get(job["doc_no"], {}).get("total_hours") or 0)
+        in_scope = _in_period(job.get("doc_date"), start, end) or hours > 0
+        if not in_scope:
+            continue
+        history = [
+            event for event in events_by_doc.get(job["doc_no"], [])
+            if event.get("event") == "PLANNING_REPORT_SIGNIFICANT"
+            and str(event.get("ts") or "")[:10] <= end
+        ]
+        state = history[-1].get("new_value") if history else ""
+        item = {
+            "document_no": job["doc_no"],
+            "document_type": job.get("doc_type"),
+            "date": job.get("doc_date"),
+            "description": job.get("description") or job.get("remarks") or "",
+            "department_name": (
+                db.dept_en(job.get("exec_dept"))
+                if job.get("exec_dept") in MAINTENANCE_DEPARTMENTS
+                else job.get("exec_dept") or "Unassigned"
+            ),
+            "status": (
+                job_statuses.get(job["doc_no"], {}).get("status")
+                if job.get("doc_type") == "WO"
+                else ("Complete" if job.get("status") == "C" else "Not Completed")
+            ),
+            "actual_hours": _round(hours),
+            "selected": state == "SELECTED",
+        }
+        candidates.append(item)
+        if item["selected"]:
+            selected.append(item)
+    return candidates, selected
+
+
+def _planning_notes(start, end):
+    rows = db.query(
+        "SELECT doc_no,ts,actor,note FROM events "
+        "WHERE event='PLAN_NOTE' AND substr(ts,1,10) BETWEEN ? AND ? "
+        "AND COALESCE(note,'')<>'' ORDER BY ts,id",
+        (start, end),
+    )
+    return [{
+        "plan_code": row.get("doc_no") or "",
+        "date": row.get("ts") or "",
+        "actor": row.get("actor") or "",
+        "note": row.get("note") or "",
+    } for row in rows]
+
+
 def _inspection_findings(start, end):
     rows = db.query(
         "SELECT doc_no,doc_date,tag_no,equipment_name,scope,findings,recommendations,"
@@ -614,6 +670,7 @@ def build_report(start_date, end_date):
 
     status_counts = {label: 0 for label in WO_STATUSES}
     status_hours = {label: 0.0 for label in WO_STATUSES}
+    carryover_counts = {label: 0 for label in WO_STATUSES}
     status_dept = {}
     follow_up = []
     active_statuses = {
@@ -631,18 +688,18 @@ def build_report(start_date, end_date):
             and _in_period(event.get("ts"), start, end)
             for event in events_by_doc.get(job["doc_no"], [])
         )
-        relevant = (
-            _in_period(job.get("doc_date"), start, end)
-            or label in active_statuses
-            or completed_in_period
-        )
-        if not relevant:
+        issued_in_period = _in_period(job.get("doc_date"), start, end)
+        carryover_open = not issued_in_period and label in active_statuses
+        if issued_in_period:
+            status_counts[label] += 1
+            status_hours[label] += hours
+            dept = job.get("exec_dept") or "Unassigned"
+            row = status_dept.setdefault(dept, {status: 0 for status in WO_STATUSES})
+            row[label] += 1
+        elif carryover_open:
+            carryover_counts[label] += 1
+        if not issued_in_period and not carryover_open and not completed_in_period:
             continue
-        status_counts[label] += 1
-        status_hours[label] += hours
-        dept = job.get("exec_dept") or "Unassigned"
-        row = status_dept.setdefault(dept, {status: 0 for status in WO_STATUSES})
-        row[label] += 1
         if label in ("Pending", "Suspended"):
             pending_at = snapshot.get("pending_at")
             duration = None
@@ -681,6 +738,10 @@ def build_report(start_date, end_date):
     ]
 
     significant_groups = _work_groups(start, end, job_statuses)
+    activity_candidates, individual_works = _significant_activity_data(
+        jobs, events_by_doc, job_statuses, hours_by_job, start, end
+    )
+    planning_notes = _planning_notes(start, end)
     inspection_findings = _inspection_findings(start, end)
     annual_maintenance = _annual_maintenance_plan(start, end)
     annual_inspection = _annual_inspection_plan(start, end)
@@ -707,6 +768,11 @@ def build_report(start_date, end_date):
             "overview": status_overview,
             "by_department": status_by_department,
             "pending_suspended": follow_up,
+            "carryover_open": [
+                {"status": label, "wo_count": carryover_counts[label]}
+                for label in WO_STATUSES if carryover_counts[label]
+            ],
+            "period_work_order_count": len(work_orders),
         },
         "materials": materials,
         "service_requests": {
@@ -716,13 +782,32 @@ def build_report(start_date, end_date):
             "contractor_hours_by_service_and_beneficiary": services["contractor_hours"],
             "otif": services["otif"],
             "delivery_evaluation": services["delivery_evaluation"],
+            "requests": [{
+                "document_no": row.get("doc_no"),
+                "date": row.get("doc_date"),
+                "service_type": db.SERVICE_TYPES.get(
+                    row.get("service_type"), row.get("service_type") or "Other"
+                ),
+                "status": {"C": "Completed", "O": "In Progress", "P": "Pending"}.get(
+                    row.get("status"), row.get("status") or "Unknown"
+                ),
+                "requesting_department": row.get("requesting_dept") or "Not recorded",
+                "beneficiary_department": (
+                    db.dept_en(row.get("beneficiary_dept"))
+                    if row.get("beneficiary_dept") in MAINTENANCE_DEPARTMENTS
+                    else row.get("beneficiary_dept") or "Not recorded"
+                ),
+                "plan_linked": bool(row.get("linked_plan_code")),
+            } for row in services["requests"]],
         },
         "significant_activities": {
             "work_groups": significant_groups,
-            "individual_works": [],
-            "individual_works_configuration_available": False,
+            "individual_works": individual_works,
+            "candidates": activity_candidates,
+            "individual_works_configuration_available": True,
             "inspection_findings": inspection_findings,
         },
+        "planning_notes": planning_notes,
         "annual_plans": {
             "maintenance": annual_maintenance,
             "inspection": annual_inspection,
