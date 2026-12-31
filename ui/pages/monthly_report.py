@@ -214,10 +214,12 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
                 "Save Significant Activities Selection",
                 key=f"planning_significant_save_{start_date}_{end_date}",
             ):
+                selected_set = set(selected_docs)
                 for item in candidates:
-                    db.set_planning_report_significance(
-                        item["document_no"], item["document_no"] in selected_docs, "PLN"
-                    )
+                    if item["selected"] != (item["document_no"] in selected_set):
+                        db.set_planning_report_significance(
+                            item["document_no"], item["document_no"] in selected_set, "PLN"
+                        )
                 st.rerun()
         individual_works = rep["significant_activities"]["individual_works"]
         if individual_works:
