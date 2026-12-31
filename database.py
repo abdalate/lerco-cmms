@@ -6694,6 +6694,28 @@ def plan_keep(code, reason, actor):
     return plan_add_note(code, reason, actor)
 
 
+def set_planning_report_significance(doc_no, selected, actor):
+    """Record Planning's inclusion decision for an individual report activity."""
+    if actor != "PLN":
+        raise ValueError("Only Planning & Programming can select significant activities")
+    selected = bool(selected)
+    with tx() as conn:
+        job = conn.execute(
+            "SELECT doc_no,doc_type FROM jobs WHERE doc_no=?", (doc_no,)
+        ).fetchone()
+        if not job or job["doc_type"] not in ("WO", "JC"):
+            raise ValueError("Select an existing Work Order or Job Card")
+        log_event(
+            conn, doc_no, "PLANNING_REPORT_SIGNIFICANT", actor,
+            "Selected for the Planning management report" if selected
+            else "Removed from the Planning management report",
+            field="Significant report activity",
+            old_value=None, new_value="SELECTED" if selected else "CLEARED",
+        )
+
+
+
+
 def plan_events(code):
     """سجل ملاحظات وقرارات التخطيط السابقة للبند."""
     return query(
