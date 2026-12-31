@@ -17,6 +17,7 @@ def test_empty_period_preserves_all_report_sections():
     assert report["service_requests"]["total"] == 0
     assert report["materials"]["total_issue_lines"] == 0
     assert report["materials"]["unavailability_count"] == 0
+    assert report["materials"]["supported_documents"] == 0
     assert report["materials"]["issues"] == []
     assert report["planning_notes"] == []
     assert report["significant_activities"]["individual_works"] == []
@@ -240,6 +241,7 @@ def test_planning_report_excel_export_contains_print_ready_sections():
         "Service Requests",
         "Significant Activities",
         "Planning Notes",
+        "Material Unavailability",
     ]
     assert workbook["Execution Status"].page_setup.blackAndWhite is True
     assert workbook["Services & Materials"].max_row >= 3
