@@ -54,6 +54,25 @@ def test_job_cards_are_reported_separately_from_work_orders(today):
 
 
 
+def test_job_card_completed_after_reporting_cutoff_is_not_counted(today):
+    before = build_report(today, today)
+    jc = db.create_job(
+        "JC", today, "M", "Future completion cutoff test",
+        requesting_dept="REF", actor="REF", tag_no="REPORT-JC-CUTOFF",
+    )
+    with db.tx() as conn:
+        conn.execute(
+            "UPDATE jobs SET status='C', end_date=?, completed_at=? WHERE doc_no=?",
+            ("2099-01-01", "2099-01-01T10:00:00", jc),
+        )
+
+    report = build_report(today, today)
+
+    assert report["job_cards"]["total"] == before["job_cards"]["total"] + 1
+    assert report["job_cards"]["successfully_completed"] == before["job_cards"]["successfully_completed"]
+    assert report["job_cards"]["unsuccessful_or_not_completed"] == before["job_cards"]["unsuccessful_or_not_completed"] + 1
+
+
 def test_planning_report_significant_activity_selection_is_persisted(today):
     jc = db.create_job(
         "JC", today, "M", "Selected significant activity",
