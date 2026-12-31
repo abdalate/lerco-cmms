@@ -105,6 +105,15 @@ def build_planning_report_xlsx(report):
         [30, 26, 22, 14, 16],
     )
     _sheet(
+        wb, "Job Cards", "Production Job Cards",
+        report["start_date"], report["end_date"],
+        ["Total Job Cards", "Completed", "Not Completed", "Actual Man-Hours"],
+        [[report["job_cards"]["total"], report["job_cards"]["successfully_completed"],
+          report["job_cards"]["unsuccessful_or_not_completed"],
+          report["job_cards"]["actual_man_hours"]]],
+        [22, 18, 20, 22],
+    )
+    _sheet(
         wb, "Maintenance Hours", "Maintenance Man-Hours",
         report["start_date"], report["end_date"],
         ["Department", "Available Hours", "Actual Hours", "Overtime Hours",
@@ -158,12 +167,12 @@ def build_planning_report_xlsx(report):
         wb, "Service Requests", "Service Request Register",
         report["start_date"], report["end_date"],
         ["Document No.", "Date", "Service Type", "Status", "Requesting Department",
-         "Beneficiary Department", "Annual Plan Linked"],
+         "Beneficiary Department", "Annual Plan Linked", "Delivery Evaluation"],
         [[r["document_no"], r["date"], r["service_type"], r["status"],
           r["requesting_department"], r["beneficiary_department"],
-          "Yes" if r["plan_linked"] else "No"]
+          "Yes" if r["plan_linked"] else "No", r["delivery_evaluation"]]
          for r in report["service_requests"]["requests"]],
-        [20, 16, 24, 18, 24, 24, 18],
+        [20, 16, 24, 18, 24, 24, 18, 24],
     )
     _sheet(
         wb, "Significant Activities", "Significant Maintenance Activities",
