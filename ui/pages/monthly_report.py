@@ -155,7 +155,6 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
                 "Delivery Evaluation": item["delivery_evaluation"],
                 "Requesting Department": item["requesting_department"],
                 "Beneficiary Department": item["beneficiary_department"],
-                "Delivery Evaluation": item["delivery_evaluation"],
             } for item in rep["service_requests"]["requests"]]), hide_index=True, width="stretch")
         evaluation = rep["service_requests"]["delivery_evaluation"]
         st.dataframe(pd.DataFrame([{
