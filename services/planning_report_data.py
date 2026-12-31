@@ -690,10 +690,10 @@ def build_report(start_date, end_date):
         )
         issued_in_period = _in_period(job.get("doc_date"), start, end)
         carryover_open = not issued_in_period and label in active_statuses
+        dept = job.get("exec_dept") or "Unassigned"
         if issued_in_period:
             status_counts[label] += 1
             status_hours[label] += hours
-            dept = job.get("exec_dept") or "Unassigned"
             row = status_dept.setdefault(dept, {status: 0 for status in WO_STATUSES})
             row[label] += 1
         elif carryover_open:
