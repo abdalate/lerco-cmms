@@ -149,6 +149,10 @@ def build_planning_report_docx(report):
 
     parts.extend([
         _p("Service Requests & Materials", "Heading1", True),
+        _bar_chart("Service Request status", [
+            {"status": key, "count": value}
+            for key, value in report["service_requests"]["statuses"].items()
+        ], "status", "count"),
         _table(
             ["Service Request Status", "Count"],
             [[key, value] for key, value in report["service_requests"]["statuses"].items()],
@@ -162,6 +166,12 @@ def build_planning_report_docx(report):
              for r in report["service_requests"]["requests"]],
         ),
         _p("Service Delivery Evaluation", "Heading2"),
+        _bar_chart("Service delivery evaluation", [
+            {"evaluation": "Service Delivered on Time",
+             "count": report["service_requests"]["delivery_evaluation"]["on_time"]},
+            {"evaluation": "Service Delayed",
+             "count": report["service_requests"]["delivery_evaluation"]["delayed"]},
+        ], "evaluation", "count"),
         _table(
             ["Delivered on Time", "Delayed", "Total Evaluated"],
             [[report["service_requests"]["delivery_evaluation"]["on_time"],
@@ -208,6 +218,13 @@ def build_planning_report_docx(report):
              for r in significant["inspection_findings"]],
         ),
         _p("Annual Maintenance & Inspection Plans", "Heading1", True),
+        _bar_chart("Annual plan completed items", [
+            {"plan": label, "completed": plan["completed"]}
+            for label, plan in (
+                ("Annual Maintenance Plan", report["annual_plans"]["maintenance"]),
+                ("Annual Inspection Plan", report["annual_plans"]["inspection"]),
+            )
+        ], "plan", "completed"),
         _table(
             ["Plan", "Planned", "Completed", "Not Completed", "Overdue", "Completion (%)"],
             [[label, plan["total_items"], plan["completed"], plan["not_completed"],
