@@ -672,7 +672,12 @@ def build_report(start_date, end_date):
         for row in job_cards
     }
     jc_total = len(job_cards)
-    jc_completed = sum(1 for row in job_cards if row.get("status") == "C")
+    jc_completed = sum(
+        1 for row in job_cards
+        if row.get("status") == "C"
+        and str(row.get("completed_at") or row.get("end_date") or "")[:10]
+        and str(row.get("completed_at") or row.get("end_date") or "")[:10] <= end
+    )
     jc_data = {
         "total": jc_total,
         "successfully_completed": jc_completed,
