@@ -152,6 +152,40 @@ def build_planning_report_xlsx(report):
         [32, 16, 18, 18, 16, 20],
     )
 
+    _sheet(
+        wb, "Service Requests", "Service Request Register",
+        report["start_date"], report["end_date"],
+        ["Document No.", "Date", "Service Type", "Status", "Requesting Department",
+         "Beneficiary Department", "Annual Plan Linked"],
+        [[r["document_no"], r["date"], r["service_type"], r["status"],
+          r["requesting_department"], r["beneficiary_department"],
+          "Yes" if r["plan_linked"] else "No"]
+         for r in report["service_requests"]["requests"]],
+        [20, 16, 24, 18, 24, 24, 18],
+    )
+    _sheet(
+        wb, "Significant Activities", "Significant Maintenance Activities",
+        report["start_date"], report["end_date"],
+        ["Document No.", "Document Type", "Date", "Department", "Description",
+         "Status", "Actual Hours"],
+        [[r["document_no"], r["document_type"], r["date"], r["department_name"],
+          r["description"], r["status"], r["actual_hours"]]
+         for r in report["significant_activities"]["individual_works"]]
+        + [[r["group_no"], "Work Group", "", ", ".join(r["department_names"]),
+            r["title"], r["status"], ""] for r in report["significant_activities"]["work_groups"]]
+        + [[r["report_no"], "Inspection Report", r["date"], "", r["findings"],
+            r["status"], ""] for r in report["significant_activities"]["inspection_findings"]],
+        [20, 20, 16, 22, 52, 18, 16],
+    )
+    _sheet(
+        wb, "Planning Notes", "Planning Notes & Important Decisions",
+        report["start_date"], report["end_date"],
+        ["Date", "Plan Item", "Planning Note", "Recorded By"],
+        [[r["date"], r["plan_code"], r["note"], r["actor"]]
+         for r in report["planning_notes"]],
+        [18, 22, 70, 28],
+    )
+
     buffer = BytesIO()
     wb.save(buffer)
     return buffer.getvalue()
