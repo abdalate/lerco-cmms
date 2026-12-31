@@ -130,8 +130,22 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
         else:
             st.caption("No Work Orders were recorded for the selected reporting scope.")
 
+        carryover = rep["execution_status"]["carryover_open"]
+        if carryover:
+            st.caption("Open Work Orders carried over from earlier reporting periods (excluded from the period status percentages).")
+            st.dataframe(pd.DataFrame(carryover), hide_index=True, width="stretch")
+
         st.markdown("## Service Requests")
         st.dataframe(pd.DataFrame([rep["service_requests"]["statuses"]]), hide_index=True, width="stretch")
+        if rep["service_requests"]["requests"]:
+            st.dataframe(pd.DataFrame([{
+                "Service Request": item["document_no"],
+                "Date": item["date"],
+                "Service Type": item["service_type"],
+                "Status": item["status"],
+                "Requesting Department": item["requesting_department"],
+                "Beneficiary Department": item["beneficiary_department"],
+            } for item in rep["service_requests"]["requests"]]), hide_index=True, width="stretch")
         evaluation = rep["service_requests"]["delivery_evaluation"]
         st.dataframe(pd.DataFrame([{
             "Service Delivered on Time": evaluation["on_time"],
@@ -168,6 +182,45 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
             } for item in material_data["recorded_unavailability"]]), hide_index=True, width="stretch")
 
         st.markdown("## Significant Maintenance Activities")
+        candidates = rep["significant_activities"]["candidates"]
+        if candidates:
+            selected_defaults = [
+                item["document_no"] for item in candidates if item["selected"]
+            ]
+            candidate_labels = {
+                item["document_no"]: (
+                    f'{item["document_no"]} — {item["description"][:90]}'
+                    if item["description"] else item["document_no"]
+                )
+                for item in candidates
+            }
+            selected_docs = st.multiselect(
+                "Select significant Work Orders / Job Cards for the management report",
+                options=[item["document_no"] for item in candidates],
+                default=selected_defaults,
+                format_func=lambda doc_no: candidate_labels.get(doc_no, doc_no),
+                key=f"planning_significant_{start_date}_{end_date}",
+            )
+            if st.button(
+                "Save Significant Activities Selection",
+                key=f"planning_significant_save_{start_date}_{end_date}",
+            ):
+                for item in candidates:
+                    db.set_planning_report_significance(
+                        item["document_no"], item["document_no"] in selected_docs, "PLN"
+                    )
+                st.rerun()
+        individual_works = rep["significant_activities"]["individual_works"]
+        if individual_works:
+            st.dataframe(pd.DataFrame([{
+                "Document": item["document_no"],
+                "Type": item["document_type"],
+                "Date": item["date"],
+                "Department": item["department_name"],
+                "Description": item["description"],
+                "Status": item["status"],
+                "Actual Hours": item["actual_hours"],
+            } for item in individual_works]), hide_index=True, width="stretch")
         groups = rep["significant_activities"]["work_groups"]
         if groups:
             st.dataframe(pd.DataFrame([{
@@ -205,6 +258,17 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
                 "Completion Rate (%)": plan["completion_percentage"],
             })
         st.dataframe(pd.DataFrame(plan_rows), hide_index=True, width="stretch")
+
+        st.markdown("## Planning Notes / Important Decisions")
+        planning_notes = rep["planning_notes"]
+        if planning_notes:
+            st.dataframe(pd.DataFrame([{
+                "Date": item["date"],
+                "Plan Item": item["plan_code"],
+                "Planning Note": item["note"],
+            } for item in planning_notes]), hide_index=True, width="stretch")
+        else:
+            st.caption("No Planning Notes were recorded during the selected period.")
 
         st.caption(
             "Available maintenance hours are sourced from the executing departments' recorded "
