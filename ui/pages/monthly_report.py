@@ -215,7 +215,7 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
         material_cols[2].metric("Recorded Material Unavailability", material_data["unavailability_count"])
         if material_data["by_department"]:
             material_dept_df = pd.DataFrame([{
-                "Department": row["department_name"],
+                "Department / Unit": f'{row["department_name"]} / {row["unit"]}',
                 "Net Quantity": row["net_quantity"],
             } for row in material_data["by_department"]])
             st.bar_chart(material_dept_df, x="Department", y="Net Quantity", horizontal=True)
