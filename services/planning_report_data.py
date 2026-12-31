@@ -266,7 +266,7 @@ def _service_data(start, end):
         "Cancelled": 0,
         "Open Requests": sum(1 for row in period_rows if row.get("status") != "C"),
     }
-    delivery_events = []
+    delivery_by_request = {}
     for row in rows:
         events = db.query(
             "SELECT ts,new_value,note FROM events WHERE doc_no=? "
@@ -275,14 +275,15 @@ def _service_data(start, end):
         )
         for event in events:
             if _in_period(event.get("ts"), start, end):
-                delivery_events.append({
+                delivery_by_request[row["doc_no"]] = {
                     "service_request": row["doc_no"],
                     "service_type": db.SERVICE_TYPES.get(
                         row.get("service_type"), row.get("service_type") or "Other"
                     ),
                     "evaluation": event.get("new_value") or event.get("note"),
                     "date": event.get("ts"),
-                })
+                }
+    delivery_events = list(delivery_by_request.values())
     on_time = sum(1 for item in delivery_events
                   if item["evaluation"] == "Service Delivered on Time")
     delayed = sum(1 for item in delivery_events
