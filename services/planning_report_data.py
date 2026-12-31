@@ -452,7 +452,18 @@ def _significant_activity_data(jobs, events_by_doc, job_statuses, hours_by_job, 
             continue
         hours = float(hours_by_job.get(job["doc_no"], {}).get("total_hours") or 0)
         in_scope = _in_period(job.get("doc_date"), start, end) or hours > 0
-        if not in_scope:
+        current_status = (
+            job_statuses.get(job["doc_no"], {}).get("status")
+            if job.get("doc_type") == "WO"
+            else ("Complete" if job.get("status") == "C" else "Not Completed")
+        )
+        work_performed = (
+            hours > 0
+            or current_status in (
+                "In Progress", "Suspended", "Awaiting Requester Acceptance", "Complete"
+            )
+        )
+        if not in_scope or not work_performed:
             continue
         history = [
             event for event in events_by_doc.get(job["doc_no"], [])
@@ -470,11 +481,7 @@ def _significant_activity_data(jobs, events_by_doc, job_statuses, hours_by_job, 
                 if job.get("exec_dept") in MAINTENANCE_DEPARTMENTS
                 else job.get("exec_dept") or "Unassigned"
             ),
-            "status": (
-                job_statuses.get(job["doc_no"], {}).get("status")
-                if job.get("doc_type") == "WO"
-                else ("Complete" if job.get("status") == "C" else "Not Completed")
-            ),
+            "status": current_status,
             "actual_hours": _round(hours),
             "selected": state == "SELECTED",
         }
