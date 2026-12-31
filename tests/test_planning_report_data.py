@@ -53,6 +53,27 @@ def test_job_cards_are_reported_separately_from_work_orders(today):
 
 
 
+def test_planning_report_significant_activity_selection_is_persisted(today):
+    jc = db.create_job(
+        "JC", today, "M", "Selected significant activity",
+        requesting_dept="REF", actor="REF", tag_no="REPORT-SIGNIFICANT-TEST",
+    )
+    db.set_planning_report_significance(jc, True, "PLN")
+
+    report = build_report(today, today)
+
+    selected = report["significant_activities"]["individual_works"]
+    assert [item["document_no"] for item in selected] == [jc]
+    assert selected[0]["selected"] is True
+
+    db.set_planning_report_significance(jc, False, "PLN")
+    report = build_report(today, today)
+    assert not any(
+        item["document_no"] == jc
+        for item in report["significant_activities"]["individual_works"]
+    )
+
+
 def test_annual_inspection_plan_import_is_separate_and_reported():
     result = db.inspection_plan_import(
         2099, "REF",
