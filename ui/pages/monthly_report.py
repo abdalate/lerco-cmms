@@ -285,6 +285,15 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key=f"planning_report_xlsx_{start_date}_{end_date}",
         )
+        from services.planning_report_word_export import build_planning_report_docx
+        docx = build_planning_report_docx(rep)
+        st.download_button(
+            "Download Planning Report (Word)",
+            docx,
+            file_name=f"Planning_Maintenance_Activities_{start_date}_{end_date}.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            key=f"planning_report_docx_{start_date}_{end_date}",
+        )
         return
 
     # The maintenance reporting structure is: daily report per department (separate page),
