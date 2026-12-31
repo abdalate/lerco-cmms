@@ -71,7 +71,8 @@ def build_planning_report_xlsx(report):
         )),
         ("Job Cards", report["job_cards"]["total"]),
         ("Maintenance Actual Hours", report["man_hours"]["total"]["actual_hours"]),
-        ("Maintenance Available Hours", report["man_hours"]["total"]["available_hours"]),
+        ("Maintenance Available Hours", report["man_hours"]["total"]["available_hours"]
+         if report["man_hours"]["total"]["available_hours"] is not None else "Unavailable"),
         ("Service Requests", report["service_requests"]["total"]),
         ("Annual Maintenance Plan Completion (%)",
          report["annual_plans"]["maintenance"]["completion_percentage"]),
@@ -118,11 +119,12 @@ def build_planning_report_xlsx(report):
         report["start_date"], report["end_date"],
         ["Department", "Available Hours", "Actual Hours", "Overtime Hours",
          "Contractor Hours", "Normal Days", "Missing Manpower Days"],
-        [[r["department_name"], r["available_hours"], r["actual_hours"],
+        [[r["department_name"], r["available_hours"] if r["available_hours"] is not None else "Unavailable", r["actual_hours"],
           r["overtime_hours"], r["wo_contractor_hours"], r["normal_days"],
           r["missing_manpower_days"]] for r in report["man_hours"]["departments"]]
         + [[report["man_hours"]["total"]["department_name"],
-            report["man_hours"]["total"]["available_hours"],
+            report["man_hours"]["total"]["available_hours"]
+            if report["man_hours"]["total"]["available_hours"] is not None else "Unavailable",
             report["man_hours"]["total"]["actual_hours"],
             report["man_hours"]["total"]["overtime_hours"],
             report["man_hours"]["total"]["wo_contractor_hours"], "",
