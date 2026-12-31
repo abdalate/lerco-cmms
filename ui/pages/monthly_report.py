@@ -304,20 +304,23 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
             } for item in findings]), hide_index=True, width="stretch")
 
         st.markdown("## Annual Maintenance & Inspection Plans")
-        plan_rows = []
         for label, plan in (
             ("Annual Maintenance Plan", rep["annual_plans"]["maintenance"]),
             ("Annual Inspection Plan", rep["annual_plans"]["inspection"]),
         ):
-            plan_rows.append({
-                "Plan": label,
-                "Planned Items": plan["total_items"],
-                "Completed Items": plan["completed"],
-                "Due / Not Completed": plan["not_completed"],
-                "Overdue Items": plan["overdue_items"],
-                "Completion Rate (%)": plan["completion_percentage"],
-            })
-        st.dataframe(pd.DataFrame(plan_rows), hide_index=True, width="stretch")
+            st.markdown(f"**{label}**")
+            plan_chart = pd.DataFrame([
+                {"Item Status": "Completed", "Items": plan["completed"]},
+                {"Item Status": "Due / Not Completed", "Items": plan["not_completed"]},
+                {"Item Status": "Overdue", "Items": plan["overdue_items"]},
+            ])
+            st.bar_chart(plan_chart, x="Item Status", y="Items")
+            st.caption(
+                f'Planned: {plan["total_items"]} · Completed: {plan["completed"]} · '
+                f'Due / Not Completed: {plan["not_completed"]} · '
+                f'Overdue: {plan["overdue_items"]} · '
+                f'Completion rate: {plan["completion_percentage"]}%'
+            )
 
         st.markdown("## Planning Notes / Important Decisions")
         planning_notes = rep["planning_notes"]
