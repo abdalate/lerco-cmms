@@ -364,9 +364,11 @@ def _material_data(start, end):
             "date": row.get("doc_date"),
         }
         issues.append(item)
-        bucket = by_department.setdefault(dept, {
+        unit_key = row.get("unit") or "Unit not recorded"
+        bucket = by_department.setdefault((dept, unit_key), {
             "department": dept,
             "department_name": item["department_name"],
+            "unit": unit_key,
             "issue_lines": 0,
             "net_quantity": 0.0,
         })
@@ -394,9 +396,12 @@ def _material_data(start, end):
         "reason": row.get("note") or "",
     } for row in unavailable_rows]
 
+    supported_documents = len({
+        (item["source_type"], item["document_no"]) for item in issues
+    })
     return {
         "total_issue_lines": len(issues),
-        "total_net_quantity": _round(sum(item["net_quantity"] for item in issues)),
+        "supported_documents": supported_documents,
         "by_department": [
             dict(item, net_quantity=_round(item["net_quantity"]))
             for _, item in sorted(by_department.items())
