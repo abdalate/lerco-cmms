@@ -152,6 +152,7 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
                 "Date": item["date"],
                 "Service Type": item["service_type"],
                 "Status": item["status"],
+                "Delivery Evaluation": item["delivery_evaluation"],
                 "Requesting Department": item["requesting_department"],
                 "Beneficiary Department": item["beneficiary_department"],
             } for item in rep["service_requests"]["requests"]]), hide_index=True, width="stretch")
