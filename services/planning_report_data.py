@@ -451,7 +451,17 @@ def _significant_activity_data(jobs, events_by_doc, job_statuses, hours_by_job, 
         if job.get("doc_type") not in ("WO", "JC"):
             continue
         hours = float(hours_by_job.get(job["doc_no"], {}).get("total_hours") or 0)
-        in_scope = _in_period(job.get("doc_date"), start, end) or hours > 0
+        period_activity = any(
+            event.get("event") in (
+                "JOB_STARTED", "JOB_REOPENED", "JOB_COMPLETED", "JOB_ACCEPTED"
+            )
+            and _in_period(event.get("ts"), start, end)
+            for event in events_by_doc.get(job["doc_no"], [])
+        )
+        in_scope = (
+            _in_period(job.get("doc_date"), start, end)
+            or hours > 0 or period_activity
+        )
         current_status = (
             job_statuses.get(job["doc_no"], {}).get("status")
             if job.get("doc_type") == "WO"
