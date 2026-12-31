@@ -133,9 +133,10 @@ def build_planning_report_docx(report):
         ),
         _table(
             ["Document No.", "Date", "Service Type", "Status", "Requesting Department",
-             "Beneficiary Department"],
+             "Beneficiary Department", "Delivery Evaluation"],
             [[r["document_no"], r["date"], r["service_type"], r["status"],
-              r["requesting_department"], r["beneficiary_department"]]
+              r["requesting_department"], r["beneficiary_department"],
+              r["delivery_evaluation"]]
              for r in report["service_requests"]["requests"]],
         ),
         _p("Service Delivery Evaluation", "Heading2"),
