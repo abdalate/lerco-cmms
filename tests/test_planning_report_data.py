@@ -18,6 +18,11 @@ def test_empty_period_preserves_all_report_sections():
     assert report["materials"]["total_issue_lines"] == 0
     assert report["materials"]["unavailability_count"] == 0
     assert report["materials"]["issues"] == []
+    assert report["planning_notes"] == []
+    assert report["significant_activities"]["individual_works"] == []
+    assert report["significant_activities"]["candidates"] == []
+    assert report["execution_status"]["carryover_open"] == []
+    assert report["execution_status"]["period_work_order_count"] == 0
     assert len(report["execution_status"]["overview"]) == 7
     assert report["annual_plans"]["maintenance"]["total_items"] == 0
     assert report["annual_plans"]["inspection"]["available"] is True
@@ -159,6 +164,25 @@ def test_annual_inspection_plan_template_round_trip():
     assert any(item["inspection_type"] == "Visual Inspection"
                and item["month"] == 11 for item in parsed["items"])
 
+
+def test_planning_report_word_export_is_a_valid_docx_package():
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from services.planning_report_word_export import build_planning_report_docx
+
+    report = build_report(date(2020, 1, 1), date(2020, 1, 31))
+    content = build_planning_report_docx(report)
+
+    with ZipFile(BytesIO(content)) as package:
+        names = set(package.namelist())
+        assert "[Content_Types].xml" in names
+        assert "word/document.xml" in names
+        assert "word/styles.xml" in names
+        document = package.read("word/document.xml").decode("utf-8")
+        assert "Maintenance Activities Report" in document
+        assert "Planning Notes / Important Decisions" in document
+
 def test_annual_maintenance_template_does_not_include_inspection_worksheet():
     from io import BytesIO
 
@@ -192,6 +216,9 @@ def test_planning_report_excel_export_contains_print_ready_sections():
         "Execution Status",
         "Services & Materials",
         "Annual Plans",
+        "Service Requests",
+        "Significant Activities",
+        "Planning Notes",
     ]
     assert workbook["Execution Status"].page_setup.blackAndWhite is True
     assert workbook["Services & Materials"].max_row >= 3
