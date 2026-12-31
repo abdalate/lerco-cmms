@@ -188,6 +188,15 @@ def build_planning_report_xlsx(report):
         [18, 22, 70, 28],
     )
 
+    _sheet(
+        wb, "Material Unavailability", "Recorded Material Unavailability",
+        report["start_date"], report["end_date"],
+        ["Work Order", "Department", "Date", "Recorded Reason"],
+        [[r["document_no"], r["department_name"], r["date"], r["reason"]]
+         for r in report["materials"]["recorded_unavailability"]],
+        [22, 24, 22, 64],
+    )
+
     buffer = BytesIO()
     wb.save(buffer)
     return buffer.getvalue()
