@@ -78,6 +78,12 @@ def test_planning_report_significant_activity_selection_is_persisted(today):
         "JC", today, "M", "Selected significant activity",
         requesting_dept="REF", actor="REF", tag_no="REPORT-SIGNIFICANT-TEST",
     )
+    with db.tx() as conn:
+        conn.execute(
+            "INSERT INTO labor_log(job_no,work_date,workers,tech_hours,note) "
+            "VALUES(?,?,?,?,?)",
+            (jc, today.isoformat(), 1, 1.0, "Significant activity test"),
+        )
     db.set_planning_report_significance(jc, True, "PLN")
 
     report = build_report(today, today)
