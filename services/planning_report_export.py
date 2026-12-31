@@ -125,7 +125,9 @@ def build_planning_report_xlsx(report):
         report["start_date"], report["end_date"],
         ["Status", "Work Orders", "Percentage", "Actual Hours"],
         [[r["status"], r["wo_count"], r["percentage"], r["actual_hours"]]
-         for r in report["execution_status"]["overview"]],
+         for r in report["execution_status"]["overview"]]
+        + [[f"Carryover — {r['status']}", r["wo_count"], "", ""]
+           for r in report["execution_status"]["carryover_open"]],
         [34, 16, 16, 18],
     )
     _sheet(
