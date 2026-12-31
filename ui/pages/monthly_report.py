@@ -137,7 +137,17 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
                 ),
                 "Overtime Hours": item["overtime_hours"],
             })
-        st.dataframe(pd.DataFrame(manpower_rows), hide_index=True, width="stretch")
+        hours_chart = pd.DataFrame([{
+            "Department": row["Department"],
+            "Available Hours": row["Available Hours"] if isinstance(row["Available Hours"], (int, float)) else 0,
+            "Actual Hours": row["Actual Hours"],
+        } for row in manpower_rows if row["Department"] != "Total"])
+        if not hours_chart.empty:
+            st.bar_chart(hours_chart, x="Department", y=["Available Hours", "Actual Hours"])
+        if utilization is not None:
+            st.caption(f"Overall maintenance-hours utilization: {utilization:.1f}%")
+        else:
+            st.caption("Overall maintenance-hours utilization: unavailable.")
         for note in rep["man_hours"]["notes"]:
             st.caption(note)
 
@@ -151,7 +161,10 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
         if status_rows:
             status_df = pd.DataFrame(status_rows)
             st.bar_chart(status_df, x="Status", y="Work Orders", horizontal=True)
-            st.dataframe(status_df, hide_index=True, width="stretch")
+            st.caption(" · ".join(
+                f'{row["Status"]}: {row["Work Orders"]} ({row["Percentage"]}%)'
+                for row in status_rows
+            ))
         else:
             st.caption("No Work Orders were recorded for the selected reporting scope.")
 
@@ -161,7 +174,15 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
             st.dataframe(pd.DataFrame(carryover), hide_index=True, width="stretch")
 
         st.markdown("## Service Requests")
-        st.dataframe(pd.DataFrame([rep["service_requests"]["statuses"]]), hide_index=True, width="stretch")
+        service_status = rep["service_requests"]["statuses"]
+        service_status_df = pd.DataFrame([
+            {"Status": label, "Requests": count}
+            for label, count in service_status.items() if count
+        ])
+        if not service_status_df.empty:
+            st.bar_chart(service_status_df, x="Status", y="Requests", horizontal=True)
+        else:
+            st.caption("No Service Requests were recorded for the selected period.")
         if rep["service_requests"]["requests"]:
             st.dataframe(pd.DataFrame([{
                 "Service Request": item["document_no"],
@@ -173,11 +194,18 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
                 "Beneficiary Department": item["beneficiary_department"],
             } for item in rep["service_requests"]["requests"]]), hide_index=True, width="stretch")
         evaluation = rep["service_requests"]["delivery_evaluation"]
-        st.dataframe(pd.DataFrame([{
-            "Service Delivered on Time": evaluation["on_time"],
-            "Service Delayed": evaluation["delayed"],
-            "Total Evaluated": evaluation["total_evaluated"],
-        }]), hide_index=True, width="stretch")
+        evaluation_df = pd.DataFrame([
+            {"Evaluation": "Service Delivered on Time", "Requests": evaluation["on_time"]},
+            {"Evaluation": "Service Delayed", "Requests": evaluation["delayed"]},
+        ])
+        if evaluation["total_evaluated"]:
+            st.bar_chart(evaluation_df, x="Evaluation", y="Requests", horizontal=True)
+            st.caption(
+                f'Evaluated: {evaluation["total_evaluated"]} · '
+                f'Not evaluated: {rep["service_requests"]["total"] - evaluation["total_evaluated"]}'
+            )
+        else:
+            st.caption("No completed Service Requests have a delivery evaluation.")
 
         st.markdown("## Materials & Spare Parts")
         material_data = rep["materials"]
@@ -186,7 +214,11 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
         material_cols[1].metric("Supported Documents", material_data["supported_documents"])
         material_cols[2].metric("Recorded Material Unavailability", material_data["unavailability_count"])
         if material_data["by_department"]:
-            st.dataframe(pd.DataFrame(material_data["by_department"]), hide_index=True, width="stretch")
+            material_dept_df = pd.DataFrame([{
+                "Department": row["department_name"],
+                "Net Quantity": row["net_quantity"],
+            } for row in material_data["by_department"]])
+            st.bar_chart(material_dept_df, x="Department", y="Net Quantity", horizontal=True)
         if material_data["issues"]:
             st.dataframe(pd.DataFrame([{
                 "Source": item["source_type"],
