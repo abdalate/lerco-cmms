@@ -51,8 +51,11 @@ def _status_at_cutoff(job, history, cutoff):
     accepted = False
     pending_at = None
     pending_reason = ""
-    relevant_events = [event for event in history
-                       if str(event.get("ts") or "")[:10] <= cutoff]
+    relevant_events = [
+        event for event in history
+        if event.get("event") != "PLANNING_REPORT_SIGNIFICANT"
+        and str(event.get("ts") or "")[:10] <= cutoff
+    ]
     for event in relevant_events:
         name = event.get("event")
         new_value = str(event.get("new_value") or "").upper()
