@@ -1,0 +1,20 @@
+........................................................................ [ 23%]
+........................................................................ [ 47%]
+........................................................................ [ 70%]
+........................................................................ [ 94%]
+..................                                                       [100%]
+============================== warnings summary ===============================
+tests/test_inspection.py::test_stages_and_requirements
+tests/test_inspection.py::test_independent_reports_and_single_request_dispatch
+tests/test_inspection.py::test_started_inspection_waits_while_linked_service_requests_are_pending
+tests/test_inspection.py::test_started_inspection_waits_while_linked_service_requests_are_pending
+tests/test_inspection.py::test_inspection_can_only_accept_service_requests_linked_to_its_requirements
+tests/test_workflow.py::test_service_request_progress_acceptance_and_return
+tests/test_workflow.py::test_work_request_stays_open_until_service_request_is_accepted
+tests/test_workflow.py::test_planning_can_accept_or_return_external_service_request
+tests/test_workflow.py::test_inspection_linked_service_request_has_inspection_acceptance_and_links
+  C:\Users\ABDALATE_MOHAMMED\Documents\GitHub\lerco-cmms-workforce-merged\lerco-cmms\lerco-cmms\database.py:2373: DeprecationWarning: The default date adapter is deprecated as of Python 3.12; see the sqlite3 documentation for suggested replacement recipes
+    conn.execute("UPDATE service_requests SET accepted_date=?, accepted_by=? WHERE doc_no=?",
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+306 passed, 9 warnings in 107.47s (0:01:47)
