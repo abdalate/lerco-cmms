@@ -85,11 +85,19 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
             round(100 * total_hours["actual_hours"] / total_hours["available_hours"], 1)
             if total_hours["available_hours"] not in (None, 0) else None
         )
+        maintenance_plan = rep["annual_plans"]["maintenance"]
+        inspection_plan = rep["annual_plans"]["inspection"]
+        planned_total = maintenance_plan["total_items"] + inspection_plan["total_items"]
+        completed_total = maintenance_plan["completed"] + inspection_plan["completed"]
+        plan_completion = (
+            f"{round(100 * completed_total / planned_total, 1)}%"
+            if planned_total else "—"
+        )
         kpi_values = [
             ("Total Work Orders", wo_total),
             ("Completed Work Orders", wo_completed),
             ("Maintenance Hours Utilization", "—" if utilization is None else f"{utilization}%"),
-            ("Annual Maintenance Plan Completion", f'{rep["annual_plans"]["maintenance"]["completion_percentage"]}%'),
+            ("Annual Plans Completion Rate", plan_completion),
         ]
         kpi_cols = st.columns(4)
         for column, (label, value) in zip(kpi_cols, kpi_values):
