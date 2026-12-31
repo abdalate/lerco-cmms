@@ -2,6 +2,7 @@
 from io import BytesIO
 
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
@@ -50,6 +51,25 @@ def _sheet(wb, name, title, start_date, end_date, headers, rows, widths=None):
 
 def _value(value):
     return "" if value is None else value
+
+
+def _add_bar_chart(ws, title, category_col, value_col, first_row, last_row, anchor):
+    if last_row < first_row:
+        return
+    chart = BarChart()
+    chart.type = "bar"
+    chart.style = 10
+    chart.title = title
+    chart.y_axis.title = "Category"
+    chart.x_axis.title = "Count / Hours"
+    chart.height = 7
+    chart.width = 13
+    data = Reference(ws, min_col=value_col, min_row=3, max_row=last_row)
+    categories = Reference(ws, min_col=category_col, min_row=first_row, max_row=last_row)
+    chart.add_data(data, titles_from_data=True)
+    chart.set_categories(categories)
+    chart.legend = None
+    ws.add_chart(chart, anchor)
 
 
 def build_planning_report_xlsx(report):
@@ -207,6 +227,16 @@ def build_planning_report_xlsx(report):
          for r in report["materials"]["recorded_unavailability"]],
         [22, 24, 22, 64],
     )
+
+    # Visual summaries accompany the source values; detailed registers remain tabular.
+    _add_bar_chart(wb["Work Orders"], "Work Orders by Department", 3, 4, 4,
+                   3 + len(report["work_orders"]["breakdown"]), "G3")
+    _add_bar_chart(wb["Job Cards"], "Job Card Outcomes", 1, 2, 4, 5, "F3")
+    _add_bar_chart(wb["Maintenance Hours"], "Available vs Actual Hours", 1, 2, 4,
+                   3 + len(report["man_hours"]["departments"]), "I3")
+    _add_bar_chart(wb["Execution Status"], "Work Order Status", 1, 2, 4,
+                   3 + len(report["execution_status"]["overview"]), "F3")
+    _add_bar_chart(wb["Annual Plans"], "Annual Plan Completion", 1, 3, 4, 5, "H3")
 
     buffer = BytesIO()
     wb.save(buffer)
