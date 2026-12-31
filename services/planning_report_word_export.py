@@ -66,16 +66,25 @@ def build_planning_report_docx(report):
         row["wo_count"] for row in report["execution_status"]["overview"]
         if row["status"] == "Complete"
     )
+    planned_total = (
+        report["annual_plans"]["maintenance"]["total_items"]
+        + report["annual_plans"]["inspection"]["total_items"]
+    )
+    completed_plan_total = (
+        report["annual_plans"]["maintenance"]["completed"]
+        + report["annual_plans"]["inspection"]["completed"]
+    )
+    plan_completion = (
+        f"{100 * completed_plan_total / planned_total:.1f}%"
+        if planned_total else "Unavailable"
+    )
     parts.append(_table(
         ["Key Indicator", "Value"],
         [
             ["Total Work Orders", report["work_orders"]["total"]],
             ["Completed Work Orders", completed],
             ["Maintenance Hours Utilization", utilization],
-            ["Annual Maintenance Plan Completion",
-             f"{report['annual_plans']['maintenance']['completion_percentage']}%"],
-            ["Annual Inspection Plan Completion",
-             f"{report['annual_plans']['inspection']['completion_percentage']}%"],
+            ["Annual Plans Completion Rate", plan_completion],
         ],
     ))
 
