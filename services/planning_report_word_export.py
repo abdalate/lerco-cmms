@@ -48,6 +48,20 @@ def _table(headers, rows):
     )
 
 
+def _bar_chart(title, rows, label_key, value_key):
+    values = [(str(row.get(label_key, "")), max(0, float(row.get(value_key) or 0)))
+              for row in rows]
+    if not values:
+        return _p("No recorded data.")
+    maximum = max((value for _, value in values), default=0)
+    chart_rows = []
+    for label, value in values:
+        length = 0 if maximum <= 0 else max(1, round(24 * value / maximum))
+        bar = "■" * length
+        chart_rows.append([label, bar, f"{value:g}"])
+    return _table(["Category", "Relative magnitude", "Value"], chart_rows)
+
+
 def build_planning_report_docx(report):
     """Build a valid Word document from the same payload used by the screen and Excel."""
     parts = [
@@ -87,6 +101,10 @@ def build_planning_report_docx(report):
             ["Annual Plans Completion Rate", plan_completion],
         ],
     ))
+    parts.append(_p("Executive status distribution", "Heading2"))
+    parts.append(_bar_chart(
+        "Work Order status", report["execution_status"]["overview"], "status", "wo_count"
+    ))
 
     parts.extend([
         _p("Work Orders & Job Cards", "Heading1", True),
@@ -96,6 +114,8 @@ def build_planning_report_docx(report):
               r["wo_count"], r["actual_hours"]]
              for r in report["work_orders"]["breakdown"]],
         ),
+        _bar_chart("Work Orders by department", report["work_orders"]["breakdown"],
+                   "department_name", "wo_count"),
         _table(
             ["Job Cards", "Completed", "Not Completed", "Actual Man-Hours"],
             [[report["job_cards"]["total"], report["job_cards"]["successfully_completed"],
@@ -112,6 +132,8 @@ def build_planning_report_docx(report):
                 total_hours["actual_hours"], total_hours["overtime_hours"],
                 total_hours["wo_contractor_hours"]]],
         ),
+        _bar_chart("Actual maintenance hours by department", report["man_hours"]["departments"],
+                   "department_name", "actual_hours"),
         _p("Work Order Execution Status", "Heading2"),
         _table(
             ["Status", "Work Orders", "Percentage", "Actual Hours"],
