@@ -238,6 +238,49 @@ def build_planning_report_xlsx(report):
                    3 + len(report["execution_status"]["overview"]), "F3")
     _add_bar_chart(wb["Annual Plans"], "Annual Plan Completion", 1, 3, 4, 5, "H3")
 
+    # Service Request status and manually recorded delivery quality.
+    sr_ws = wb["Service Requests"]
+    sr_statuses = report["service_requests"]["statuses"]
+    sr_ws["J3"] = "Service Request Status"
+    sr_ws["K3"] = "Requests"
+    for cell in (sr_ws["J3"], sr_ws["K3"]):
+        cell.font = _BOLD
+        cell.fill = _HEADER
+        cell.border = _BORDER
+    for row_index, (label, count) in enumerate(sr_statuses.items(), 4):
+        sr_ws.cell(row_index, 10, label)
+        sr_ws.cell(row_index, 11, count)
+    _add_bar_chart(sr_ws, "Service Request Status", 10, 11, 4,
+                   3 + len(sr_statuses), "M3")
+    evaluation = report["service_requests"]["delivery_evaluation"]
+    sr_ws["J13"] = "Delivery Evaluation"
+    sr_ws["K13"] = "Requests"
+    for cell in (sr_ws["J13"], sr_ws["K13"]):
+        cell.font = _BOLD
+        cell.fill = _HEADER
+        cell.border = _BORDER
+    sr_ws["J14"] = "Service Delivered on Time"
+    sr_ws["K14"] = evaluation["on_time"]
+    sr_ws["J15"] = "Service Delayed"
+    sr_ws["K15"] = evaluation["delayed"]
+    sr_ws["J16"] = "Not Evaluated"
+    sr_ws["K16"] = report["service_requests"]["total"] - evaluation["total_evaluated"]
+    _add_bar_chart(sr_ws, "Service Delivery Evaluation", 10, 11, 14, 16, "M18")
+
+    # Material issue quantities are separated by department and unit.
+    mat_ws = wb["Services & Materials"]
+    mat_ws["L3"] = "Department / Unit"
+    mat_ws["M3"] = "Net Quantity"
+    for cell in (mat_ws["L3"], mat_ws["M3"]):
+        cell.font = _BOLD
+        cell.fill = _HEADER
+        cell.border = _BORDER
+    for row_index, item in enumerate(report["materials"]["by_department"], 4):
+        mat_ws.cell(row_index, 12, f'{item["department_name"]} / {item["unit"]}')
+        mat_ws.cell(row_index, 13, item["net_quantity"])
+    _add_bar_chart(mat_ws, "Net Material Issues by Department / Unit", 12, 13, 4,
+                   3 + len(report["materials"]["by_department"]), "O3")
+
     buffer = BytesIO()
     wb.save(buffer)
     return buffer.getvalue()
