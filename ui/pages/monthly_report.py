@@ -104,8 +104,24 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
             column.metric(label, value)
 
         st.markdown("## Work Orders & Job Cards")
-        st.dataframe(pd.DataFrame(rep["work_orders"]["breakdown"]), hide_index=True, width="stretch")
-        st.dataframe(pd.DataFrame([rep["job_cards"]]), hide_index=True, width="stretch")
+        wo_breakdown = rep["work_orders"]["breakdown"]
+        if wo_breakdown:
+            wo_chart = pd.DataFrame([{
+                "Department": row["department_name"],
+                "Work Orders": row["wo_count"],
+            } for row in wo_breakdown])
+            st.bar_chart(wo_chart, x="Department", y="Work Orders", horizontal=True)
+        else:
+            st.caption("No Work Orders were recorded for the selected period.")
+        jc = rep["job_cards"]
+        if jc["total"]:
+            jc_chart = pd.DataFrame([
+                {"Outcome": "Completed", "Job Cards": jc["successfully_completed"]},
+                {"Outcome": "Not Completed", "Job Cards": jc["unsuccessful_or_not_completed"]},
+            ])
+            st.bar_chart(jc_chart, x="Outcome", y="Job Cards")
+        else:
+            st.caption("No Job Cards were recorded for the selected period.")
 
         st.markdown("## Maintenance Man-Hours")
         manpower_rows = []
