@@ -118,6 +118,7 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
             st.caption(note)
 
         st.markdown("## Work Order Execution Status")
+        st.caption("Status percentages cover Work Orders issued during the selected reporting period. Open Work Orders carried over from earlier periods are listed separately.")
         status_rows = [
             {"Status": row["status"], "Work Orders": row["wo_count"],
              "Percentage": row["percentage"]}
