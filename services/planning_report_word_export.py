@@ -105,7 +105,7 @@ def build_planning_report_docx(report):
         _p("Maintenance Man-Hours", "Heading1", True),
         _table(
             ["Department", "Available Hours", "Actual Hours", "Overtime", "Contractor Hours"],
-            [[r["department_name"], r["available_hours"], r["actual_hours"],
+            [[r["department_name"], r["available_hours"] if r["available_hours"] is not None else "Unavailable", r["actual_hours"],
               r["overtime_hours"], r["wo_contractor_hours"]]
              for r in report["man_hours"]["departments"]]
             + [[total_hours["department_name"], total_hours["available_hours"],
