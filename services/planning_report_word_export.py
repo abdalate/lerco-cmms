@@ -118,6 +118,11 @@ def build_planning_report_docx(report):
             [[r["status"], r["wo_count"], f"{r['percentage']}%", r["actual_hours"]]
              for r in report["execution_status"]["overview"]],
         ),
+        _table(
+            ["Open Work Orders Carried Over from Earlier Periods", "Count"],
+            [[r["status"], r["wo_count"]]
+             for r in report["execution_status"]["carryover_open"]],
+        ),
     ])
 
     parts.extend([
