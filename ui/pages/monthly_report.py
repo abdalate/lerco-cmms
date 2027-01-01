@@ -218,7 +218,7 @@ def render_monthly_report(*, st, pd, date, role, planning_departments, productio
                 "Department / Unit": f'{row["department_name"]} / {row["unit"]}',
                 "Net Quantity": row["net_quantity"],
             } for row in material_data["by_department"]])
-            st.bar_chart(material_dept_df, x="Department", y="Net Quantity", horizontal=True)
+            st.bar_chart(material_dept_df, x="Department / Unit", y="Net Quantity", horizontal=True)
         if material_data["issues"]:
             st.dataframe(pd.DataFrame([{
                 "Source": item["source_type"],
